@@ -2,6 +2,7 @@ import { useState } from 'react';
 import JoinMode from './JoinMode';
 import ViewerMode from './ViewerMode';
 import { useTeacherRoomConnection } from './hooks/useTeacherRoomConnection';
+import ConnectionBanner from '../shared/components/ConnectionBanner';
 
 interface RoomDashboardProps {
   roomId: string;
@@ -13,7 +14,7 @@ interface RoomDashboardProps {
 type ViewMode = 'join' | 'viewer';
 
 function RoomDashboard({ roomId, roomName, joinToken, joinUrl }: RoomDashboardProps) {
-  const { connection, students, boards, error } = useTeacherRoomConnection(roomId);
+  const { connection, students, boards, error, status } = useTeacherRoomConnection(roomId);
   const [viewMode, setViewMode] = useState<ViewMode>('join');
 
   if (error) {
@@ -26,6 +27,7 @@ function RoomDashboard({ roomId, roomName, joinToken, joinUrl }: RoomDashboardPr
 
   return (
     <div className="dashboard-container">
+      <ConnectionBanner status={status} onRetry={() => window.location.reload()} />
       {viewMode === 'join' && (
         <JoinMode
           roomName={roomName}

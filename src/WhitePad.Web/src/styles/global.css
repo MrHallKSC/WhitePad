@@ -134,6 +134,17 @@ body {
   box-shadow: inset 0 0 0 2px rgba(108, 117, 125, 0.3);
 }
 
+.student-tile.offline .student-canvas-wrapper {
+  opacity: 0.45;
+}
+
+.student-tile-offline-label {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+}
+
 .student-tile-header {
   font-weight: bold;
   margin-bottom: 8px;
@@ -1439,4 +1450,59 @@ body {
   .question-banner {
     max-width: calc(100vw - 32px);
   }
+}
+
+/* Connection status pill (student canvas and teacher dashboard) */
+.connection-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #7c2d12;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+}
+
+.connection-banner.disconnected {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #7f1d1d;
+}
+
+.connection-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: connection-banner-pulse 1.2s ease-in-out infinite;
+}
+
+.connection-banner.disconnected .connection-banner-dot {
+  animation: none;
+}
+
+.connection-banner-retry {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+@keyframes connection-banner-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }

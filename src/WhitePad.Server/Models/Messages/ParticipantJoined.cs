@@ -9,4 +9,5 @@ public class ParticipantJoined
     public bool HasAnswered { get; set; }
     public string ConfidenceLevel { get; set; } = "none";
     public bool IsLocked { get; set; }
+    public bool IsConnected { get; set; } = true;
 }

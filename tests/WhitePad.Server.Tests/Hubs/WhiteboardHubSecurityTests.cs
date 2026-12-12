@@ -45,6 +45,8 @@ public class WhiteboardHubSecurityTests
         Assert.Contains(harness.Clients.Invocations,
             i => i.Target == $"Group:{WhiteboardHubHarness.TeacherGroup(room.RoomId)}"
                  && i.Method == nameof(IWhiteboardClient.ParticipantLeft));
+        // A kicked connection must stop receiving student broadcasts (e.g. resync requests).
+        Assert.Contains(("student-conn", WhiteboardHubHarness.StudentsGroup(room.RoomId)), harness.Groups.Removed);
     }
 
     [Fact]
