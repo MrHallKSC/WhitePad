@@ -26,6 +26,7 @@ let appSources = [
     "WhitePad.iPad/Models/RoomSettings.swift",
     "WhitePad.iPad/Models/StudentRoomSession.swift",
     "WhitePad.iPad/Models/StudentSession.swift",
+    "WhitePad.iPad/Models/StrokeGeometry.swift",
     "WhitePad.iPad/Services/WhiteboardHubClient.swift",
     "WhitePad.iPad/Shared/SessionPhase.swift",
     "WhitePad.iPad/Shared/WhitePadError.swift",

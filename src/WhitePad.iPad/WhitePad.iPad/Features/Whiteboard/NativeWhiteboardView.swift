@@ -820,20 +820,27 @@ struct NativeWhiteboardView: View {
     }
 
     private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize) {
-        guard let firstPoint = stroke.points.first else { return }
-
-        var path = Path()
-        path.move(to: denormalize(firstPoint, size: size))
-
-        for point in stroke.points.dropFirst() {
-            path.addLine(to: denormalize(point, size: size))
-        }
-
-        context.stroke(
-            path,
-            with: .color(stroke.isEraser ? Color(hex: stroke.paperColor.hex) : Color(hex: stroke.color)),
-            style: StrokeStyle(lineWidth: abs(stroke.lineWidth), lineCap: .round, lineJoin: .round)
+        // Same smoothing and pressure widths as the web renderer (StrokeGeometry).
+        let shading = GraphicsContext.Shading.color(
+            stroke.isEraser ? Color(hex: stroke.paperColor.hex) : Color(hex: stroke.color)
         )
+        let baseWidth = abs(stroke.lineWidth)
+
+        for segment in StrokeGeometry.segments(stroke.points) {
+            let width = stroke.isEraser ? baseWidth : baseWidth * segment.widthFactor
+            let start = denormalize(segment.start, size: size)
+
+            if segment.isDot {
+                let dot = CGRect(x: start.x - width / 2, y: start.y - width / 2, width: width, height: width)
+                context.fill(Path(ellipseIn: dot), with: shading)
+                continue
+            }
+
+            var path = Path()
+            path.move(to: start)
+            path.addQuadCurve(to: denormalize(segment.end, size: size), control: denormalize(segment.control, size: size))
+            context.stroke(path, with: shading, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
     }
 
     private func draw(shape: WhiteboardShape, in context: inout GraphicsContext, size: CGSize, isPreview: Bool = false) {
@@ -896,6 +903,10 @@ struct NativeWhiteboardView: View {
     }
 
     private func denormalize(_ point: StrokePoint, size: CGSize) -> CGPoint {
+        CGPoint(x: point.x * size.width, y: point.y * size.height)
+    }
+
+    private func denormalize(_ point: StrokeGeometry.Point, size: CGSize) -> CGPoint {
         CGPoint(x: point.x * size.width, y: point.y * size.height)
     }
 }
