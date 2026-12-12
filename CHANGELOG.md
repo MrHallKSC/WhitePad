@@ -7,6 +7,22 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.9.0] - 2026-12-12
+
+### Added
+- "New join code" button on the teacher's join screen. The current QR code,
+  link and code stop working (say a photo of the QR code was shared outside
+  the lesson) and a new one is shown. Students already in the room stay
+  connected and can still reconnect or refresh: their page picks up the new
+  code. Someone using the old link is told to ask the teacher for the current
+  one.
+
+### Changed
+- Resuming a student session needs only the student's private session token,
+  not the join code, so a new join code doesn't lock out students already in
+  the room. Join and resume responses now include the room's current join code.
+- Clearer message for an old or wrong join code.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

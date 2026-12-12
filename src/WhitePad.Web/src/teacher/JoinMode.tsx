@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Student } from '../shared/types/messages';
 
@@ -7,6 +8,8 @@ interface JoinModeProps {
   joinUrl: string;
   students: Student[];
   onSwitchToViewer: () => void;
+  /** Asks the server for a new join code; rejects with a message on failure. */
+  onNewJoinCode: () => Promise<void>;
 }
 
 function JoinMode({
@@ -14,8 +17,31 @@ function JoinMode({
   joinToken,
   joinUrl,
   students,
-  onSwitchToViewer
+  onSwitchToViewer,
+  onNewJoinCode,
 }: JoinModeProps) {
+  const [isRenewing, setIsRenewing] = useState(false);
+  const [renewError, setRenewError] = useState<string | null>(null);
+  const [renewed, setRenewed] = useState(false);
+
+  const handleNewJoinCode = async () => {
+    if (!confirm(
+      'Make a new join code?\n\nThe current QR code, link and code stop working. ' +
+      'Students already in the room stay connected.'
+    )) return;
+    setIsRenewing(true);
+    setRenewError(null);
+    setRenewed(false);
+    try {
+      await onNewJoinCode();
+      setRenewed(true);
+    } catch (e) {
+      setRenewError(e instanceof Error ? e.message : 'Could not make a new join code');
+    } finally {
+      setIsRenewing(false);
+    }
+  };
+
   return (
     <div className="join-mode-container">
       <div className="join-mode-header">
@@ -38,6 +64,17 @@ function JoinMode({
             <label>Join Code</label>
             <div className="token-value">{joinToken}</div>
             <p className="join-url-small">{joinUrl}</p>
+            <button
+              type="button"
+              className="button secondary new-join-code-button"
+              onClick={() => void handleNewJoinCode()}
+              disabled={isRenewing}
+              title="Stops the current QR code and link working, e.g. if a photo of it was shared"
+            >
+              {isRenewing ? 'Making a new code…' : 'New join code'}
+            </button>
+            {renewed && <p className="new-join-code-note" role="status">New code ready. The old one no longer works.</p>}
+            {renewError && <p className="error-message" role="alert">{renewError}</p>}
           </div>
         </div>
 

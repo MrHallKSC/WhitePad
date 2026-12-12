@@ -45,18 +45,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         _logger.LogInformation("Room created: {RoomId} - {RoomName}", room.RoomId, roomName);
 
-        var publicHostname = _configuration["PublicHostname"];
-        string joinUrl;
-        if (!string.IsNullOrEmpty(publicHostname))
-        {
-            joinUrl = $"https://{publicHostname}/join?roomId={room.RoomId}&token={room.JoinToken}";
-        }
-        else
-        {
-            var joinHost = NetworkUtility.GetLocalIPAddress();
-            joinUrl = $"https://{joinHost}:5001/join?roomId={room.RoomId}&token={room.JoinToken}";
-        }
-
+        var joinUrl = BuildJoinUrl(room.RoomId, room.JoinToken);
         _logger.LogInformation("Join URL generated for room {RoomId}", room.RoomId);
 
         return new CreateRoomResponse
@@ -68,6 +57,41 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             JoinUrl = joinUrl,
             CreatedAt = room.CreatedAt
         };
+    }
+
+    // Teacher makes a new join code: the old QR code and link stop working (say a
+    // photo of the QR code was shared outside the lesson). Students already in
+    // the room are unaffected: they resume with their own session tokens.
+    public async Task<NewJoinCodeResponse> NewJoinCode(string roomId)
+    {
+        var room = await GetAuthorizedTeacherRoomAsync(roomId);
+        if (room == null)
+        {
+            return new NewJoinCodeResponse { Success = false, Error = "Not the teacher of this room" };
+        }
+
+        var token = await _roomStateManager.RotateJoinTokenAsync(roomId);
+        if (token == null)
+        {
+            return new NewJoinCodeResponse { Success = false, Error = "Room not found" };
+        }
+
+        _logger.LogInformation("New join code for room {RoomId}", roomId);
+        return new NewJoinCodeResponse
+        {
+            Success = true,
+            JoinToken = token,
+            JoinUrl = BuildJoinUrl(roomId, token)
+        };
+    }
+
+    private string BuildJoinUrl(string roomId, string joinToken)
+    {
+        var publicHostname = _configuration["PublicHostname"];
+        var host = !string.IsNullOrEmpty(publicHostname)
+            ? publicHostname
+            : $"{NetworkUtility.GetLocalIPAddress()}:5001";
+        return $"https://{host}/join?roomId={roomId}&token={joinToken}";
     }
 
     // Teacher joins room to view dashboard.
@@ -130,7 +154,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var isValidToken = await _roomStateManager.ValidateJoinTokenAsync(roomId, joinToken);
         if (!isValidToken)
         {
-            return new JoinRoomResponse { Success = false, Error = "Invalid or expired join token" };
+            return new JoinRoomResponse { Success = false, Error = "This join code no longer works. Ask your teacher for the current QR code or link." };
         }
 
         // AddStudentAsync checks capacity under the room lock, so two students
@@ -164,7 +188,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             DisplayName = student.DisplayName,
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
-            CurrentQuestion = room.CurrentQuestion
+            CurrentQuestion = room.CurrentQuestion,
+            JoinToken = room.JoinToken
         };
     }
 
@@ -180,11 +205,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return new JoinRoomResponse { Success = false, Error = "Room not found" };
         }
 
-        var isValidToken = await _roomStateManager.ValidateJoinTokenAsync(roomId, joinToken);
-        if (!isValidToken)
-        {
-            return new JoinRoomResponse { Success = false, Error = "Invalid or expired join token" };
-        }
+        // The private session token is what proves who this is. The join token
+        // isn't checked: the teacher may have made a new join code since this
+        // student joined, and that mustn't lock out students already in the room.
+        _ = joinToken;
 
         var student = await _roomStateManager.ResumeStudentAsync(roomId, studentSessionToken, Context.ConnectionId);
         if (student == null)
@@ -206,7 +230,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             DisplayName = student.DisplayName,
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
-            CurrentQuestion = room.CurrentQuestion
+            CurrentQuestion = room.CurrentQuestion,
+            JoinToken = room.JoinToken
         };
     }
 

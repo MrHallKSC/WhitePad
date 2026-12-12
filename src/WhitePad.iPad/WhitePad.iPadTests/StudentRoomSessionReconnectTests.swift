@@ -85,6 +85,30 @@ final class StudentRoomSessionReconnectTests: XCTestCase {
         }
     }
 
+    func testANewJoinCodeFromTheServerIsUsedForLaterRejoins() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            // The teacher made a new join code; resuming still works and tells us the new one.
+            hubClient.resumeResponses = [.joined(studentId: "student-1", token: "TOKEN-1", joinToken: "NEWCODE2")]
+            let (session, _) = Self.makeSession(hubClient: hubClient)
+            let originalToken = session.joinLink.joinToken
+
+            await session.handleConnectionLost()
+            XCTAssertEqual(session.joinLink.joinToken, "NEWCODE2")
+            XCTAssertEqual(session.joinLink.roomId, Self.joinLink.roomId)
+
+            // Later the seat has expired: the rejoin uses the new code, not the old link's.
+            hubClient.joinTokensUsed = []
+            hubClient.resumeResponses = [.failure("Student session expired")]
+            hubClient.joinResponses = [.joined(studentId: "student-3", token: "TOKEN-3")]
+            await session.handleConnectionLost()
+
+            XCTAssertEqual(hubClient.joinTokensUsed, ["NEWCODE2", "NEWCODE2"])
+            XCTAssertNotEqual(originalToken, "NEWCODE2")
+            XCTAssertEqual(session.joinLink.joinToken, "NEWCODE2", "a response without joinToken (older server) keeps the current one")
+        }
+    }
+
     func testKeepsRetryingWhileOfflineUsingTheSchedule() async {
         await onMain {
             let hubClient = FakeHubClient()

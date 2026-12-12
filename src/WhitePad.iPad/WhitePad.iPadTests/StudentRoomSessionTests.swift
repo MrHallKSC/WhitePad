@@ -270,6 +270,8 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var joinResponses: [JoinRoomResponse] = []
     /// Connection calls in order, e.g. "reconnect", "resume:TOKEN", "join:Oliver".
     var calls: [String] = []
+    /// The join token passed to each joinRoom/resumeSession call, in order.
+    var joinTokensUsed: [String] = []
     var startListeningCount = 0
     var setAnsweredCalls: [Bool] = []
     var setConfidenceCalls: [String] = []
@@ -290,11 +292,13 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
 
     func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
         calls.append("join:\(displayName)")
+        joinTokensUsed.append(joinToken)
         return joinResponses.isEmpty ? .failure("Room not found") : joinResponses.removeFirst()
     }
 
     func resumeSession(roomId: String, joinToken: String, studentSessionToken: String) async throws -> JoinRoomResponse {
         calls.append("resume:\(studentSessionToken)")
+        joinTokensUsed.append(joinToken)
         return resumeResponses.isEmpty ? .failure("Student session expired") : resumeResponses.removeFirst()
     }
 
@@ -357,7 +361,8 @@ extension JoinRoomResponse {
         displayName: String = "Oliver",
         token: String = "TOKEN-2",
         isLocked: Bool = false,
-        question: String? = nil
+        question: String? = nil,
+        joinToken: String? = nil
     ) -> JoinRoomResponse {
         JoinRoomResponse(
             success: true,
@@ -367,6 +372,7 @@ extension JoinRoomResponse {
             roomSettings: nil,
             isLocked: isLocked,
             currentQuestion: question,
+            joinToken: joinToken,
             error: nil
         )
     }
@@ -380,6 +386,7 @@ extension JoinRoomResponse {
             roomSettings: nil,
             isLocked: nil,
             currentQuestion: nil,
+            joinToken: nil,
             error: error
         )
     }

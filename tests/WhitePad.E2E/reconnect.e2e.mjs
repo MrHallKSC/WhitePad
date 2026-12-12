@@ -397,6 +397,50 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('new stroke after restart reaches teacher', async () =>
         (await inkOnTile(teacher, 'Alice')) > aliceInk);
     });
+
+    // ---- new join code (a photo of the QR code got shared) ----
+    await step('New join code: the old link stops working, the new one works, students already in stay', async () => {
+      await teacher.getByRole('button', { name: 'Back to Join Mode' }).click();
+      teacher.once('dialog', dialog => dialog.accept());
+      await teacher.getByRole('button', { name: 'New join code' }).click();
+      await teacher.locator('.new-join-code-note').waitFor({ timeout: 5000 });
+      const newUrl = new URL(await teacher.locator('.join-url-small').textContent());
+      const newPath = `${newUrl.pathname}${newUrl.search}`;
+      if (newPath === joinPath) throw new Error('join link did not change');
+
+      // Someone with the old link can't get in.
+      const outsider = await newPage();
+      await outsider.goto(`${proxies.carol.origin}${joinPath}`);
+      await outsider.locator('.name-input').fill('Mallory');
+      await outsider.getByRole('button', { name: 'Join Session' }).click();
+      await outsider.locator('.error-message', { hasText: 'no longer works' }).waitFor({ timeout: 5000 });
+      await outsider.context().close();
+
+      // Bob, already in the room with the old link in his address bar, refreshes:
+      // he resumes as himself, and his address bar now holds the new code.
+      await bob.reload();
+      await bob.locator('canvas.drawing-canvas').waitFor({ timeout: 10000 });
+      if (await bob.locator('.name-input').count()) throw new Error('Bob was sent back to the join page');
+      await waitFor("Bob's address bar has the new code", async () =>
+        new URL(bob.url()).searchParams.get('token') === newUrl.searchParams.get('token'));
+
+      // The new link works for a newcomer, and the teacher sees everyone.
+      const dave = await newPage();
+      await dave.goto(`${proxies.carol.origin}${newPath}`);
+      await dave.locator('.name-input').fill('Dave');
+      await dave.getByRole('button', { name: 'Join Session' }).click();
+      await dave.locator('canvas.drawing-canvas').waitFor({ timeout: 10000 });
+
+      await teacher.getByRole('button', { name: 'Switch to Teacher Viewer Mode' }).click();
+      await teacher.locator('.viewer-mode-container').waitFor();
+      for (const name of ['Alice', 'Bob', 'Carol', 'Dave']) {
+        await waitFor(`${name} online`, async () =>
+          (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)));
+      }
+      if ((await tile(teacher, 'Mallory').count()) !== 0) throw new Error('Mallory got in with the old link');
+      await drawStroke(bob);
+      await waitFor("Bob's new stroke reaches the teacher", async () => (await inkOnTile(teacher, 'Bob')) > 0);
+    });
   } finally {
     await browser.close();
     Object.values(proxies).forEach(proxy => proxy.close());

@@ -14,6 +14,7 @@ interface JoinPageProps {
     displayName: string;
     isLocked: boolean;
     currentQuestion: string | null;
+    joinToken?: string | null;
   }) => void;
 }
 
@@ -58,6 +59,7 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
         displayName: response.displayName!,
         isLocked: response.isLocked ?? false,
         currentQuestion: response.currentQuestion ?? null,
+        joinToken: response.joinToken,
       });
     } catch (err) {
       console.error('Failed to join room:', err);

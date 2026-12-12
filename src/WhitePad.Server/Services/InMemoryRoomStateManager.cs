@@ -46,6 +46,17 @@ public class InMemoryRoomStateManager : IRoomStateManager
         return ValueTask.FromResult(room.JoinToken == joinToken);
     }
 
+    public ValueTask<string?> RotateJoinTokenAsync(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room))
+            return ValueTask.FromResult<string?>(null);
+
+        var token = _tokenGenerator.GenerateJoinToken();
+        room.JoinToken = token;
+        room.LastActivityAt = DateTime.UtcNow;
+        return ValueTask.FromResult<string?>(token);
+    }
+
     public ValueTask<bool> ValidateTeacherTokenAsync(string roomId, string teacherToken)
     {
         if (string.IsNullOrEmpty(teacherToken))

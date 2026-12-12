@@ -60,6 +60,7 @@ Deployment and housekeeping
 - Undo/redo (Ctrl+Z/Y), clear board (student and teacher, individual or all)
 - Confidence traffic lights and a teacher confidence summary
 - Classroom lock, kick, per-student clear
+- New join code: stops an old QR code or link working, students already in the room stay
 - Question mode
 - Native iPad app with the same tools, a floating tool palette and an edge-to-edge canvas
 

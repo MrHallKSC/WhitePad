@@ -1726,3 +1726,15 @@ body {
   margin: 8px 0 0 18px;
   overflow-wrap: anywhere;
 }
+
+/* New join code (teacher join screen) */
+.new-join-code-button {
+  margin-top: 12px;
+  min-height: 40px;
+}
+
+.new-join-code-note {
+  margin-top: 8px;
+  font-size: 14px;
+  color: #166534;
+}

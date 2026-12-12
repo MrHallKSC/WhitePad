@@ -9,5 +9,8 @@ public class JoinRoomResponse
     public RoomSettings? RoomSettings { get; set; }
     public bool IsLocked { get; set; }
     public string? CurrentQuestion { get; set; }
+    // The room's current join token, which changes if the teacher makes a new
+    // join code: clients keep it for rejoining later.
+    public string? JoinToken { get; set; }
     public string? Error { get; set; }
 }

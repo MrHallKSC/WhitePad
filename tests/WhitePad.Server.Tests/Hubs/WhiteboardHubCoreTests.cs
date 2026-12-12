@@ -46,7 +46,7 @@ public class WhiteboardHubCoreTests
         var response = await hub.JoinRoomAsStudent(room.RoomId, "WRONG-TOKEN", "Alice");
 
         Assert.False(response.Success);
-        Assert.Contains("Invalid", response.Error);
+        Assert.Contains("join code no longer works", response.Error);
         Assert.Empty(room.Participants);
     }
 

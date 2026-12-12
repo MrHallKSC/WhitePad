@@ -20,6 +20,7 @@ public sealed class RateLimitingHubFilter : IHubFilter
             ["CreateRoom"] = 5,
             ["JoinRoomAsStudent"] = 10,
             ["JoinRoomAsTeacher"] = 10,
+            ["NewJoinCode"] = 10,
             ["SendStrokeBatch"] = 2400,
             ["SendShape"] = 600,
         };

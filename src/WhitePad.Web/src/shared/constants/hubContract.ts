@@ -18,6 +18,7 @@ export const HubMethods = {
   SetQuestion: 'SetQuestion',
   SetAnswered: 'SetAnswered',
   Ping: 'Ping',
+  NewJoinCode: 'NewJoinCode',
 } as const;
 
 export const HubEvents = {
