@@ -1,166 +1,194 @@
 import XCTest
 @testable import WhitePad_iPad
 
-@MainActor
 final class StudentRoomSessionTests: XCTestCase {
     func testLegacyWaitingRoomStateIsIgnoredOnJoin() {
-        let session = makeSession(isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
+        onMainSync {
+            let session = Self.makeSession(isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
 
-        XCTAssertFalse(session.isLocked)
-        XCTAssertFalse(session.isInWaitingRoomFlow)
-        XCTAssertFalse(session.waitingRoomEnabled)
-        XCTAssertTrue(session.waitingRoomUnlocked)
+            XCTAssertFalse(session.isLocked)
+            XCTAssertFalse(session.isInWaitingRoomFlow)
+            XCTAssertFalse(session.waitingRoomEnabled)
+            XCTAssertTrue(session.waitingRoomUnlocked)
+        }
     }
 
     func testLegacyWaitingRoomUpdatesDoNotEnterWaitingRoomFlow() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
 
-        hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: true, waitingRoomUnlocked: true))
+            hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: true, waitingRoomUnlocked: true))
 
-        XCTAssertFalse(session.isInWaitingRoomFlow)
-        XCTAssertFalse(session.waitingRoomEnabled)
-        XCTAssertTrue(session.waitingRoomUnlocked)
+            XCTAssertFalse(session.isInWaitingRoomFlow)
+            XCTAssertFalse(session.waitingRoomEnabled)
+            XCTAssertTrue(session.waitingRoomUnlocked)
+        }
     }
 
     func testStudentLockedFalseClearsWaitingRoomFlow() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: true)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: true)
 
-        hubClient.onStudentLocked?(StudentLocked(studentId: "student-1", isLocked: false))
+            hubClient.onStudentLocked?(StudentLocked(studentId: "student-1", isLocked: false))
 
-        XCTAssertFalse(session.isLocked)
-        XCTAssertFalse(session.isInWaitingRoomFlow)
+            XCTAssertFalse(session.isLocked)
+            XCTAssertFalse(session.isInWaitingRoomFlow)
+        }
     }
 
     func testDisablingWaitingRoomUnlocksStudent() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
 
-        hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: false, waitingRoomUnlocked: false))
+            hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: false, waitingRoomUnlocked: false))
 
-        XCTAssertFalse(session.isLocked)
-        XCTAssertFalse(session.isInWaitingRoomFlow)
-        XCTAssertFalse(session.waitingRoomEnabled)
+            XCTAssertFalse(session.isLocked)
+            XCTAssertFalse(session.isInWaitingRoomFlow)
+            XCTAssertFalse(session.waitingRoomEnabled)
+        }
     }
 
     func testQuestionChangeResetsAnsweredState() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient)
-        session.hasAnswered = true
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
+            session.hasAnswered = true
 
-        hubClient.onQuestionChanged?(QuestionChanged(question: "What is 2 + 2?"))
+            hubClient.onQuestionChanged?(QuestionChanged(question: "What is 2 + 2?"))
 
-        XCTAssertEqual(session.currentQuestion, "What is 2 + 2?")
-        XCTAssertFalse(session.hasAnswered)
+            XCTAssertEqual(session.currentQuestion, "What is 2 + 2?")
+            XCTAssertFalse(session.hasAnswered)
+        }
     }
 
     func testAnsweredFailureRollsBackState() async {
-        let hubClient = FakeHubClient()
-        hubClient.setAnsweredError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.setAnsweredError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.setAnswered(true)
+            await session.setAnswered(true)
 
-        XCTAssertFalse(session.hasAnswered)
-        XCTAssertEqual(session.statusMessage, "Could not update answered state.")
+            XCTAssertFalse(session.hasAnswered)
+            XCTAssertEqual(session.statusMessage, "Could not update answered state.")
+        }
     }
 
     func testConfidenceFailureRollsBackState() async {
-        let hubClient = FakeHubClient()
-        hubClient.setConfidenceError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.setConfidenceError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.setConfidence(.green)
+            await session.setConfidence(.green)
 
-        XCTAssertEqual(session.confidenceLevel, .none)
-        XCTAssertEqual(session.statusMessage, "Could not update confidence.")
+            XCTAssertEqual(session.confidenceLevel, .none)
+            XCTAssertEqual(session.statusMessage, "Could not update confidence.")
+        }
     }
 
     func testKickedStopsHubClientAndMarksSessionKicked() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
 
-        hubClient.onKicked?()
+            hubClient.onKicked?()
 
-        XCTAssertTrue(session.wasKicked)
-        XCTAssertTrue(hubClient.didStop)
+            XCTAssertTrue(session.wasKicked)
+            XCTAssertTrue(hubClient.didStop)
+        }
     }
 
     func testBoardClearedForCurrentStudentIncrementsClearRevision() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
 
-        hubClient.onBoardCleared?(BoardCleared(studentId: "student-1"))
+            hubClient.onBoardCleared?(BoardCleared(studentId: "student-1"))
 
-        XCTAssertEqual(session.boardClearRevision, 1)
+            XCTAssertEqual(session.boardClearRevision, 1)
+        }
     }
 
     func testBoardClearedForDifferentStudentIsIgnored() {
-        let hubClient = FakeHubClient()
-        let session = makeSession(hubClient: hubClient)
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
 
-        hubClient.onBoardCleared?(BoardCleared(studentId: "student-2"))
+            hubClient.onBoardCleared?(BoardCleared(studentId: "student-2"))
 
-        XCTAssertEqual(session.boardClearRevision, 0)
+            XCTAssertEqual(session.boardClearRevision, 0)
+        }
     }
 
     func testSendStrokeBatchFailureSetsStatusMessage() async {
-        let hubClient = FakeHubClient()
-        hubClient.sendStrokeBatchError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.sendStrokeBatchError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.sendStrokeBatch(StrokeBatch(
-            studentId: "student-1",
-            strokeId: "stroke-1",
-            points: [StrokePoint(x: 0.1, y: 0.2)],
-            isComplete: false
-        ))
+            await session.sendStrokeBatch(StrokeBatch(
+                studentId: "student-1",
+                strokeId: "stroke-1",
+                points: [StrokePoint(x: 0.1, y: 0.2)],
+                isComplete: false
+            ))
 
-        XCTAssertEqual(session.statusMessage, "Could not send drawing to the teacher.")
+            XCTAssertEqual(session.statusMessage, "Could not send drawing to the teacher.")
+        }
     }
 
     func testSendShapeFailureSetsStatusMessage() async {
-        let hubClient = FakeHubClient()
-        hubClient.sendShapeError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.sendShapeError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.sendShape(WhiteboardShape(
-            shapeId: "shape-1",
-            studentId: "student-1",
-            type: .line,
-            points: [StrokePoint(x: 0.1, y: 0.2), StrokePoint(x: 0.5, y: 0.6)],
-            color: "#000000",
-            lineWidth: 4,
-            backgroundType: .none,
-            paperColor: .white,
-            isComplete: true
-        ))
+            await session.sendShape(WhiteboardShape(
+                shapeId: "shape-1",
+                studentId: "student-1",
+                type: .line,
+                points: [StrokePoint(x: 0.1, y: 0.2), StrokePoint(x: 0.5, y: 0.6)],
+                color: "#000000",
+                lineWidth: 4,
+                backgroundType: .none,
+                paperColor: .white,
+                isComplete: true
+            ))
 
-        XCTAssertEqual(session.statusMessage, "Could not send shape to the teacher.")
+            XCTAssertEqual(session.statusMessage, "Could not send shape to the teacher.")
+        }
     }
 
     func testUndoStrokeFailureSetsStatusMessage() async {
-        let hubClient = FakeHubClient()
-        hubClient.undoStrokeError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.undoStrokeError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.undoStroke("stroke-1")
+            await session.undoStroke("stroke-1")
 
-        XCTAssertEqual(session.statusMessage, "Could not undo on the teacher view.")
+            XCTAssertEqual(session.statusMessage, "Could not undo on the teacher view.")
+        }
     }
 
     func testClearBoardFailureSetsStatusMessage() async {
-        let hubClient = FakeHubClient()
-        hubClient.clearBoardError = WhitePadError.connectionFailed("offline")
-        let session = makeSession(hubClient: hubClient)
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.clearBoardError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
 
-        await session.clearBoard()
+            await session.clearBoard()
 
-        XCTAssertEqual(session.statusMessage, "Could not clear the teacher view.")
+            XCTAssertEqual(session.statusMessage, "Could not clear the teacher view.")
+        }
     }
 
-    private func makeSession(
+    @MainActor
+    private static func makeSession(
         hubClient: FakeHubClient = FakeHubClient(),
         isLocked: Bool = false,
         waitingRoomEnabled: Bool = false,

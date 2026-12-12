@@ -498,6 +498,8 @@ Before moving to next stage:
 - Frontend: `cd src/WhitePad.Web && npm test`
 - Browser end-to-end (reconnects, refreshes, grace period): `cd tests/WhitePad.E2E && npm test`
   (see `tests/WhitePad.E2E/README.md`; runs nightly in CI, not on every push)
+- iPad app (non-UI code): `cd src/WhitePad.iPad && swift test` (Swift 6.1+, works on Linux);
+  CI also runs the Xcode tests on an iPad simulator (`.github/workflows/ipad.yml`)
 - Windows: `scripts/run-tests.ps1` (add `-E2E` for browser tests)
 
 ## Development Tips
