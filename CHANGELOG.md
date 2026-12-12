@@ -7,6 +7,17 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- Rooms survive a server restart (e.g. updating the Docker container). The
+  server saves its rooms to `data/rooms.json` and loads them on start; the
+  teacher dashboard and students reconnect to the same room, students resume
+  as themselves and replay their boards, and lock state and the question are
+  kept. Students who don't come back within 5 minutes are removed. In Docker,
+  mount a volume at `/app/data` to keep the file across container updates.
+  Settings: `Room:StateFile` (empty turns it off), `Room:RestoreGraceSeconds`.
+
 ## [0.5.1] - 2026-12-12
 
 ### Added

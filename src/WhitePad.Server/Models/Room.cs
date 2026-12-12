@@ -24,6 +24,22 @@ public class Room
         }
     }
 
+    // A copy safe to serialise while the room is in use: its own participants
+    // list (taken under the lock) and settings. Students are shared, not copied:
+    // their fields are simple values, so a serialiser reads each one whole.
+    internal Room CopyForSnapshot()
+    {
+        var copy = (Room)MemberwiseClone();
+        copy.Participants = SnapshotParticipants();
+        copy.Settings = new RoomSettings
+        {
+            IsLocked = Settings.IsLocked,
+            IsFrozen = Settings.IsFrozen,
+            MaxStudents = Settings.MaxStudents
+        };
+        return copy;
+    }
+
     public string RoomId { get; set; } = string.Empty;
     public string RoomName { get; set; } = string.Empty;
     public string JoinToken { get; set; } = string.Empty;

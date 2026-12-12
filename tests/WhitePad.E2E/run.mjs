@@ -74,28 +74,48 @@ fs.mkdirSync(artifactsDir, { recursive: true });
 const serverLog = fs.openSync(path.join(artifactsDir, 'server.log'), 'w');
 const port = await freePort();
 
+// Saved rooms (Room:StateFile), so the restart scenario can bring them back.
+const stateFile = path.join(artifactsDir, 'rooms.json');
+fs.rmSync(stateFile, { force: true });
+
 // Run the built dll directly (one process, simple to stop). The Development
 // profile pins Kestrel to https://localhost:5001, so override that endpoint.
-const server = spawn(dotnet, [serverDll], {
-  cwd: serverDir,
-  stdio: ['ignore', serverLog, serverLog],
-  env: {
-    ...process.env,
-    ASPNETCORE_ENVIRONMENT: 'Development',
-    Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${port}`,
-    Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
-    Logging__LogLevel__Default: 'Warning',
-    'Logging__LogLevel__Microsoft.AspNetCore.SignalR': 'Warning',
-    DOTNET_NOLOGO: '1',
-    DOTNET_CLI_TELEMETRY_OPTOUT: '1',
-  },
-});
+function startServer() {
+  return spawn(dotnet, [serverDll], {
+    cwd: serverDir,
+    stdio: ['ignore', serverLog, serverLog],
+    env: {
+      ...process.env,
+      ASPNETCORE_ENVIRONMENT: 'Development',
+      Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${port}`,
+      Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
+      Room__StateFile: stateFile,
+      Logging__LogLevel__Default: 'Warning',
+      'Logging__LogLevel__Microsoft.AspNetCore.SignalR': 'Warning',
+      DOTNET_NOLOGO: '1',
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+    },
+  });
+}
+
+let server = startServer();
+
+// Stops the server the way Docker does (SIGTERM, so it saves its rooms) and
+// starts a new one on the same port.
+async function restartServer() {
+  const exited = new Promise(resolve => server.once('exit', resolve));
+  server.kill('SIGTERM');
+  await exited;
+  if (!fs.existsSync(stateFile)) throw new Error('Server stopped without saving its rooms');
+  server = startServer();
+  await waitForServer(`http://127.0.0.1:${port}/teacher`, server);
+}
 
 let passed = false;
 try {
   await waitForServer(`http://127.0.0.1:${port}/teacher`, server);
   console.log(`Server up on port ${port}\n`);
-  passed = await runReconnectSuite({ serverPort: port, graceSeconds: GRACE_SECONDS, headed });
+  passed = await runReconnectSuite({ serverPort: port, graceSeconds: GRACE_SECONDS, restartServer: isWindows ? null : restartServer, headed });
 } catch (err) {
   console.error(err);
 } finally {

@@ -18,4 +18,6 @@ public interface IRoomStateManager
     ValueTask<(Room? Room, Student? Student)> FindStudentByConnectionIdAsync(string connectionId);
     ValueTask UpdateTeacherSessionAsync(string roomId, string sessionId);
     ValueTask<IEnumerable<Room>> GetAllRoomsAsync();
+    // Puts back a room saved before a restart (RoomPersistenceService).
+    ValueTask RestoreRoomAsync(Room room);
 }

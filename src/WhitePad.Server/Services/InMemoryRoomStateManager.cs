@@ -224,6 +224,12 @@ public class InMemoryRoomStateManager : IRoomStateManager
         return ValueTask.FromResult<IEnumerable<Room>>(_rooms.Values);
     }
 
+    public ValueTask RestoreRoomAsync(Room room)
+    {
+        _rooms.TryAdd(room.RoomId, room);
+        return ValueTask.CompletedTask;
+    }
+
     private static string CreateStudentSessionToken(Room room)
     {
         string token;

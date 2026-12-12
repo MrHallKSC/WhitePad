@@ -552,7 +552,7 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 - No QR codes yet (Stage 4)
 - No Perfect Freehand smoothing yet (Stage 4)
 - No text input mode (Stage 5)
-- No persistence (rooms lost on restart)
+- Rooms are saved to disk (`Room:StateFile`) and survive restarts, but no drawings are stored on the server (boards live on student devices)
 - No authentication (anonymous join only)
 
 ---
