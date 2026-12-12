@@ -505,6 +505,21 @@ Before moving to next stage:
   libcurl with WebSocket support, so it normally runs in CI only)
 - Windows: `scripts/run-tests.ps1` (add `-E2E` for browser tests)
 
+## Versioning
+
+The app version is in the `VERSION` file (semantic versioning, MAJOR.MINOR.PATCH)
+and is shown on the teacher screens with the build commit. Every PR that
+changes the app (`src/`, `Dockerfile`) must bump it and add a `## [x.y.z]`
+section to `CHANGELOG.md`; CI checks this (`scripts/check-version.sh`).
+
+- **PATCH** (0.4.0 → 0.4.1): bug fixes, small tweaks, no new behaviour to learn.
+- **MINOR** (0.4.1 → 0.5.0): new features or noticeable behaviour changes.
+- **MAJOR** (0.x → 1.0.0): reserved for the school pilot release; after that,
+  changes that break existing rooms, clients or the hub protocol (e.g. the
+  iPad app must be updated to keep working).
+
+Docker images are tagged `latest` and with the version (e.g. `whitepad:0.4.0`).
+
 ## Development Tips
 
 1. **Hot Reload**: Frontend auto-reloads on save. Backend requires restart.
