@@ -2,10 +2,15 @@ import Foundation
 
 @MainActor
 final class StudentRoomSession: ObservableObject {
-    let studentId: String
-    let displayName: String
+    /// Can change if the student has to rejoin after a long disconnect.
+    @Published private(set) var studentId: String
+    @Published private(set) var displayName: String
     let joinLink: JoinLink
     private let hubClient: WhiteboardHubClientProtocol
+    private var studentSessionToken: String?
+    private let sleep: @MainActor (TimeInterval) async throws -> Void
+    private var reconnectTask: Task<Void, Never>?
+    private var isClosed = false
 
     @Published var isLocked: Bool
     @Published var isInWaitingRoomFlow: Bool
@@ -20,6 +25,10 @@ final class StudentRoomSession: ObservableObject {
     /// Bumped when the teacher asks for a redraw (ResyncRequested); the
     /// whiteboard view answers by calling replayBoard with its current board.
     @Published var resyncRevision = 0
+    /// True while the connection is down and being restored.
+    @Published private(set) var isReconnecting = false
+    /// Set when the room can't be rejoined (it ended, or the join link expired).
+    @Published private(set) var endedReason: String?
 
     init(
         studentId: String,
@@ -29,10 +38,16 @@ final class StudentRoomSession: ObservableObject {
         waitingRoomEnabled: Bool,
         waitingRoomUnlocked: Bool,
         currentQuestion: String?,
-        hubClient: WhiteboardHubClientProtocol
+        hubClient: WhiteboardHubClientProtocol,
+        studentSessionToken: String? = nil,
+        sleep: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
         self.studentId = studentId
         self.displayName = displayName
+        self.studentSessionToken = studentSessionToken
+        self.sleep = sleep
         self.joinLink = joinLink
         self.isLocked = isLocked
         self.isInWaitingRoomFlow = false
@@ -42,6 +57,127 @@ final class StudentRoomSession: ObservableObject {
         self.hubClient = hubClient
 
         wireHubEvents()
+    }
+
+    /// Builds the session from a successful join response.
+    static func make(
+        from response: JoinRoomResponse,
+        joinLink: JoinLink,
+        hubClient: WhiteboardHubClientProtocol
+    ) throws -> StudentRoomSession {
+        guard response.success else {
+            throw WhitePadError.joinRejected(response.error ?? "Failed to join room.")
+        }
+
+        guard let studentId = response.studentId,
+              let displayName = response.displayName else {
+            throw WhitePadError.connectionFailed("The server accepted the join but did not return student details.")
+        }
+
+        return StudentRoomSession(
+            studentId: studentId,
+            displayName: displayName,
+            joinLink: joinLink,
+            isLocked: response.isLocked ?? false,
+            waitingRoomEnabled: response.waitingRoomEnabled ?? false,
+            waitingRoomUnlocked: response.waitingRoomUnlocked ?? false,
+            currentQuestion: response.currentQuestion,
+            hubClient: hubClient,
+            studentSessionToken: response.studentSessionToken
+        )
+    }
+
+    /// Same schedule as the web app: right away, 1s, 2s, 5s, then every 10s.
+    nonisolated static func reconnectDelay(attempt: Int) -> TimeInterval {
+        let delays: [TimeInterval] = [0, 1, 2, 5]
+        return attempt < delays.count ? delays[attempt] : 10
+    }
+
+    /// Restores the connection after it drops: resumes the same student if the
+    /// server still holds the seat (60s grace period), otherwise rejoins under
+    /// the same name. Keeps trying until it works, the student is kicked, or the
+    /// room turns out to be gone. Then asks the view to redraw the board.
+    func handleConnectionLost() async {
+        guard !wasKicked, !isClosed, endedReason == nil, !isReconnecting else { return }
+        isReconnecting = true
+        defer { isReconnecting = false }
+
+        var attempt = 0
+        while !wasKicked && !isClosed {
+            do {
+                try await sleep(Self.reconnectDelay(attempt: attempt))
+            } catch {
+                return
+            }
+            guard !wasKicked && !isClosed else { return }
+            attempt += 1
+
+            let response: JoinRoomResponse
+            do {
+                try await hubClient.reconnect()
+                response = try await restoreSession()
+            } catch {
+                continue // Still offline; try again.
+            }
+
+            if wasKicked || isClosed {
+                hubClient.stop()
+                return
+            }
+
+            guard response.success,
+                  let newStudentId = response.studentId,
+                  let newDisplayName = response.displayName else {
+                hubClient.stop()
+                endedReason = response.error ?? "This room is no longer available."
+                return
+            }
+
+            let isSameStudent = newStudentId == studentId
+            studentId = newStudentId
+            displayName = newDisplayName
+            studentSessionToken = response.studentSessionToken
+            isLocked = response.isLocked ?? false
+            if response.currentQuestion != currentQuestion {
+                currentQuestion = response.currentQuestion
+                hasAnswered = false
+            }
+            hubClient.startListening()
+
+            if !isSameStudent {
+                // A new seat starts blank on the teacher's side: send our state again.
+                if hasAnswered { try? await hubClient.setAnswered(true) }
+                if confidenceLevel != .none { try? await hubClient.setConfidence(confidenceLevel.rawValue) }
+            }
+
+            resyncRevision += 1
+            return
+        }
+    }
+
+    /// The student left the room: stop reconnecting and close the connection.
+    func close() {
+        isClosed = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        hubClient.stop()
+    }
+
+    private func restoreSession() async throws -> JoinRoomResponse {
+        if let studentSessionToken {
+            let resumed = try await hubClient.resumeSession(
+                roomId: joinLink.roomId,
+                joinToken: joinLink.joinToken,
+                studentSessionToken: studentSessionToken
+            )
+            if resumed.success { return resumed }
+        }
+
+        return try await hubClient.joinRoom(
+            roomId: joinLink.roomId,
+            joinToken: joinLink.joinToken,
+            displayName: displayName
+        )
     }
 
     func joinFromWaitingRoom() async {
@@ -146,6 +282,14 @@ final class StudentRoomSession: ObservableObject {
 
         hubClient.onResyncRequested = { [weak self] in
             self?.resyncRevision += 1
+        }
+
+        hubClient.onConnectionLost = { [weak self] in
+            guard let self, self.reconnectTask == nil else { return }
+            self.reconnectTask = Task { [weak self] in
+                await self?.handleConnectionLost()
+                self?.reconnectTask = nil
+            }
         }
 
         hubClient.onKicked = { [weak self] in

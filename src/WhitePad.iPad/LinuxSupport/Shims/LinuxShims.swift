@@ -1,5 +1,6 @@
 // Linux-only shims so the app's non-UI sources compile with SwiftPM on Linux
 // (see Package.swift). Nothing here is part of the Xcode app build.
+// On macOS the package gets Combine here (in the app, SwiftUI brings it in).
 #if os(Linux)
 // On Linux, URLSession and URLSessionWebSocketTask live in FoundationNetworking.
 @_exported import FoundationNetworking
@@ -19,4 +20,6 @@ public struct Published<Value> {
 }
 
 extension Published: Sendable where Value: Sendable {}
+#else
+@_exported import Combine
 #endif

@@ -280,13 +280,25 @@ final class StudentRoomSessionTests: XCTestCase {
 }
 
 @MainActor
-private final class FakeHubClient: WhiteboardHubClientProtocol {
+final class FakeHubClient: WhiteboardHubClientProtocol {
     var onStudentLocked: ((StudentLocked) -> Void)?
     var onWaitingRoomStateChanged: ((WaitingRoomStateChanged) -> Void)?
     var onQuestionChanged: ((QuestionChanged) -> Void)?
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
+    var onConnectionLost: (() -> Void)?
+
+    /// Scripted results for the reconnect flow, consumed in order. A nil
+    /// reconnect entry means success; an empty queue means success / failure response.
+    var reconnectErrors: [Error?] = []
+    var resumeResponses: [JoinRoomResponse] = []
+    var joinResponses: [JoinRoomResponse] = []
+    /// Connection calls in order, e.g. "reconnect", "resume:TOKEN", "join:Oliver".
+    var calls: [String] = []
+    var startListeningCount = 0
+    var setAnsweredCalls: [Bool] = []
+    var setConfidenceCalls: [String] = []
 
     /// Board messages that were sent successfully, in order.
     var sent: [BoardReplayCommand] = []
@@ -298,7 +310,26 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
     var undoStrokeError: Error?
     var clearBoardError: Error?
 
-    func startListening() {}
+    func startListening() {
+        startListeningCount += 1
+    }
+
+    func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
+        calls.append("join:\(displayName)")
+        return joinResponses.isEmpty ? .failure("Room not found") : joinResponses.removeFirst()
+    }
+
+    func resumeSession(roomId: String, joinToken: String, studentSessionToken: String) async throws -> JoinRoomResponse {
+        calls.append("resume:\(studentSessionToken)")
+        return resumeResponses.isEmpty ? .failure("Student session expired") : resumeResponses.removeFirst()
+    }
+
+    func reconnect() async throws {
+        calls.append("reconnect")
+        if !reconnectErrors.isEmpty, let error = reconnectErrors.removeFirst() {
+            throw error
+        }
+    }
 
     func joinFromWaitingRoom() async throws {}
 
@@ -306,12 +337,14 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
         if let setAnsweredError {
             throw setAnsweredError
         }
+        setAnsweredCalls.append(hasAnswered)
     }
 
     func setConfidence(_ confidenceLevel: String) async throws {
         if let setConfidenceError {
             throw setConfidenceError
         }
+        setConfidenceCalls.append(confidenceLevel)
     }
 
     func sendStrokeBatch(_ batch: StrokeBatch) async throws {
@@ -343,5 +376,43 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
 
     func stop() {
         didStop = true
+    }
+}
+
+extension JoinRoomResponse {
+    static func joined(
+        studentId: String = "student-1",
+        displayName: String = "Oliver",
+        token: String = "TOKEN-2",
+        isLocked: Bool = false,
+        question: String? = nil
+    ) -> JoinRoomResponse {
+        JoinRoomResponse(
+            success: true,
+            studentId: studentId,
+            studentSessionToken: token,
+            displayName: displayName,
+            roomSettings: nil,
+            isLocked: isLocked,
+            waitingRoomEnabled: false,
+            waitingRoomUnlocked: true,
+            currentQuestion: question,
+            error: nil
+        )
+    }
+
+    static func failure(_ error: String) -> JoinRoomResponse {
+        JoinRoomResponse(
+            success: false,
+            studentId: nil,
+            studentSessionToken: nil,
+            displayName: nil,
+            roomSettings: nil,
+            isLocked: nil,
+            waitingRoomEnabled: nil,
+            waitingRoomUnlocked: nil,
+            currentQuestion: nil,
+            error: error
+        )
     }
 }

@@ -23,6 +23,9 @@ final class AppRouter: ObservableObject {
     }
 
     func reset() {
+        if case .joined(let session) = phase {
+            session.close()
+        }
         hubClient?.stop()
         hubClient = nil
         phase = .idle
@@ -50,25 +53,7 @@ final class AppRouter: ObservableObject {
                 displayName: trimmedName
             )
 
-            guard response.success else {
-                throw WhitePadError.joinRejected(response.error ?? "Failed to join room.")
-            }
-
-            guard let studentId = response.studentId,
-                  let confirmedDisplayName = response.displayName else {
-                throw WhitePadError.connectionFailed("The server accepted the join but did not return student details.")
-            }
-
-            let roomSession = StudentRoomSession(
-                studentId: studentId,
-                displayName: confirmedDisplayName,
-                joinLink: joinLink,
-                isLocked: false,
-                waitingRoomEnabled: response.waitingRoomEnabled ?? false,
-                waitingRoomUnlocked: response.waitingRoomUnlocked ?? false,
-                currentQuestion: response.currentQuestion,
-                hubClient: client
-            )
+            let roomSession = try StudentRoomSession.make(from: response, joinLink: joinLink, hubClient: client)
             client.startListening()
             phase = .joined(roomSession)
         } catch {

@@ -61,6 +61,12 @@ struct NativeWhiteboardView: View {
 
     private var classroomOverlay: some View {
         VStack {
+            if session.isReconnecting {
+                reconnectingBanner
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             if let currentQuestion = session.currentQuestion, !currentQuestion.isEmpty {
                 questionBanner(currentQuestion)
                     .padding(.top, 12)
@@ -71,6 +77,20 @@ struct NativeWhiteboardView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.28, dampingFraction: 0.9), value: session.currentQuestion)
+        .animation(.spring(response: 0.28, dampingFraction: 0.9), value: session.isReconnecting)
+    }
+
+    private var reconnectingBanner: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text("Reconnecting… keep drawing, your work is saved on this iPad.")
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .accessibilityElement(children: .combine)
     }
 
     private func questionBanner(_ question: String) -> some View {
