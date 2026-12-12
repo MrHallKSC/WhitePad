@@ -180,7 +180,7 @@ public class WhiteboardHubLifecycleTests
     // ---------- OnDisconnectedAsync ----------
 
     [Fact]
-    public async Task OnDisconnectedAsync_StudentConnection_ClearsTeacherViewAndKeepsParticipantDuringGrace()
+    public async Task OnDisconnectedAsync_StudentConnection_MarksOfflineAndKeepsBoardDuringGrace()
     {
         var harness = new WhiteboardHubHarness();
         var room = await harness.State.CreateRoomAsync();
@@ -192,11 +192,87 @@ public class WhiteboardHubLifecycleTests
         Assert.Contains(room.Participants, s => s.StudentId == student.StudentId);
         Assert.False(student.IsConnected);
         Assert.NotNull(student.DisconnectedAt);
-        var boardCleared = Assert.Single(harness.Clients.Invocations,
+        var changed = Assert.Single(harness.Clients.Invocations,
             i => i.Target == $"Group:{WhiteboardHubHarness.TeacherGroup(room.RoomId)}"
-                 && i.Method == nameof(IWhiteboardClient.BoardCleared));
-        Assert.Equal(student.StudentId, ((BoardCleared)boardCleared.Payload!).StudentId);
+                 && i.Method == nameof(IWhiteboardClient.ParticipantConnectionChanged));
+        var payload = (ParticipantConnectionChanged)changed.Payload!;
+        Assert.Equal(student.StudentId, payload.StudentId);
+        Assert.False(payload.IsConnected);
+        // The teacher's copy of the board must survive a brief drop.
+        Assert.DoesNotContain(harness.Clients.Invocations, i => i.Method == nameof(IWhiteboardClient.BoardCleared));
         Assert.DoesNotContain(harness.Clients.Invocations, i => i.Method == nameof(IWhiteboardClient.ParticipantLeft));
+    }
+
+    [Fact]
+    public async Task OnDisconnectedAsync_StudentNotBackWithinGrace_IsRemovedAndTeacherNotified()
+    {
+        var harness = new WhiteboardHubHarness(new Dictionary<string, string?>
+        {
+            ["Room:StudentDisconnectGraceSeconds"] = "0.05"
+        });
+        var room = await harness.State.CreateRoomAsync();
+        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+
+        await harness.CreateHub("student-conn").OnDisconnectedAsync(null);
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (room.Participants.Count > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Empty(room.Participants);
+        var left = Assert.Single(harness.Clients.Invocations.ToList(),
+            i => i.Method == nameof(IWhiteboardClient.ParticipantLeft));
+        Assert.Equal(student.StudentId, ((ParticipantLeft)left.Payload!).StudentId);
+    }
+
+    [Fact]
+    public async Task ResumeStudentSession_AfterDisconnect_TellsTeacherStudentIsBackOnline()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+        await harness.CreateHub("student-conn").OnDisconnectedAsync(null);
+
+        var resumed = await harness.CreateHub("student-conn-2")
+            .ResumeStudentSession(room.RoomId, room.JoinToken, student.StudentSessionToken);
+
+        Assert.True(resumed.Success);
+        Assert.Equal(student.StudentId, resumed.StudentId);
+        Assert.Equal("student-conn-2", student.ConnectionId);
+        var joined = Assert.Single(harness.Clients.Invocations,
+            i => i.Target == $"Group:{WhiteboardHubHarness.TeacherGroup(room.RoomId)}"
+                 && i.Method == nameof(IWhiteboardClient.ParticipantJoined));
+        Assert.True(((ParticipantJoined)joined.Payload!).IsConnected);
+        Assert.Contains(("student-conn-2", WhiteboardHubHarness.StudentsGroup(room.RoomId)), harness.Groups.Added);
+    }
+
+    [Fact]
+    public async Task JoinRoomAsTeacher_AsksStudentsToResyncTheirBoards()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+
+        await harness.CreateHub("teacher-conn").JoinRoomAsTeacher(room.RoomId, room.TeacherToken);
+
+        Assert.Single(harness.Clients.Invocations,
+            i => i.Target == $"Group:{WhiteboardHubHarness.StudentsGroup(room.RoomId)}"
+                 && i.Method == nameof(IWhiteboardClient.ResyncRequested));
+    }
+
+    [Fact]
+    public async Task JoinRoomAsTeacher_Reconnect_MovesTeacherSessionToNewConnection()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+
+        await harness.CreateHub("teacher-conn").JoinRoomAsTeacher(room.RoomId, room.TeacherToken);
+        await harness.CreateHub("teacher-conn-2").JoinRoomAsTeacher(room.RoomId, room.TeacherToken);
+
+        Assert.Equal("teacher-conn-2", room.TeacherSessionId);
+        Assert.Contains(("teacher-conn-2", WhiteboardHubHarness.TeacherGroup(room.RoomId)), harness.Groups.Added);
     }
 
     [Fact]

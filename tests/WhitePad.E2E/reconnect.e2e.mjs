@@ -1,0 +1,272 @@
+// Reconnect / resync scenarios: students and the teacher losing their network,
+// refreshing their pages, and staying away longer than the grace period.
+//
+// Each browser (teacher, Alice, Bob) talks to the server through its own TCP
+// proxy so one client's network can be cut and restored at a time. Cutting
+// destroys live sockets (the server sees a real disconnect) and refuses new
+// ones until restored, like Wi-Fi dropping. Chromium's own offline emulation
+// is not used because it does not reliably close open WebSockets.
+import net from 'node:net';
+import { chromium } from 'playwright';
+
+const QUESTION = 'What is 7 x 8?';
+
+// ---------- controllable proxy ----------
+function startProxy(targetPort) {
+  const sockets = new Set();
+  let down = false;
+  const server = net.createServer(client => {
+    if (down) { client.destroy(); return; }
+    const upstream = net.connect(targetPort, '127.0.0.1');
+    sockets.add(client);
+    sockets.add(upstream);
+    const drop = () => {
+      client.destroy();
+      upstream.destroy();
+      sockets.delete(client);
+      sockets.delete(upstream);
+    };
+    client.on('error', drop);
+    upstream.on('error', drop);
+    client.on('close', drop);
+    upstream.on('close', drop);
+    client.pipe(upstream);
+    upstream.pipe(client);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({
+    origin: `http://127.0.0.1:${server.address().port}`,
+    cut() {
+      down = true;
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+    },
+    restore() { down = false; },
+    close() {
+      this.cut();
+      server.close();
+    },
+  })));
+}
+
+// ---------- helpers ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function waitFor(description, check, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      last = await check();
+      if (last) return last;
+    } catch (err) {
+      last = err;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for: ${description} (last: ${last})`);
+}
+
+const tile = (teacher, name) =>
+  teacher.locator('.student-tile', { has: teacher.locator('.student-tile-header', { hasText: name }) });
+
+// Counts clearly non-paper pixels on a student's tile in the teacher view.
+function inkOnTile(teacher, name) {
+  return tile(teacher, name).locator('canvas').evaluate(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] + data[i + 1] + data[i + 2] < 600) ink++;
+    }
+    return ink;
+  }, undefined, { timeout: 2000 });
+}
+
+let strokeRow = 0;
+async function drawStroke(student) {
+  const box = await student.locator('canvas.drawing-canvas').boundingBox();
+  const y = box.y + box.height * (0.25 + 0.08 * (strokeRow++ % 8));
+  await student.mouse.move(box.x + box.width * 0.3, y);
+  await student.mouse.down();
+  for (let i = 1; i <= 20; i++) {
+    await student.mouse.move(box.x + box.width * (0.3 + i * 0.02), y + (i % 2) * 6);
+  }
+  await student.mouse.up();
+}
+
+const bannerText = page =>
+  page.locator('.connection-banner').textContent({ timeout: 500 }).catch(() => null);
+const isOffline = async (teacher, name) =>
+  (await tile(teacher, name).locator('.student-tile-offline-label').count()) > 0;
+
+// ---------- suite ----------
+export async function runReconnectSuite({ serverPort, graceSeconds, headed = false }) {
+  const results = [];
+  let failed = false;
+
+  async function step(name, fn) {
+    const started = Date.now();
+    try {
+      await fn();
+      console.log(`  PASS  ${name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+      results.push({ name, ok: true });
+    } catch (err) {
+      failed = true;
+      console.log(`  FAIL  ${name}\n        ${String(err?.message ?? err).split('\n')[0]}`);
+      results.push({ name, ok: false });
+    }
+  }
+
+  const proxies = {
+    teacher: await startProxy(serverPort),
+    alice: await startProxy(serverPort),
+    bob: await startProxy(serverPort),
+  };
+  const browser = await chromium.launch({ headless: !headed });
+  const newPage = async () =>
+    (await browser.newContext({ viewport: { width: 1280, height: 860 } })).newPage();
+  const teacher = await newPage();
+  const alice = await newPage();
+  const bob = await newPage();
+  const pageErrors = [];
+  for (const [who, page] of Object.entries({ teacher, alice, bob })) {
+    page.on('pageerror', err => pageErrors.push(`${who}: ${err.message}`));
+  }
+
+  console.log('Reconnect / resync suite');
+
+  try {
+    let joinPath;
+
+    await step('Teacher creates a room and opens viewer mode', async () => {
+      await teacher.goto(`${proxies.teacher.origin}/teacher`);
+      await teacher.getByRole('button', { name: 'Create Room' }).click();
+      await teacher.locator('#roomName').fill('E2E reconnect');
+      await teacher.locator('form').getByRole('button', { name: 'Create Room' }).click();
+      const joinUrl = new URL(await teacher.locator('.join-url-small').textContent());
+      joinPath = `${joinUrl.pathname}${joinUrl.search}`;
+      await teacher.getByRole('button', { name: 'Switch to Teacher Viewer Mode' }).click();
+      await teacher.locator('.viewer-mode-container').waitFor();
+    });
+
+    await step('Alice and Bob join and their strokes reach the teacher', async () => {
+      for (const [page, name, proxy] of [[alice, 'Alice', proxies.alice], [bob, 'Bob', proxies.bob]]) {
+        await page.goto(`${proxy.origin}${joinPath}`);
+        await page.locator('.name-input').fill(name);
+        await page.getByRole('button', { name: 'Join Session' }).click();
+        await page.locator('canvas.drawing-canvas').waitFor();
+        await drawStroke(page);
+      }
+      await waitFor('ink on both tiles', async () =>
+        (await inkOnTile(teacher, 'Alice')) > 0 && (await inkOnTile(teacher, 'Bob')) > 0);
+    });
+
+    await step('Teacher asks a question and students see it', async () => {
+      await teacher.getByRole('button', { name: 'Ask a Question' }).click();
+      await teacher.locator('.question-textarea').fill(QUESTION);
+      await teacher.locator('.question-send-btn').click();
+      await teacher.locator('.modal-close').click();
+      await alice.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
+      await bob.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
+    });
+
+    // ---- short student drop ----
+    let aliceInkBefore;
+    await step('Short drop: Alice tile goes Offline but keeps her drawing', async () => {
+      aliceInkBefore = await inkOnTile(teacher, 'Alice');
+      proxies.alice.cut();
+      await waitFor('Alice tile marked Offline', () => isOffline(teacher, 'Alice'));
+      const ink = await inkOnTile(teacher, 'Alice');
+      if (ink < aliceInkBefore * 0.9) throw new Error(`tile ink dropped from ${aliceInkBefore} to ${ink}`);
+      await waitFor('Alice sees reconnecting banner', async () => /Reconnecting/.test((await bannerText(alice)) ?? ''));
+    });
+
+    await step('Short drop: stroke drawn while offline appears after reconnect', async () => {
+      await drawStroke(alice); // only stored locally right now
+      await sleep(2000);
+      proxies.alice.restore();
+      await waitFor('Alice banner cleared', async () => (await bannerText(alice)) === null, 20000);
+      await waitFor('Alice tile back online', async () => !(await isOffline(teacher, 'Alice')));
+      await waitFor('offline stroke replayed to teacher', async () =>
+        (await inkOnTile(teacher, 'Alice')) > aliceInkBefore * 1.3);
+    });
+
+    await step('Short drop: Alice keeps drawing live after reconnect', async () => {
+      const before = await inkOnTile(teacher, 'Alice');
+      await drawStroke(alice);
+      await waitFor('live stroke arrives', async () => (await inkOnTile(teacher, 'Alice')) > before * 1.15);
+    });
+
+    // ---- teacher drop ----
+    await step('Teacher drop: banner shows, and strokes missed meanwhile are resynced', async () => {
+      const bobBefore = await inkOnTile(teacher, 'Bob');
+      proxies.teacher.cut();
+      await waitFor('teacher reconnecting banner', async () => /Reconnecting/.test((await bannerText(teacher)) ?? ''));
+      await drawStroke(bob); // the teacher misses this live
+      await sleep(2000);
+      proxies.teacher.restore();
+      await waitFor('teacher banner cleared', async () => (await bannerText(teacher)) === null, 20000);
+      await waitFor('Bob stroke from the outage shows up', async () =>
+        (await inkOnTile(teacher, 'Bob')) > bobBefore * 1.3);
+      if ((await tile(teacher, 'Alice').count()) !== 1) throw new Error('Alice tile missing after teacher reconnect');
+    });
+
+    await step('Teacher drop: teacher controls work again (lock and unlock Bob)', async () => {
+      await tile(teacher, 'Bob').click({ button: 'right' });
+      await teacher.locator('.context-menu-item', { hasText: 'Lock' }).click();
+      await bob.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      await tile(teacher, 'Bob').click({ button: 'right' });
+      await teacher.locator('.context-menu-item', { hasText: 'Unlock' }).click();
+      await bob.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
+    });
+
+    // ---- teacher refresh ----
+    await step('Teacher refresh: same room, viewer mode, boards and question restored', async () => {
+      const aliceInk = await inkOnTile(teacher, 'Alice');
+      const bobInk = await inkOnTile(teacher, 'Bob');
+      await teacher.reload();
+      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      await waitFor('both tiles redrawn', async () =>
+        (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9 && (await inkOnTile(teacher, 'Bob')) >= bobInk * 0.9);
+      const tiles = await teacher.locator('.student-tile').count();
+      if (tiles !== 2) throw new Error(`expected 2 tiles, found ${tiles}`);
+      await teacher.locator('.question-status-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
+    });
+
+    // ---- student refresh ----
+    await step('Student refresh: Alice resumes the same tile, cleared because her page lost its drawing', async () => {
+      await alice.reload();
+      await alice.locator('canvas.drawing-canvas').waitFor();
+      await waitFor('Alice tile cleared by replay', async () => (await inkOnTile(teacher, 'Alice')) === 0);
+      const tiles = await teacher.locator('.student-tile').count();
+      if (tiles !== 2) throw new Error(`expected 2 tiles, found ${tiles}`);
+      await alice.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
+      await drawStroke(alice);
+      await waitFor('Alice draws after refresh', async () => (await inkOnTile(teacher, 'Alice')) > 0);
+    });
+
+    // ---- long drop beyond the grace period ----
+    await step(`Long drop (> ${graceSeconds}s grace): Bob is removed, then rejoins with his drawing`, async () => {
+      const bobInk = await inkOnTile(teacher, 'Bob');
+      proxies.bob.cut();
+      await waitFor('Bob tile Offline', () => isOffline(teacher, 'Bob'));
+      await waitFor('Bob removed after grace period', async () =>
+        (await tile(teacher, 'Bob').count()) === 0, (graceSeconds + 15) * 1000);
+      proxies.bob.restore();
+      await waitFor('Bob rejoined under the same name', async () =>
+        (await tile(teacher, 'Bob').count()) === 1, 30000);
+      await waitFor('Bob drawing replayed', async () => (await inkOnTile(teacher, 'Bob')) >= bobInk * 0.9);
+      if (await bob.locator('.name-input').count()) throw new Error('Bob was sent back to the join page');
+    });
+  } finally {
+    await browser.close();
+    Object.values(proxies).forEach(proxy => proxy.close());
+  }
+
+  if (pageErrors.length) {
+    failed = true;
+    console.log(`\nUncaught page errors:\n  ${pageErrors.join('\n  ')}`);
+  }
+  const passedCount = results.filter(r => r.ok).length;
+  console.log(`\n${passedCount}/${results.length} scenarios passed`);
+  return !failed;
+}

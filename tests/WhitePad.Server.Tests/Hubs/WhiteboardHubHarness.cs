@@ -117,6 +117,7 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
 
         public Task ParticipantJoined(ParticipantJoined participant) => Record(nameof(ParticipantJoined), participant);
         public Task ParticipantLeft(ParticipantLeft info) => Record(nameof(ParticipantLeft), info);
+        public Task ParticipantConnectionChanged(ParticipantConnectionChanged message) => Record(nameof(ParticipantConnectionChanged), message);
         public Task ReceiveStrokeBatch(StrokeBatch batch) => Record(nameof(ReceiveStrokeBatch), batch);
         public Task ReceiveShape(ShapeDrawn shape) => Record(nameof(ReceiveShape), shape);
         public Task ConfidenceChanged(ConfidenceChanged message) => Record(nameof(ConfidenceChanged), message);
@@ -127,6 +128,7 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
         public Task QuestionChanged(QuestionChanged message) => Record(nameof(QuestionChanged), message);
         public Task AnsweredChanged(AnsweredChanged message) => Record(nameof(AnsweredChanged), message);
         public Task Kicked() => Record(nameof(Kicked), null);
+        public Task ResyncRequested() => Record(nameof(ResyncRequested), null);
     }
 }
 

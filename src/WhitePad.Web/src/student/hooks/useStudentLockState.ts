@@ -12,18 +12,23 @@ type UseStudentLockStateOptions = {
   connection: HubConnection;
   studentId: string;
   initialIsLocked?: boolean;
+  // Changes whenever the server re-confirms the session; re-applies
+  // initialIsLocked even if its value is unchanged (we may have missed
+  // StudentLocked messages while offline).
+  resetKey?: number;
 };
 
 export function useStudentLockState({
   connection,
   studentId,
   initialIsLocked = false,
+  resetKey = 0,
 }: UseStudentLockStateOptions): StudentLockState {
   const [isLocked, setIsLocked] = useState(initialIsLocked);
 
   useEffect(() => {
     setIsLocked(initialIsLocked);
-  }, [studentId, initialIsLocked]);
+  }, [studentId, initialIsLocked, resetKey]);
 
   useEffect(() => {
     const handleStudentLocked = (message: StudentLocked) => {

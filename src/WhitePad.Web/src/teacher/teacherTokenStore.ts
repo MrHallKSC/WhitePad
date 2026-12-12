@@ -25,3 +25,36 @@ export function readTeacherToken(roomId: string): string | null {
 export function clearTeacherToken(roomId: string): void {
   storage()?.removeItem(KEY_PREFIX + roomId);
 }
+
+// Non-secret room details the dashboard needs to re-open itself after a page
+// refresh (the URL only carries the roomId). Same tab-scoped storage as the
+// token, so a refreshed dashboard can rejoin but a copied URL cannot.
+export type StoredTeacherRoom = {
+  roomName: string;
+  joinToken: string;
+  joinUrl: string;
+};
+
+const ROOM_KEY_PREFIX = 'whitepad:teacherRoom:';
+
+export function storeTeacherRoom(roomId: string, room: StoredTeacherRoom): void {
+  storage()?.setItem(ROOM_KEY_PREFIX + roomId, JSON.stringify(room));
+}
+
+export function readTeacherRoom(roomId: string): StoredTeacherRoom | null {
+  const raw = storage()?.getItem(ROOM_KEY_PREFIX + roomId);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredTeacherRoom>;
+    if (typeof parsed.roomName !== 'string' || typeof parsed.joinToken !== 'string' || typeof parsed.joinUrl !== 'string') {
+      return null;
+    }
+    return { roomName: parsed.roomName, joinToken: parsed.joinToken, joinUrl: parsed.joinUrl };
+  } catch {
+    return null;
+  }
+}
+
+export function clearTeacherRoom(roomId: string): void {
+  storage()?.removeItem(ROOM_KEY_PREFIX + roomId);
+}

@@ -7,6 +7,7 @@ public interface IWhiteboardClient
 {
     Task ParticipantJoined(ParticipantJoined participant);
     Task ParticipantLeft(ParticipantLeft info);
+    Task ParticipantConnectionChanged(ParticipantConnectionChanged message);
     Task ReceiveStrokeBatch(StrokeBatch batch);
     Task ReceiveShape(ShapeDrawn shape);
     Task ConfidenceChanged(ConfidenceChanged message);
@@ -17,4 +18,8 @@ public interface IWhiteboardClient
     Task QuestionChanged(QuestionChanged message);
     Task AnsweredChanged(AnsweredChanged message);
     Task Kicked();
+
+    // Asks students to resend their whole board (clear, then every stroke and
+    // shape). Sent when a teacher (re)joins, since the server keeps no board state.
+    Task ResyncRequested();
 }

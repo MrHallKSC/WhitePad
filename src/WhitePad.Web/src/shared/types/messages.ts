@@ -53,6 +53,12 @@ export interface ParticipantJoined {
   hasAnswered?: boolean;
   confidenceLevel?: 'none' | 'red' | 'amber' | 'green';
   isLocked?: boolean;
+  isConnected?: boolean;
+}
+
+export interface ParticipantConnectionChanged {
+  studentId: string;
+  isConnected: boolean;
 }
 
 export interface ParticipantLeft {
@@ -103,6 +109,7 @@ export interface Student {
   confidenceLevel?: 'none' | 'red' | 'amber' | 'green';
   isLocked?: boolean;
   hasAnswered?: boolean;
+  isConnected?: boolean;
 }
 
 export interface Shape {

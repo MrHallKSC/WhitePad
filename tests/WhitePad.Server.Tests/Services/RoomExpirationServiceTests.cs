@@ -173,6 +173,8 @@ public class RoomExpirationServiceTests
 
             public Task ParticipantJoined(ParticipantJoined participant) => Task.CompletedTask;
             public Task ParticipantLeft(ParticipantLeft info) => Task.CompletedTask;
+            public Task ParticipantConnectionChanged(ParticipantConnectionChanged message) => Task.CompletedTask;
+            public Task ResyncRequested() => Task.CompletedTask;
             public Task ReceiveStrokeBatch(StrokeBatch batch) => Task.CompletedTask;
             public Task ReceiveShape(ShapeDrawn shape) => Task.CompletedTask;
             public Task ConfidenceChanged(ConfidenceChanged message) => Task.CompletedTask;

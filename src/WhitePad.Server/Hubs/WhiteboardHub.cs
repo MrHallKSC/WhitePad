@@ -13,13 +13,20 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     private const int MaxQuestionLength = 280;
     private const string EraserStrokeMarker = "-eraser-";
     private const string EraserColorSentinel = "__WHITEPAD_ERASER__";
-    private static readonly TimeSpan StudentDisconnectGracePeriod = TimeSpan.FromSeconds(20);
+    // How long a dropped student keeps their place (and teacher tile) before
+    // being removed. Long enough to ride out an iPad sleeping or a Wi-Fi blip;
+    // clients that come back later rejoin automatically under the same name.
+    // Configurable via Room:StudentDisconnectGraceSeconds (end-to-end tests shorten it).
+    private const double DefaultStudentDisconnectGraceSeconds = 60;
+    private readonly TimeSpan _studentDisconnectGracePeriod;
 
     public WhiteboardHub(IRoomStateManager roomStateManager, ILogger<WhiteboardHub> logger, IConfiguration configuration)
     {
         _roomStateManager = roomStateManager;
         _logger = logger;
         _configuration = configuration;
+        _studentDisconnectGracePeriod = TimeSpan.FromSeconds(
+            configuration.GetValue<double?>("Room:StudentDisconnectGraceSeconds") ?? DefaultStudentDisconnectGraceSeconds);
     }
 
     // Teacher creates a room
@@ -95,6 +102,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         {
             Question = room.CurrentQuestion
         });
+
+        // The server keeps no board state, so a fresh or reconnected teacher
+        // dashboard has nothing to show. Ask every student to replay their board.
+        await Clients.Group(StudentsGroup(roomId)).ResyncRequested();
     }
 
     // Student joins room
@@ -420,6 +431,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         // Remove student from room
         room.Participants.Remove(student);
+        if (!string.IsNullOrEmpty(connectionId))
+        {
+            await Groups.RemoveFromGroupAsync(connectionId, StudentsGroup(roomId));
+        }
         _logger.LogInformation("Removed student {StudentId} from room {RoomId}", studentId, roomId);
 
         // Notify teacher that student left
@@ -677,9 +692,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         _logger.LogInformation("Found student {StudentId} ({DisplayName}) for disconnection", student.StudentId, student.DisplayName);
 
-        await Clients.Group(TeacherGroup(room.RoomId)).BoardCleared(new BoardCleared
+        // Keep the teacher's copy of the board: the student usually comes back
+        // within seconds and replays it anyway. Just mark the tile as offline.
+        await Clients.Group(TeacherGroup(room.RoomId)).ParticipantConnectionChanged(new ParticipantConnectionChanged
         {
-            StudentId = student.StudentId
+            StudentId = student.StudentId,
+            IsConnected = false
         });
 
         _ = RemoveDisconnectedStudentAfterGraceAsync(room.RoomId, student.StudentId, Context.ConnectionId);
@@ -691,7 +709,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     {
         try
         {
-            await Task.Delay(StudentDisconnectGracePeriod);
+            await Task.Delay(_studentDisconnectGracePeriod);
 
             var removed = await _roomStateManager.RemoveStudentIfStillDisconnectedAsync(roomId, studentId, disconnectedConnectionId);
             if (!removed) return;
@@ -787,7 +805,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         InputMode = student.InputMode,
         HasAnswered = student.HasAnswered,
         ConfidenceLevel = student.ConfidenceLevel,
-        IsLocked = student.IsLocked
+        IsLocked = student.IsLocked,
+        IsConnected = student.IsConnected
     };
 
     private static ShapeDrawn ToShapeDrawn(Shape shape) => new()

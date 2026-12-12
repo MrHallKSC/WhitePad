@@ -1,10 +1,12 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { HubConnection } from '@microsoft/signalr';
 import { JoinRoomResponse } from '../shared/types/messages';
 import { HubMethods } from '../shared/constants/hubContract';
 import JoinPage from './JoinPage';
 import DrawingPage from './DrawingPage';
 import { useStudentConnection } from './hooks/useStudentConnection';
+import ConnectionBanner from '../shared/components/ConnectionBanner';
 
 type StudentSession = {
   studentId: string;
@@ -64,6 +66,13 @@ function StudentApp() {
   const [initialQuestion, setInitialQuestion] = useState<string | null>(null);
   const [showKickedModal, setShowKickedModal] = useState(false);
   const [hasAttemptedResume, setHasAttemptedResume] = useState(false);
+  // Bumped every time the server re-confirms the session (reconnect or rejoin)
+  // so DrawingPage re-applies server state and replays the board to the teacher.
+  const [sessionVersion, setSessionVersion] = useState(0);
+  const studentSessionTokenRef = useRef<string | null>(null);
+  const displayNameRef = useRef<string | null>(null);
+  const isKickedRef = useRef(false);
+  const isRestoringRef = useRef(false);
 
   const roomId = searchParams.get('roomId');
   const joinToken = searchParams.get('token');
@@ -73,6 +82,10 @@ function StudentApp() {
     setDisplayName(session.displayName);
     setInitialIsLocked(session.isLocked);
     setInitialQuestion(session.currentQuestion);
+    setSessionVersion(v => v + 1);
+    studentSessionTokenRef.current = session.studentSessionToken;
+    displayNameRef.current = session.displayName;
+    isKickedRef.current = false;
     if (roomId && joinToken) {
       writeStoredSession(roomId, joinToken, session.studentSessionToken);
     }
@@ -80,6 +93,9 @@ function StudentApp() {
 
   const handleKickedModalClose = () => {
     setShowKickedModal(false);
+    isKickedRef.current = false;
+    studentSessionTokenRef.current = null;
+    displayNameRef.current = null;
     setStudentId(null);
     setDisplayName(null);
     setInitialIsLocked(false);
@@ -91,11 +107,69 @@ function StudentApp() {
 
   // Stable callback for kicked event
   const handleKicked = useCallback(() => {
-    // Show kicked modal
+    // Never auto-rejoin a student the teacher removed.
+    isKickedRef.current = true;
     setShowKickedModal(true);
   }, []);
 
-  const { connection, error } = useStudentConnection(handleKicked);
+  const connectionRef = useRef<HubConnection | null>(null);
+
+  // After a reconnect the server sees a brand-new connection id, so it no longer
+  // knows which student this is. Resume the session; if the grace period has
+  // already expired, rejoin under the same name so the student keeps working.
+  const handleReconnected = useCallback(async () => {
+    const conn = connectionRef.current;
+    const sessionToken = studentSessionTokenRef.current;
+    const name = displayNameRef.current;
+    if (!conn || !roomId || !joinToken || !sessionToken || !name) return;
+    if (isKickedRef.current || isRestoringRef.current) return;
+
+    isRestoringRef.current = true;
+    try {
+      const resumed: JoinRoomResponse = await conn.invoke(
+        HubMethods.ResumeStudentSession,
+        roomId,
+        joinToken,
+        sessionToken
+      );
+      if (isKickedRef.current) return;
+
+      const response: JoinRoomResponse = resumed.success
+        ? resumed
+        : await conn.invoke(HubMethods.JoinRoomAsStudent, roomId, joinToken, name);
+      if (isKickedRef.current) return;
+
+      if (!response.success || !response.studentId || !response.displayName || !response.studentSessionToken) {
+        // Room expired or is full: nothing to restore, send them back to join.
+        console.warn('Could not restore student session:', response.error);
+        clearStoredSession(roomId);
+        studentSessionTokenRef.current = null;
+        displayNameRef.current = null;
+        setStudentId(null);
+        setDisplayName(null);
+        return;
+      }
+
+      handleJoined({
+        studentId: response.studentId,
+        studentSessionToken: response.studentSessionToken,
+        displayName: response.displayName,
+        isLocked: response.isLocked ?? false,
+        currentQuestion: response.currentQuestion ?? null,
+      });
+    } catch (err) {
+      // Usually the connection dropped again; the next reconnect retries.
+      console.warn('Failed to restore student session after reconnect:', err);
+    } finally {
+      isRestoringRef.current = false;
+    }
+  }, [handleJoined, joinToken, roomId]);
+
+  const { connection, error, status, reconnect } = useStudentConnection({
+    onKicked: handleKicked,
+    onReconnected: handleReconnected,
+  });
+  connectionRef.current = connection;
 
   useEffect(() => {
     setHasAttemptedResume(false);
@@ -167,8 +241,16 @@ function StudentApp() {
 
   if (error) {
     return (
-      <div className="error-message">
-        {error}
+      <div className="join-container">
+        <p className="error-message">{error}</p>
+        <button
+          type="button"
+          className="button primary"
+          onClick={reconnect}
+          disabled={status === 'connecting'}
+        >
+          {status === 'connecting' ? 'Connecting…' : 'Try again'}
+        </button>
       </div>
     );
   }
@@ -201,7 +283,10 @@ function StudentApp() {
         connection={connection}
         initialIsLocked={initialIsLocked}
         initialQuestion={initialQuestion}
+        sessionVersion={sessionVersion}
       />
+
+      <ConnectionBanner status={status} onRetry={reconnect} />
 
       {showKickedModal && (
         <div className="modal-overlay">

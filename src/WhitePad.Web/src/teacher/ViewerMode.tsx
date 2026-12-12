@@ -14,12 +14,13 @@ interface ViewerModeProps {
   students: Student[];
   boards: TeacherBoardStates;
   connection: HubConnection | null;
+  serverQuestion: string | null;
   onSwitchToJoin: () => void;
 }
 
-function ViewerMode({ roomName, roomId, joinUrl, students, boards, connection, onSwitchToJoin }: ViewerModeProps) {
+function ViewerMode({ roomName, roomId, joinUrl, students, boards, connection, serverQuestion, onSwitchToJoin }: ViewerModeProps) {
   const [focusedStudentId, setFocusedStudentId] = useState<string | null>(null);
-  const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
+  const [currentQuestion, setCurrentQuestion] = useState<string | null>(serverQuestion);
   const [questionDraft, setQuestionDraft] = useState('');
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
   const [didUpdateQuestion, setDidUpdateQuestion] = useState(false);
@@ -84,6 +85,11 @@ function ViewerMode({ roomName, roomId, joinUrl, students, boards, connection, o
   useEffect(() => {
     currentQuestionRef.current = currentQuestion;
   }, [currentQuestion]);
+
+  // Picks up the question the server sent on join (e.g. after a refresh).
+  useEffect(() => {
+    setCurrentQuestion(serverQuestion);
+  }, [serverQuestion]);
 
   useEffect(() => {
     if (!connection) return;

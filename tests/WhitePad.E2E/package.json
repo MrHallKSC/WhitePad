@@ -1,0 +1,15 @@
+{
+  "name": "whitepad-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Browser end-to-end tests for WhitePad (Playwright, headless Chromium)",
+  "scripts": {
+    "test": "node run.mjs",
+    "test:headed": "node run.mjs --headed",
+    "install-browser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

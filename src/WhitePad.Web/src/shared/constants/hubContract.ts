@@ -25,6 +25,7 @@ export const HubMethods = {
 export const HubEvents = {
   ParticipantJoined: 'participantJoined',
   ParticipantLeft: 'participantLeft',
+  ParticipantConnectionChanged: 'participantConnectionChanged',
   ConfidenceChanged: 'confidenceChanged',
   StudentLocked: 'studentLocked',
   BoardCleared: 'boardCleared',
@@ -35,4 +36,5 @@ export const HubEvents = {
   ReceiveShape: 'receiveShape',
   QuestionChanged: 'questionChanged',
   AnsweredChanged: 'answeredChanged',
+  ResyncRequested: 'resyncRequested',
 } as const;

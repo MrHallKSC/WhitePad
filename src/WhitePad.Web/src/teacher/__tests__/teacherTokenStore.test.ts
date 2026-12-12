@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearTeacherToken, readTeacherToken, storeTeacherToken } from '../teacherTokenStore';
+import {
+  clearTeacherRoom,
+  clearTeacherToken,
+  readTeacherRoom,
+  readTeacherToken,
+  storeTeacherRoom,
+  storeTeacherToken,
+} from '../teacherTokenStore';
 
 // A minimal in-memory Storage implementation for the round-trip tests.
 function createMemoryStorage(): Storage {
@@ -53,6 +60,24 @@ describe('teacherTokenStore', () => {
       clearTeacherToken('room-1');
       expect(readTeacherToken('room-1')).toBeNull();
       expect(readTeacherToken('room-2')).toBe('token-2');
+    });
+
+    it('stores and reads room details back for a dashboard refresh', () => {
+      const room = { roomName: 'Maths', joinToken: 'ABCD2345', joinUrl: 'https://x/join?roomId=room-1&token=ABCD2345' };
+      storeTeacherRoom('room-1', room);
+      expect(readTeacherRoom('room-1')).toEqual(room);
+      expect(readTeacherRoom('room-2')).toBeNull();
+
+      clearTeacherRoom('room-1');
+      expect(readTeacherRoom('room-1')).toBeNull();
+    });
+
+    it('ignores corrupt stored room details', () => {
+      window.sessionStorage.setItem('whitepad:teacherRoom:room-1', '{not json');
+      expect(readTeacherRoom('room-1')).toBeNull();
+
+      window.sessionStorage.setItem('whitepad:teacherRoom:room-1', JSON.stringify({ roomName: 'Maths' }));
+      expect(readTeacherRoom('room-1')).toBeNull();
     });
   });
 

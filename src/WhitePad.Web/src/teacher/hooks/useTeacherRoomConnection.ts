@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { HubConnection } from '@microsoft/signalr';
-import { createSignalRConnection } from '../../services/signalr';
+import { ConnectionStatus, createSignalRConnection } from '../../services/signalr';
 import {
   ParticipantJoined,
   ParticipantLeft,
+  ParticipantConnectionChanged,
   Student,
   ConfidenceChanged,
   StudentLocked,
@@ -12,6 +13,7 @@ import {
   StrokeUndone,
   BoardCleared,
   ShapeDrawn,
+  QuestionChanged,
 } from '../../shared/types/messages';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
 import { readTeacherToken } from '../teacherTokenStore';
@@ -20,7 +22,6 @@ import {
   applyShapeToBoard,
   applyStrokeBatchToBoard,
   applyUndoToBoard,
-  emptyTeacherBoard,
   TeacherBoardStates,
   updateStudentBoard,
 } from '../teacherBoardState';
@@ -30,6 +31,10 @@ type TeacherRoomConnectionState = {
   students: Student[];
   boards: TeacherBoardStates;
   error: string | null;
+  status: ConnectionStatus;
+  // Latest question from the server. Tracked here (always subscribed) because
+  // the server sends it once on join, possibly before ViewerMode is mounted.
+  currentQuestion: string | null;
 };
 
 export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionState {
@@ -37,6 +42,8 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
   const [students, setStudents] = useState<Student[]>([]);
   const [boards, setBoards] = useState<TeacherBoardStates>({});
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
   const connectionRef = useRef<HubConnection | null>(null);
 
   useEffect(() => {
@@ -46,26 +53,47 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     setBoards({});
     setConnection(null);
     setError(null);
+    setStatus('connecting');
+    setCurrentQuestion(null);
 
+    conn.on(HubEvents.QuestionChanged, (message: QuestionChanged) => {
+      setCurrentQuestion(message.question ?? null);
+    });
+
+    // While re-joining after a reconnect, collects the students the server
+    // still has so anyone who left while we were offline can be dropped.
+    let rejoinStudentIds: Set<string> | null = null;
+
+    // Boards are left untouched here: a returning student replays their board
+    // (starting with a clear), so wiping it would only cause a blank flash.
     conn.on(HubEvents.ParticipantJoined, (data: ParticipantJoined) => {
+      rejoinStudentIds?.add(data.studentId);
       const student: Student = {
         studentId: data.studentId,
         displayName: data.displayName,
         connectedAt: data.connectedAt,
         inputMode: data.inputMode,
-        isLocked: false,
+        isLocked: data.isLocked ?? false,
         hasAnswered: data.hasAnswered ?? false,
         confidenceLevel: data.confidenceLevel ?? 'none',
+        isConnected: data.isConnected ?? true,
       };
-      setStudents(prev => [
-        ...prev.filter(existing => existing.studentId !== student.studentId),
-        student
-      ]);
-      setBoards(prev => (
-        prev[data.studentId]
-          ? { ...prev, [data.studentId]: emptyTeacherBoard() }
-          : prev
+      // Update in place so a reconnecting student's tile doesn't jump to the end.
+      setStudents(prev => (
+        prev.some(existing => existing.studentId === student.studentId)
+          ? prev.map(existing => (existing.studentId === student.studentId ? student : existing))
+          : [...prev, student]
       ));
+    });
+
+    conn.on(HubEvents.ParticipantConnectionChanged, (message: ParticipantConnectionChanged) => {
+      setStudents(prev =>
+        prev.map(s =>
+          s.studentId === message.studentId
+            ? { ...s, isConnected: message.isConnected }
+            : s
+        )
+      );
     });
 
     conn.on(HubEvents.ParticipantLeft, (data: ParticipantLeft) => {
@@ -142,6 +170,43 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     // Safety: handle PascalCase event name as well.
     conn.on('AnsweredChanged', handleAnsweredChanged);
 
+    conn.onreconnecting(() => {
+      if (!isDisposed) setStatus('reconnecting');
+    });
+    conn.onclose(() => {
+      if (!isDisposed) setStatus('disconnected');
+    });
+
+    // A reconnected socket has a new connection id, so the server no longer
+    // treats it as this room's teacher. Join again; the server re-sends the
+    // participant list and asks every student to replay their board.
+    conn.onreconnected(async () => {
+      if (isDisposed) return;
+      const teacherToken = readTeacherToken(roomId);
+      if (!teacherToken) {
+        setError('This dashboard is no longer authorised. Create a new room.');
+        return;
+      }
+
+      const seen = new Set<string>();
+      rejoinStudentIds = seen;
+      try {
+        await conn.invoke(HubMethods.JoinRoomAsTeacher, roomId, teacherToken);
+        if (isDisposed) return;
+        // Every ParticipantJoined is delivered before the invocation completes.
+        setStudents(prev => prev.filter(s => seen.has(s.studentId)));
+        setBoards(prev => Object.fromEntries(
+          Object.entries(prev).filter(([studentId]) => seen.has(studentId))
+        ));
+        setStatus('connected');
+      } catch (err) {
+        console.error('Failed to rejoin room after reconnect:', err);
+        if (!isDisposed) setError('Lost access to this room. It may have expired.');
+      } finally {
+        if (rejoinStudentIds === seen) rejoinStudentIds = null;
+      }
+    });
+
     const setupConnection = async () => {
       const teacherToken = readTeacherToken(roomId);
       if (!teacherToken) {
@@ -161,6 +226,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
 
         connectionRef.current = conn;
         setConnection(conn);
+        setStatus('connected');
       } catch (err) {
         console.error('Failed to connect:', err);
         setError('Failed to connect to room');
@@ -171,12 +237,8 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
 
     return () => {
       isDisposed = true;
-      if (connectionRef.current) {
-      connectionRef.current.stop();
       connectionRef.current = null;
-    } else {
       conn.stop();
-    }
     };
   }, [roomId]);
 
@@ -185,5 +247,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     students,
     boards,
     error,
+    status,
+    currentQuestion,
   };
 }

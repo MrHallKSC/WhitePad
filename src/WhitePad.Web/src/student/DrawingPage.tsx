@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { HubConnection } from '@microsoft/signalr';
+import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
 import { StrokePoint, StrokeBatch, Shape, QuestionChanged, BackgroundType, PaperColor } from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
@@ -18,6 +18,8 @@ interface DrawingPageProps {
   connection: HubConnection;
   initialIsLocked?: boolean;
   initialQuestion?: string | null;
+  // Bumped by StudentApp each time the server (re)confirms this session.
+  sessionVersion?: number;
 }
 
 interface StoredStroke {
@@ -29,6 +31,10 @@ interface StoredStroke {
 }
 
 const ERASER_COLOR_SENTINEL = '__WHITEPAD_ERASER__';
+// Replayed strokes are re-chunked so one long stroke is a handful of messages
+// (well under SignalR's 32KB default message cap) rather than one per 50ms batch,
+// which keeps a full-board replay inside the per-minute rate limit.
+const REPLAY_CHUNK_POINTS = 200;
 const PAPER_COLORS: Record<PaperColor, string> = {
   white: '#FFFFFF',
   buff: '#F4E4BC',
@@ -46,6 +52,7 @@ function DrawingPage({
   roomId: _roomId,
   initialIsLocked = false,
   initialQuestion = null,
+  sessionVersion = 0,
 }: DrawingPageProps) {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,6 +79,7 @@ function DrawingPage({
     connection,
     studentId,
     initialIsLocked,
+    resetKey: sessionVersion,
   });
 
   const isClassroomLocked = isLocked;
@@ -155,6 +163,80 @@ function DrawingPage({
       connection.off(HubEvents.BoardCleared, handleBoardCleared);
     };
   }, [connection, studentId]);
+
+  // Re-apply the server's question whenever the session is re-confirmed, since
+  // QuestionChanged messages sent while we were offline were lost.
+  useEffect(() => {
+    if (sessionVersion === 0) return;
+    setCurrentQuestion(initialQuestion);
+  }, [initialQuestion, sessionVersion]);
+
+  // Resend the whole board to the teacher: clear their copy, then the paper,
+  // every stroke and shape still in history, and any stroke being drawn now.
+  // The server keeps no board state, so this is how a refreshed or reconnected
+  // teacher (or a student who just reconnected) gets back in sync.
+  const replayBoardToTeacher = useCallback(() => {
+    const conn = connectionRef.current;
+    if (conn.state !== HubConnectionState.Connected) return;
+
+    const sid = studentIdRef.current;
+    const logError = (err: unknown) => console.error('Failed to replay board:', err);
+    const paperColor = currentPaperColorRef.current;
+
+    conn.invoke(HubMethods.ClearBoard).catch(logError);
+    conn.invoke(HubMethods.SendStrokeBatch, {
+      studentId: sid,
+      strokeId: `${sid}-background-${Date.now()}`,
+      points: [],
+      color: PAPER_COLORS[paperColor],
+      lineWidth: 0,
+      backgroundType: currentBackgroundRef.current,
+      paperColor,
+      isEraser: false,
+      isComplete: true,
+    } satisfies StrokeBatch).catch(logError);
+
+    const inProgressId = currentStrokeIdRef.current;
+    const ids = [...strokeHistoryRef.current];
+    if (inProgressId && !ids.includes(inProgressId)) ids.push(inProgressId);
+
+    ids.forEach(id => {
+      const stroke = strokesRef.current.get(id);
+      if (stroke) {
+        const template = stroke.batches[0];
+        if (!template) return; // Nothing flushed yet; the batcher will send it all.
+        const points = stroke.batches.flatMap(batch => batch.points);
+        for (let i = 0; i < points.length; i += REPLAY_CHUNK_POINTS) {
+          const isLastChunk = i + REPLAY_CHUNK_POINTS >= points.length;
+          conn.invoke(HubMethods.SendStrokeBatch, {
+            ...template,
+            studentId: sid,
+            points: points.slice(i, i + REPLAY_CHUNK_POINTS),
+            isComplete: isLastChunk && id !== inProgressId,
+          } satisfies StrokeBatch).catch(logError);
+        }
+        return;
+      }
+
+      const shape = shapesRef.current.get(id);
+      if (shape) {
+        conn.invoke(HubMethods.SendShape, shape).catch(logError);
+      }
+    });
+  }, []); // Uses refs only
+
+  // Replay when this page first gets a session and every time it is restored.
+  useEffect(() => {
+    replayBoardToTeacher();
+  }, [connection, studentId, sessionVersion, replayBoardToTeacher]);
+
+  // Replay when a teacher dashboard (re)joins and asks for it.
+  useEffect(() => {
+    connection.on(HubEvents.ResyncRequested, replayBoardToTeacher);
+    return () => {
+      connection.off(HubEvents.ResyncRequested, replayBoardToTeacher);
+    };
+  }, [connection, replayBoardToTeacher]);
 
   // Listen for teacher question updates
   useEffect(() => {

@@ -302,7 +302,7 @@ function StudentTile({
   return (
     <>
       <div
-        className={`student-tile ${student.isLocked ? 'locked' : ''} ${isFocused ? 'focused' : ''} ${isFocusActive && !isFocused ? 'hidden' : ''}`}
+        className={`student-tile ${student.isLocked ? 'locked' : ''} ${student.isConnected === false ? 'offline' : ''} ${isFocused ? 'focused' : ''} ${isFocusActive && !isFocused ? 'hidden' : ''}`}
         onContextMenu={handleContextMenu}
         onDoubleClick={() => {
           if (!isFocused) handleRequestFocus();
@@ -344,6 +344,9 @@ function StudentTile({
         )}
         <div className="student-tile-header">
           {student.isLocked && '🔒 '}{student.displayName}
+          {student.isConnected === false && (
+            <span className="student-tile-offline-label">Offline</span>
+          )}
         </div>
         <div className="student-canvas-wrapper" ref={canvasWrapperRef}>
           <canvas
