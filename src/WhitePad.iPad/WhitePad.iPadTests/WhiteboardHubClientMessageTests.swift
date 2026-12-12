@@ -50,6 +50,18 @@ final class WhiteboardHubClientMessageTests: XCTestCase {
         }
     }
 
+    func testDecodesResyncRequestedMessage() async throws {
+        try await onMain {
+            let client = Self.makeClient()
+            var resyncCount = 0
+            client.onResyncRequested = { resyncCount += 1 }
+
+            try await client.handleIncomingRecord(#"{"type":1,"target":"resyncRequested","arguments":[]}"#)
+
+            XCTAssertEqual(resyncCount, 1)
+        }
+    }
+
     func testDecodesBoardClearedMessage() async throws {
         try await onMain {
             let client = Self.makeClient()

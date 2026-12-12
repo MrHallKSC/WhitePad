@@ -2,11 +2,11 @@ import XCTest
 @testable import WhitePad_iPad
 
 final class StudentRoomSessionTests: XCTestCase {
-    func testLegacyWaitingRoomStateIsIgnoredOnJoin() {
+    func testJoinHonoursLockStateAndIgnoresLegacyWaitingRoomState() {
         onMainSync {
             let session = Self.makeSession(isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
 
-            XCTAssertFalse(session.isLocked)
+            XCTAssertTrue(session.isLocked)
             XCTAssertFalse(session.isInWaitingRoomFlow)
             XCTAssertFalse(session.waitingRoomEnabled)
             XCTAssertTrue(session.waitingRoomUnlocked)
@@ -38,14 +38,22 @@ final class StudentRoomSessionTests: XCTestCase {
         }
     }
 
-    func testDisablingWaitingRoomUnlocksStudent() {
+    func testJoinUnlockedStartsUnlocked() {
+        onMainSync {
+            XCTAssertFalse(Self.makeSession(isLocked: false).isLocked)
+        }
+    }
+
+    func testLegacyWaitingRoomMessageDoesNotChangeLockState() {
         onMainSync {
             let hubClient = FakeHubClient()
             let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
 
             hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: false, waitingRoomUnlocked: false))
 
-            XCTAssertFalse(session.isLocked)
+            // Unlocking is the server's job (it sends StudentLocked); a lock-all
+            // room must not be bypassed by a legacy waiting-room message.
+            XCTAssertTrue(session.isLocked)
             XCTAssertFalse(session.isInWaitingRoomFlow)
             XCTAssertFalse(session.waitingRoomEnabled)
         }
@@ -187,6 +195,64 @@ final class StudentRoomSessionTests: XCTestCase {
         }
     }
 
+    func testResyncRequestedBumpsResyncRevision() {
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
+
+            hubClient.onResyncRequested?()
+            hubClient.onResyncRequested?()
+
+            XCTAssertEqual(session.resyncRevision, 2)
+        }
+    }
+
+    func testReplayBoardSendsCommandsInOrder() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient)
+            let commands: [BoardReplayCommand] = [
+                .clearBoard,
+                .strokeBatch(StrokeBatch(studentId: "student-1", strokeId: "s1", points: [StrokePoint(x: 0, y: 0)], isComplete: true)),
+                .shape(Self.makeShape(id: "shape-1")),
+                .strokeBatch(StrokeBatch(studentId: "student-1", strokeId: "s2", points: [StrokePoint(x: 1, y: 1)], isComplete: true)),
+            ]
+
+            await session.replayBoard(commands)
+
+            XCTAssertEqual(hubClient.sent, commands)
+            XCTAssertNil(session.statusMessage)
+        }
+    }
+
+    func testReplayBoardStopsAtFirstFailure() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.sendShapeError = WhitePadError.connectionFailed("offline")
+            let session = Self.makeSession(hubClient: hubClient)
+            let afterFailure = StrokeBatch(studentId: "student-1", strokeId: "s2", points: [StrokePoint(x: 1, y: 1)], isComplete: true)
+
+            await session.replayBoard([.clearBoard, .shape(Self.makeShape(id: "shape-1")), .strokeBatch(afterFailure)])
+
+            XCTAssertEqual(hubClient.sent, [.clearBoard])
+            XCTAssertEqual(session.statusMessage, "Could not resend your board to the teacher.")
+        }
+    }
+
+    private static func makeShape(id: String) -> WhiteboardShape {
+        WhiteboardShape(
+            shapeId: id,
+            studentId: "student-1",
+            type: .line,
+            points: [StrokePoint(x: 0, y: 0), StrokePoint(x: 1, y: 1)],
+            color: "#000000",
+            lineWidth: 4,
+            backgroundType: .none,
+            paperColor: .white,
+            isComplete: true
+        )
+    }
+
     @MainActor
     private static func makeSession(
         hubClient: FakeHubClient = FakeHubClient(),
@@ -220,7 +286,10 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
     var onQuestionChanged: ((QuestionChanged) -> Void)?
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
+    var onResyncRequested: (() -> Void)?
 
+    /// Board messages that were sent successfully, in order.
+    var sent: [BoardReplayCommand] = []
     var didStop = false
     var setAnsweredError: Error?
     var setConfidenceError: Error?
@@ -249,12 +318,14 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
         if let sendStrokeBatchError {
             throw sendStrokeBatchError
         }
+        sent.append(.strokeBatch(batch))
     }
 
     func sendShape(_ shape: WhiteboardShape) async throws {
         if let sendShapeError {
             throw sendShapeError
         }
+        sent.append(.shape(shape))
     }
 
     func undoStroke(_ strokeId: String) async throws {
@@ -267,6 +338,7 @@ private final class FakeHubClient: WhiteboardHubClientProtocol {
         if let clearBoardError {
             throw clearBoardError
         }
+        sent.append(.clearBoard)
     }
 
     func stop() {

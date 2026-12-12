@@ -145,3 +145,33 @@ final class DrawingStrokeRecorderTests: XCTestCase {
         XCTAssertTrue(recorder.activePoints.isEmpty)
     }
 }
+
+final class DrawingStrokeRecorderReplayTests: XCTestCase {
+    func testReplayBatchesResendOnlyPointsAlreadySent() throws {
+        var recorder = DrawingStrokeRecorder(studentId: "student-1", color: "#1266CC", lineWidth: 6, batchInterval: 0.05)
+        let size = CGSize(width: 100, height: 100)
+        let start = Date(timeIntervalSince1970: 1_000)
+
+        // First point is sent at once; the next two are still pending (inside the 50ms window).
+        _ = recorder.appendPoint(at: CGPoint(x: 10, y: 10), canvasSize: size, isComplete: false, now: start, makeStrokeId: { "abc" })
+        _ = recorder.appendPoint(at: CGPoint(x: 20, y: 20), canvasSize: size, isComplete: false, now: start.addingTimeInterval(0.01))
+        _ = recorder.appendPoint(at: CGPoint(x: 30, y: 30), canvasSize: size, isComplete: false, now: start.addingTimeInterval(0.02))
+
+        let replay = recorder.replayBatches(chunkSize: 200)
+
+        XCTAssertEqual(replay.count, 1)
+        let batch = try XCTUnwrap(replay.first)
+        XCTAssertEqual(batch.strokeId, "student-1-abc")
+        XCTAssertEqual(batch.points, [StrokePoint(x: 0.1, y: 0.1)])
+        XCTAssertEqual(batch.color, "#1266CC")
+        XCTAssertFalse(batch.isComplete)
+
+        // The pending points still go out in the next live batch, so nothing is lost or doubled.
+        let next = try XCTUnwrap(recorder.appendPoint(at: CGPoint(x: 40, y: 40), canvasSize: size, isComplete: false, now: start.addingTimeInterval(0.06)))
+        XCTAssertEqual(next.points, [StrokePoint(x: 0.2, y: 0.2), StrokePoint(x: 0.3, y: 0.3), StrokePoint(x: 0.4, y: 0.4)])
+    }
+
+    func testReplayBatchesIsEmptyWithoutActiveStroke() {
+        XCTAssertEqual(DrawingStrokeRecorder(studentId: "student-1").replayBatches(chunkSize: 200), [])
+    }
+}

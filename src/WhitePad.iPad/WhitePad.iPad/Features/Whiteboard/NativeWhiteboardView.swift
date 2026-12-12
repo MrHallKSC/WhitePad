@@ -40,6 +40,9 @@ struct NativeWhiteboardView: View {
         .onChange(of: session.boardClearRevision) { _, _ in
             clearLocalBoard()
         }
+        .onChange(of: session.resyncRevision) { _, _ in
+            replayBoardToTeacher()
+        }
         .onChange(of: currentBackground) { _, _ in
             sendBackgroundUpdate()
         }
@@ -707,35 +710,37 @@ struct NativeWhiteboardView: View {
     private func sendBackgroundUpdate() {
         guard !session.isLocked else { return }
 
-        let batch = StrokeBatch(
+        send(BoardReplay.backgroundBatch(
             studentId: session.studentId,
-            strokeId: "\(session.studentId)-background-\(UUID().uuidString)",
-            points: [],
-            color: currentPaperColor.hex,
-            lineWidth: 0,
-            backgroundType: currentBackground.rawValue,
-            paperColor: currentPaperColor.rawValue,
-            isEraser: false,
-            isComplete: true
-        )
-
-        send(batch)
+            background: currentBackground,
+            paperColor: currentPaperColor
+        ))
     }
 
     private func resend(_ stroke: DrawingStroke) {
-        let batch = StrokeBatch(
+        let batches = BoardReplay.strokeBatches(for: stroke, studentId: session.studentId, background: currentBackground)
+        Task {
+            for batch in batches {
+                await session.sendStrokeBatch(batch)
+            }
+        }
+    }
+
+    /// Redraws this board on the teacher dashboard (teacher refreshed or reconnected).
+    private func replayBoardToTeacher() {
+        let commands = BoardReplay.commands(
             studentId: session.studentId,
-            strokeId: stroke.id,
-            points: stroke.points,
-            color: stroke.isEraser ? "__WHITEPAD_ERASER__" : stroke.color,
-            lineWidth: stroke.isEraser ? -stroke.lineWidth : stroke.lineWidth,
-            backgroundType: currentBackground.rawValue,
-            paperColor: stroke.paperColor.rawValue,
-            isEraser: stroke.isEraser,
-            isComplete: true
+            background: currentBackground,
+            paperColor: currentPaperColor,
+            drawOrder: drawOrder,
+            strokes: strokes,
+            shapes: shapes,
+            inProgressBatches: recorder?.replayBatches(chunkSize: BoardReplay.chunkSize) ?? []
         )
 
-        send(batch)
+        Task {
+            await session.replayBoard(commands)
+        }
     }
 
     private func send(_ batch: StrokeBatch) {
