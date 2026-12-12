@@ -19,6 +19,10 @@ struct NativeWhiteboardView: View {
     @State private var undoneItems: [WhiteboardHistoryItem] = []
     @State private var recorder: DrawingStrokeRecorder?
     @State private var shapeDraft: WhiteboardShape?
+    @State private var shapeStart: CGPoint?
+    /// Where the Pencil is predicted to go next: drawn ahead of the tip so ink
+    /// keeps up with it, never recorded or sent.
+    @State private var predictedPoints: [StrokePoint] = []
     @State private var isToolPanelOpen = false
     @State private var isConfidencePanelOpen = false
     @State private var isClearConfirmationVisible = false
@@ -518,7 +522,7 @@ struct NativeWhiteboardView: View {
                 draw(
                     stroke: DrawingStroke(
                         id: activeStrokeId,
-                        points: recorder.activePoints,
+                        points: recorder.activePoints + predictedPoints,
                         color: recorder.color,
                         lineWidth: recorder.lineWidth,
                         paperColor: currentPaperColor,
@@ -535,33 +539,89 @@ struct NativeWhiteboardView: View {
         }
         .overlay {
             GeometryReader { canvasGeometry in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(drawingGesture(canvasSize: canvasGeometry.size))
-                    .allowsHitTesting(!session.isLocked)
+                DrawingInputView { event in
+                    handleInput(event, canvasSize: canvasGeometry.size)
+                }
+                .allowsHitTesting(!session.isLocked)
             }
         }
     }
 
-    private func drawingGesture(canvasSize: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .local)
-            .onChanged { value in
-                guard !session.isLocked else { return }
-                if currentTool.isShape {
-                    updateShapeDraft(start: value.startLocation, end: value.location, canvasSize: canvasSize)
-                } else {
-                    appendPoint(at: value.location, canvasSize: canvasSize, isComplete: false)
+    private func handleInput(_ event: DrawingInputEvent, canvasSize: CGSize) {
+        guard !session.isLocked else {
+            // Locked mid-stroke: keep what was drawn so far, drop any shape preview.
+            predictedPoints = []
+            shapeDraft = nil
+            shapeStart = nil
+            if recorder != nil, let sample = event.lastSample {
+                appendPoint(sample, canvasSize: canvasSize, isComplete: true)
+                finishStroke()
+            }
+            return
+        }
+
+        switch event {
+        case .began(let sample):
+            predictedPoints = []
+            if currentTool.isShape {
+                shapeStart = sample.location
+                updateShapeDraft(start: sample.location, end: sample.location, canvasSize: canvasSize)
+            } else {
+                appendPoint(sample, canvasSize: canvasSize, isComplete: false)
+            }
+
+        case .moved(let samples, let predicted):
+            if currentTool.isShape {
+                if let shapeStart, let last = samples.last {
+                    updateShapeDraft(start: shapeStart, end: last.location, canvasSize: canvasSize)
+                }
+            } else {
+                for sample in samples {
+                    appendPoint(sample, canvasSize: canvasSize, isComplete: false)
+                }
+                predictedPoints = predicted.map {
+                    DrawingStrokeRecorder.normalize($0.location, canvasSize: canvasSize, pressure: $0.pressure)
                 }
             }
-            .onEnded { value in
-                guard !session.isLocked else { return }
-                if currentTool.isShape {
-                    completeShape(start: value.startLocation, end: value.location, canvasSize: canvasSize)
-                } else {
-                    appendPoint(at: value.location, canvasSize: canvasSize, isComplete: true)
-                    finishStroke()
+
+        case .ended(let sample):
+            predictedPoints = []
+            if currentTool.isShape {
+                if let shapeStart {
+                    completeShape(start: shapeStart, end: sample.location, canvasSize: canvasSize)
                 }
+                shapeStart = nil
+            } else {
+                appendPoint(sample, canvasSize: canvasSize, isComplete: true)
+                finishStroke()
             }
+
+        case .cancelled:
+            cancelInProgress()
+        }
+    }
+
+    /// Throws away the stroke or shape being drawn (e.g. a palm that touched
+    /// down before the Pencil), including whatever of it reached the teacher.
+    private func cancelInProgress() {
+        predictedPoints = []
+        shapeDraft = nil
+        shapeStart = nil
+
+        guard let strokeId = recorder?.activeStrokeId else {
+            recorder = nil
+            return
+        }
+
+        let reachedTeacher = recorder?.hasSentPoints ?? false
+        recorder?.reset()
+        recorder = nil
+
+        if reachedTeacher {
+            Task {
+                await session.undoStroke(strokeId)
+            }
+        }
     }
 
     private var lockedOverlay: some View {
@@ -586,7 +646,7 @@ struct NativeWhiteboardView: View {
         .allowsHitTesting(false)
     }
 
-    private func appendPoint(at location: CGPoint, canvasSize: CGSize, isComplete: Bool) {
+    private func appendPoint(_ sample: DrawingInputSample, canvasSize: CGSize, isComplete: Bool) {
         if recorder == nil {
             recorder = DrawingStrokeRecorder(
                 studentId: session.studentId,
@@ -598,7 +658,12 @@ struct NativeWhiteboardView: View {
             )
         }
 
-        if let batch = recorder?.appendPoint(at: location, canvasSize: canvasSize, isComplete: isComplete) {
+        if let batch = recorder?.appendPoint(
+            at: sample.location,
+            canvasSize: canvasSize,
+            pressure: sample.pressure,
+            isComplete: isComplete
+        ) {
             send(batch)
         }
     }

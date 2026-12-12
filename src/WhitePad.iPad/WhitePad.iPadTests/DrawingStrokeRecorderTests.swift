@@ -175,3 +175,45 @@ final class DrawingStrokeRecorderReplayTests: XCTestCase {
         XCTAssertEqual(DrawingStrokeRecorder(studentId: "student-1").replayBatches(chunkSize: 200), [])
     }
 }
+
+final class DrawingStrokeRecorderPressureTests: XCTestCase {
+    func testPointsKeepPencilPressure() throws {
+        var recorder = DrawingStrokeRecorder(studentId: "student-1")
+        let size = CGSize(width: 100, height: 100)
+        let start = Date(timeIntervalSince1970: 1_000)
+
+        _ = recorder.appendPoint(at: CGPoint(x: 10, y: 10), canvasSize: size, pressure: 0.2, isComplete: false, now: start)
+        let batch = try XCTUnwrap(recorder.appendPoint(
+            at: CGPoint(x: 20, y: 20), canvasSize: size, pressure: 0.9, isComplete: true, now: start.addingTimeInterval(0.01)
+        ))
+
+        XCTAssertEqual(batch.points.map(\.pressure), [0.9])
+        XCTAssertEqual(recorder.finishStroke()?.points.map(\.pressure), [0.2, 0.9])
+    }
+
+    func testPressureIsClamped() {
+        XCTAssertEqual(DrawingStrokeRecorder.normalize(.zero, canvasSize: CGSize(width: 10, height: 10), pressure: 3).pressure, 1)
+        XCTAssertEqual(DrawingStrokeRecorder.normalize(.zero, canvasSize: CGSize(width: 10, height: 10), pressure: .nan).pressure, 0.5)
+    }
+
+    func testDropsPointsTooCloseTogether() {
+        var recorder = DrawingStrokeRecorder(studentId: "student-1", minimumDistance: 1)
+        let size = CGSize(width: 1000, height: 1000)
+        let start = Date(timeIntervalSince1970: 1_000)
+
+        for (index, x) in [100.0, 100.3, 100.6, 101.2, 101.4, 105].enumerated() {
+            _ = recorder.appendPoint(at: CGPoint(x: x, y: 100), canvasSize: size, isComplete: false, now: start.addingTimeInterval(Double(index) * 0.001))
+        }
+
+        XCTAssertEqual(recorder.activePoints.map { ($0.x * 1000).rounded() / 1000 }, [0.1, 0.1012, 0.105].map { ($0 * 1000).rounded() / 1000 })
+    }
+
+    func testHasSentPointsOnceABatchHasGoneOut() {
+        var recorder = DrawingStrokeRecorder(studentId: "student-1")
+        XCTAssertFalse(recorder.hasSentPoints)
+        _ = recorder.appendPoint(at: CGPoint(x: 10, y: 10), canvasSize: CGSize(width: 100, height: 100), isComplete: false)
+        XCTAssertTrue(recorder.hasSentPoints, "the first point is sent straight away")
+        recorder.reset()
+        XCTAssertFalse(recorder.hasSentPoints)
+    }
+}

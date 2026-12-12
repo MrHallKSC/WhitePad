@@ -4,6 +4,21 @@ WhitePad uses [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 The version lives in the `VERSION` file and is shown on the teacher screens.
 See CLAUDE.md, "Versioning", for when to bump which number.
 
+## [0.5.0] - 2026-12-12
+
+### Added
+- iPad app: Apple Pencil pressure changes line width (same scale as the web
+  app), and the full-rate Pencil input (up to 240 points a second) is used, so
+  fast handwriting stays smooth.
+- iPad app: ink is drawn slightly ahead of the Pencil tip using predicted
+  touches, so it keeps up with the Pencil (display only, never sent).
+- iPad app: palm rejection. Only one touch draws; the Pencil always wins, and
+  a mark started by a palm just before the Pencil is removed (also from the
+  teacher view); once the Pencil has been used, fingers stop drawing.
+
+### Fixed
+- iPad app: being locked mid-stroke keeps the stroke drawn so far.
+
 ## [0.4.0] - 2026-12-12
 
 First numbered version, covering the Stage 4 reliability work so far.
