@@ -518,13 +518,13 @@ Every PR that changes an app must bump that app's version and add a
 `## [x.y.z]` section to its changelog; a PR touching both bumps both. CI
 checks this (`scripts/check-version.sh`).
 
-- **MINOR** (0.5.0 → 0.6.0): new features, behaviour changes and small tweaks.
-- **PATCH** (0.6.0 → 0.6.1): bug fixes only, nothing new to notice.
+- **PATCH** (0.5.0 → 0.5.1): bug fixes and small tweaks, nothing new to learn.
+- **MINOR** (0.5.1 → 0.6.0): new features or noticeable behaviour changes.
 - **MAJOR** (0.x → 1.0.0): reserved for the school pilot release; after that,
   changes that break existing rooms, clients or the hub protocol (e.g. the
   iPad app must be updated to keep working).
 
-Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.6.0`).
+Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.5.1`).
 
 ## Development Tips
 

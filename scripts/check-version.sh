@@ -54,7 +54,7 @@ check() {
       local where="$version_file"
       [[ "$version_file" == "$pbxproj" ]] && where="MARKETING_VERSION in $pbxproj, every build configuration"
       echo "::error file=$version_file::This PR changes the $name but its version is still $old (needs to go up: $where)."
-      echo "Bump MINOR for new features and small tweaks, PATCH for bug fixes only, MAJOR for breaking changes (CLAUDE.md, \"Versioning\")."
+      echo "Bump PATCH for fixes and small tweaks, MINOR for new features, MAJOR for breaking changes (CLAUDE.md, \"Versioning\")."
       echo "Changed $name files include:"
       echo "$changes"
       failed=1
