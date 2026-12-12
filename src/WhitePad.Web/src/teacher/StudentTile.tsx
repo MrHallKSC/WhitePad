@@ -265,39 +265,28 @@ function StudentTile({
     redrawCanvas();
   }, [redrawCanvas]);
 
-  // Periodic redraw to handle window dragging and other events that might clear the canvas
+  // The tile already redraws whenever its board or size changes. The only other
+  // way it can go blank is the browser discarding the canvas backing store
+  // (GPU memory pressure, long-hidden tabs). Redraw when the browser restores
+  // it, and when the tab becomes visible again. (This replaces a loop that read
+  // tile pixels back from the GPU every 50ms: ~560 forced readbacks a second
+  // with 28 students, for a check that only mattered after such a discard.)
   useEffect(() => {
-    const interval = setInterval(() => {
-      const canvas = canvasRef.current;
-      if (!canvas || boardState.drawOrder.length === 0) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+    const handleContextRestored = () => redrawCanvas();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') redrawCanvas();
+    };
 
-      // Check if canvas is empty by sampling strategic pixels across the canvas
-      // Sample 25 points in a grid pattern
-      let hasContent = false;
-      for (let y = 0; y < 5; y++) {
-        for (let x = 0; x < 5; x++) {
-          const px = Math.floor((x + 0.5) * canvas.width / 5);
-          const py = Math.floor((y + 0.5) * canvas.height / 5);
-          const imageData = ctx.getImageData(px, py, 1, 1);
-          if (imageData.data[3] > 0) { // Check alpha channel
-            hasContent = true;
-            break;
-          }
-        }
-        if (hasContent) break;
-      }
-
-      // If canvas is empty but we have strokes, redraw
-      if (!hasContent && boardState.drawOrder.length > 0) {
-        redrawCanvas();
-      }
-    }, 50); // Check every 50ms for faster detection
-
-    return () => clearInterval(interval);
-  }, [boardState.drawOrder.length, redrawCanvas]);
+    canvas.addEventListener('contextrestored', handleContextRestored);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      canvas.removeEventListener('contextrestored', handleContextRestored);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [redrawCanvas]);
 
   return (
     <>

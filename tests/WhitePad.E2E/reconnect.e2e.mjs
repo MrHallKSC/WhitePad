@@ -69,13 +69,14 @@ async function waitFor(description, check, timeoutMs = 15000) {
 const tile = (teacher, name) =>
   teacher.locator('.student-tile', { has: teacher.locator('.student-tile-header', { hasText: name }) });
 
-// Counts clearly non-paper pixels on a student's tile in the teacher view.
+// Counts opaque, clearly non-paper pixels on a student's tile in the teacher
+// view. (Opaque matters: a wiped canvas is transparent black, not ink.)
 function inkOnTile(teacher, name) {
   return tile(teacher, name).locator('canvas').evaluate(canvas => {
     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
     let ink = 0;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i] + data[i + 1] + data[i + 2] < 600) ink++;
+      if (data[i + 3] > 128 && data[i] + data[i + 1] + data[i + 2] < 600) ink++;
     }
     return ink;
   }, undefined, { timeout: 2000 });
@@ -134,6 +135,20 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
   const newPage = async () =>
     (await browser.newContext({ viewport: { width: 1280, height: 860 } })).newPage();
   const teacher = await newPage();
+  // Count canvas pixel reads and clears on the teacher page, to check an idle
+  // dashboard is not doing work in the background.
+  await teacher.addInitScript(() => {
+    const ops = { getImageData: 0, clearRect: 0 };
+    window.__canvasOps = ops;
+    const proto = CanvasRenderingContext2D.prototype;
+    for (const name of Object.keys(ops)) {
+      const original = proto[name];
+      proto[name] = function (...args) {
+        ops[name]++;
+        return original.apply(this, args);
+      };
+    }
+  });
   const alice = await newPage();
   const bob = await newPage();
   const carol = await newPage();
@@ -168,6 +183,28 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
       }
       await waitFor('ink on both tiles', async () =>
         (await inkOnTile(teacher, 'Alice')) > 0 && (await inkOnTile(teacher, 'Bob')) > 0);
+    });
+
+    await step('Idle dashboard does no canvas work (no pixel polling, no redraws)', async () => {
+      await sleep(500); // let the last strokes settle
+      const before = await teacher.evaluate(() => ({ ...window.__canvasOps }));
+      await sleep(2000);
+      const after = await teacher.evaluate(() => ({ ...window.__canvasOps }));
+      const reads = after.getImageData - before.getImageData;
+      const clears = after.clearRect - before.clearRect;
+      if (reads !== 0 || clears !== 0) {
+        throw new Error(`idle teacher page did ${reads} pixel reads and ${clears} canvas clears in 2s`);
+      }
+    });
+
+    await step('A tile redraws itself after the browser discards and restores its canvas', async () => {
+      const canvas = tile(teacher, 'Alice').locator('canvas');
+      // Resetting the size wipes the backing store, as a discarded canvas would.
+      await canvas.evaluate(c => { c.width = c.width; });
+      const wiped = await inkOnTile(teacher, 'Alice');
+      if (wiped !== 0) throw new Error(`expected a blank tile after the wipe, found ${wiped} ink pixels`);
+      await canvas.evaluate(c => c.dispatchEvent(new Event('contextrestored')));
+      await waitFor('Alice tile redrawn', async () => (await inkOnTile(teacher, 'Alice')) > 0, 3000);
     });
 
     await step('Teacher asks a question and students see it', async () => {
