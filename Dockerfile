@@ -16,6 +16,8 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY src/WhitePad.Server/ ./WhitePad.Server/
+# The csproj reads ../../VERSION for the version /health and /api/status report.
+COPY VERSION /VERSION
 COPY --from=frontend /src/WhitePad.Server/wwwroot ./WhitePad.Server/wwwroot/
 WORKDIR /src/WhitePad.Server
 RUN dotnet publish WhitePad.Server.csproj -c Release -o /publish
@@ -28,7 +30,13 @@ COPY --from=build /publish .
 # lessons going. Mount a volume here (e.g. -v /mnt/user/appdata/whitepad:/app/data)
 # or the file is lost when the container is recreated.
 RUN mkdir -p /app/data
+ARG GIT_SHA=""
+ENV WHITEPAD_BUILD_SHA=$GIT_SHA
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
+# Unraid/Docker show the container as healthy or unhealthy. The image has no
+# curl, so the app checks its own /health endpoint.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD ["dotnet", "WhitePad.Server.dll", "--health-check"]
 ENTRYPOINT ["dotnet", "WhitePad.Server.dll"]

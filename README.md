@@ -38,6 +38,7 @@ Reliability
 Deployment and housekeeping
 - Docker image built and pushed to GHCR on every push to `main`, running on an Unraid server behind Cloudflare (no certificate warnings on iPads)
 - Version numbers on the teacher screens, student page and iPad app
+- Server status page (`/status`) and a Docker health check (`/health`)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
@@ -110,7 +111,12 @@ Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
 codes. Rooms are saved in `/app/data` (mount a volume there) so a restart or
 update doesn't end lessons: teachers and students reconnect to the same room
 and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
-tagged `latest` and with the version (e.g. `:0.6.0`) on every push to `main`.
+tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
+pull requests build the image and check it starts healthy.
+
+The image has a health check (`/health`), so Docker/Unraid show it as healthy
+or unhealthy. `/status` (or click the version label on the teacher screen)
+shows rooms, connected teachers and students, messages per second and memory.
 
 ### iPad app
 

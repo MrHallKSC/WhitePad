@@ -33,6 +33,7 @@ teacher clear controls). Stage 4 has shipped:
 - Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`)
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
 - Version numbers on teacher screens, student page and iPad app
+- Server status page (`/status`, totals only) and Docker health check (`/health`)
 
 **Next**: real-iPad test session;
 touch-friendly toolbar and landscape tweaks after the device session; then
@@ -97,7 +98,8 @@ pixels when rendering, so boards render correctly at any size.
 changed under `room.SyncRoot` and read via `SnapshotParticipants()` / `FindParticipant()`.
 
 **Rooms expire** after `Room:ExpirationHours` (12h) without activity (`RoomExpirationService`).
-Hub calls are rate limited per connection (`RateLimitingHubFilter`).
+Hub calls are rate limited per connection (`RateLimitingHubFilter`), then counted
+for the status page (`Monitoring/MetricsHubFilter`, `ServerMetrics`).
 
 ---
 
@@ -110,11 +112,13 @@ src/WhitePad.Server/          ASP.NET Core + SignalR
   Hubs/IWhiteboardClient.cs   strongly-typed client events
   Services/                   InMemoryRoomStateManager, RoomPersistenceService + RoomStore,
                               RoomExpirationService, TokenGenerator, rate limiting
+  Monitoring/                 /health, /api/status (ServerStatus), ServerMetrics, Docker health check
   Models/                     Room, Student, StrokeBatch, Shape, Messages/*
 src/WhitePad.Web/src/         React + TypeScript (Vite)
   teacher/                    RoomCreatePage, RoomDashboard (JoinMode / ViewerMode), StudentTile,
                               hooks/useTeacherRoomConnection (board state, reconnect), teacherTokenStore
   student/                    StudentApp (join/resume), JoinPage, DrawingPage, Toolbar, hooks/
+  status/                     /status page (server totals)
   shared/                     hubContract (method/event names), types, strokeRenderer,
                               shapeRenderer, strokeBatching, ConnectionBanner, version
   services/signalr.ts         connection factory (retries forever)
@@ -221,7 +225,7 @@ checks this (`scripts/check-version.sh`).
   changes that break existing rooms, clients or the hub protocol (e.g. the
   iPad app must be updated to keep working).
 
-Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.6.0`).
+Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.7.0`).
 
 ## Development Tips
 

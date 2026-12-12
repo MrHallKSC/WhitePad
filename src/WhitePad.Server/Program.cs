@@ -1,14 +1,22 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
 using WhitePad.Server.Hubs;
+using WhitePad.Server.Monitoring;
 using WhitePad.Server.Services;
+
+if (args.Contains(HealthCheckCommand.Argument))
+    return await HealthCheckCommand.RunAsync();
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<RateLimitingHubFilter>();
+builder.Services.AddSingleton<ServerMetrics>();
+builder.Services.AddSingleton<MetricsHubFilter>();
 builder.Services.AddSignalR(options =>
 {
+    // Rate limiting first, so calls it rejects aren't counted.
     options.AddFilter<RateLimitingHubFilter>();
+    options.AddFilter<MetricsHubFilter>();
 });
 builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();
 builder.Services.AddSingleton<IRoomStateManager, InMemoryRoomStateManager>();
@@ -58,6 +66,16 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapHub<WhiteboardHub>("/hub/whiteboard");
+
+// For Docker/uptime checks: answers as long as the server is taking requests.
+app.MapGet("/health", () => new HealthResponse("ok", ServerStatus.Version));
+// Totals for the /status page (no room names, students or tokens).
+app.MapGet("/api/status", (IRoomStateManager rooms, ServerMetrics metrics) =>
+    ServerStatus.BuildAsync(rooms, metrics, DateTime.UtcNow));
+
 app.MapFallbackToFile("index.html");
 
-app.Run();
+await app.RunAsync();
+return 0;
+
+public partial class Program { }

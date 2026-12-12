@@ -3,9 +3,52 @@ name: Build and push Docker image
 on:
   push:
     branches: [main]
+  # Pull requests: build the image and check it starts and reports healthy
+  # (nothing is pushed), so a broken Dockerfile is caught before merging.
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - VERSION
+      - src/WhitePad.Server/**
+      - src/WhitePad.Web/**
+      - .github/workflows/docker.yml
 
 jobs:
+  test-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t whitepad:test .
+
+      - name: Start container and wait for healthy
+        run: |
+          docker run -d --name whitepad-test -p 8080:8080 -e PublicHostname=localhost whitepad:test
+          for i in $(seq 1 30); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' whitepad-test)
+            echo "health: $state"
+            [ "$state" = healthy ] && break
+            [ "$state" = unhealthy ] && break
+            sleep 3
+          done
+          [ "$state" = healthy ] || { docker logs whitepad-test; exit 1; }
+
+      - name: Check endpoints report this version
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          curl -sf http://localhost:8080/health | tee /dev/stderr | grep -q "\"version\":\"$version\""
+          curl -sf http://localhost:8080/api/status | tee /dev/stderr | grep -q "\"commit\":\"${GITHUB_SHA::7}\""
+          curl -sf http://localhost:8080/status | grep -q '<div id="root">'
+
+      - name: Container logs
+        if: always()
+        run: docker logs whitepad-test || true
+
   build:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read

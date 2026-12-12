@@ -7,6 +7,21 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.7.0] - 2026-12-12
+
+### Added
+- Server status page at `/status` (also opened by clicking the version label
+  on the teacher screens): server version, how long it has been running, rooms
+  open, teachers and students connected, messages per second and memory.
+  Totals only, no room or student names. Refreshes every 5 seconds.
+- `/health` endpoint and a Docker health check, so Unraid shows the container
+  as healthy or unhealthy.
+- The server now knows its own version (from `VERSION`), shown by `/health`
+  and `/api/status`.
+
+### Changed
+- CI builds the Docker image on pull requests and checks it starts healthy.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

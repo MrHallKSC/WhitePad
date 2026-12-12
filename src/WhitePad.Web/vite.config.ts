@@ -38,6 +38,8 @@ export default defineConfig({
         secure: false,
         ws: true,
       },
+      '/api': { target: 'https://localhost:5001', changeOrigin: true, secure: false },
+      '/health': { target: 'https://localhost:5001', changeOrigin: true, secure: false },
     },
   },
 });
