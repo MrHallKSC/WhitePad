@@ -9,9 +9,9 @@ type StrokeHistoryState = {
   setUndoneStrokes: Dispatch<SetStateAction<string[]>>;
 };
 
-export function useStrokeHistory(): StrokeHistoryState {
-  const [strokeHistory, setStrokeHistory] = useState<string[]>([]);
-  const [undoneStrokes, setUndoneStrokes] = useState<string[]>([]);
+export function useStrokeHistory(initialHistory: string[] = [], initialUndone: string[] = []): StrokeHistoryState {
+  const [strokeHistory, setStrokeHistory] = useState<string[]>(initialHistory);
+  const [undoneStrokes, setUndoneStrokes] = useState<string[]>(initialUndone);
   const strokeHistoryRef = useLatest(strokeHistory);
 
   return {

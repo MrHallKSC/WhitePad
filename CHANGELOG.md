@@ -7,6 +7,20 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.10.0] - 2026-12-12
+
+### Added
+- A student's board is kept in their browser, so refreshing the page,
+  closing and reopening the tab, or Safari reloading a page it put to sleep
+  brings the drawing back (with undo/redo, paper, pen settings, confidence
+  and "answered") instead of a blank board, and the teacher's tile keeps it
+  too. It is saved shortly after each change and as the page closes, one board
+  per room, and removed after a day, when the teacher removes the student, or
+  to make room if the browser's storage is full. The server still stores no
+  drawings. (Idea from PR #5.)
+- After a refresh or rejoin, the student's confidence and "answered" are sent
+  to the teacher again with the board.
+
 ## [0.9.0] - 2026-12-12
 
 ### Added
