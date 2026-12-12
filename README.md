@@ -1,49 +1,64 @@
 # WhitePad - Live Mini-Whiteboards Web App
 
-WhitePad is a real-time classroom whiteboard system. Students join from iPad Safari and draw on personal boards; teachers monitor all boards live and control classroom flow.
+WhitePad is a real-time classroom whiteboard system: a digital replacement for
+mini-whiteboards. Students join on school iPads (in Safari or the native iPad
+app) and write with an Apple Pencil; the teacher sees every board live and
+controls the lesson.
 
-**Live demo**: https://whiteboard.mrhall.dev
-
-## Docs Index
-
-- `docs/WhitePad Project Plan.md`
-- `docs/TESTING-README.md`
-- `docs/stage0-architecture.md`
-- `docs/stage0-message-contracts.md`
-- `docs/stage0-wireframes.md`
-- `docs/stage0-repo-structure.md`
-- `docs/stage1-completion.md`
-- `docs/stage2-completion.md`
-- `docs/stage3-completion.md`
-- `docs/stage3-implementation-plan.md`
-- `docs/simplification-improvements-review.md`
-- `docs/stage4-regression-test-matrix.md`
-- `docs/handover-2026-05-20.md`
+**Live test server**: https://whiteboard.mrhall.dev
 
 ## Current Status
 
 - Stages 0–3: complete
-- Stage 4 (iPad hardening/testing): in progress
+- Stage 4 (iPad hardening and testing): code complete, **real-iPad test session pending**
 
-Stage 4 work shipped so far:
+Versions: server and web app **0.5.1** (`VERSION`), iPad app **0.1.0**. Both
+are shown on screen; see [Versioning](#versioning).
 
-- Simplified join flow: students land directly on the drawing canvas (no waiting room)
-- Classroom lock overlay: teacher can freeze editing without removing students from canvas
-- iPad palm/multi-touch rejection: single active pointer, stylus-first support
-- iOS toolbar picker overlay fix: colour/background popups render above canvas
-- Question mode: teacher pushes a question to all students; students mark themselves answered
-- Native iPad app (Swift/SwiftUI): full drawing tool parity with web client
-- Docker containerisation: multi-stage Dockerfile, image pushed to GHCR on each `main` push
-- Cloudflare Tunnel deployment: app is live at https://whiteboard.mrhall.dev
-- Regression matrix and frontend unit tests for lock/join transitions
+### Stage 4 work shipped
+
+Joining and classroom control
+- Teacher dashboard shows a join QR code and link; students scan and land on the canvas
+- Classroom lock: teacher can freeze editing (all or per student), which also applies to late joiners and survives teacher refreshes
+- Question mode: teacher pushes a question; students mark themselves answered
+
+Drawing quality
+- Smooth curved strokes, with Apple Pencil pressure changing line width, rendered the same way on the web, the iPad app and the teacher tiles
+- Sharp ink on Retina iPads (canvas drawn at full device resolution)
+- Palm rejection: one drawing touch at a time, the Pencil always wins, fingers stop drawing once the Pencil is used (iPad app); single active pointer, stylus-first (Safari)
+- iPad app uses the Pencil's full input rate and predicted touches, so fast writing stays smooth and the ink keeps up with the tip
+
+Reliability
+- Browser students who drop off and come back (reconnect or refresh) resume as the same student with their board intact
+- Teacher refresh restores every student's board
+- iPad app reconnects automatically after Wi-Fi drops or being backgrounded, and replays the board to the teacher
+- Thread-safe server room state; kicked students are really removed
+
+Deployment and housekeeping
+- Docker image built and pushed to GHCR on every push to `main`, running on an Unraid server behind Cloudflare (no certificate warnings on iPads)
+- Version numbers on the teacher screens, student page and iPad app
+- Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
 
 - Backend: ASP.NET Core 8 + SignalR
 - Frontend: React 18 + TypeScript + Vite
-- Native iPad: Swift / SwiftUI (PencilKit-style pointer handling)
-- Drawing: Pointer Events API, dual-canvas architecture
-- Deployment: Docker → GHCR → Cloudflare Tunnel
+- Native iPad: Swift / SwiftUI with a UIKit touch layer for Apple Pencil input
+- Drawing: normalised 0–1 coordinates with per-point pressure; dual-canvas (background layer + ink layer)
+- Deployment: Docker → GHCR → Unraid → Cloudflare
+
+## Implemented Features
+
+- Room creation; student join via QR code or link + token, with custom names
+- Live teacher grid of student boards
+- Tools: pen, eraser, line, rectangle, circle, arrow, L-axes, cross-axes
+- 12 colours, 5 thicknesses, Apple Pencil pressure
+- Backgrounds: none, dotted, lined, square grid; paper colours: white, buff
+- Undo/redo (Ctrl+Z/Y), clear board (student and teacher, individual or all)
+- Confidence traffic lights and a teacher confidence summary
+- Classroom lock, kick, per-student clear
+- Question mode
+- Native iPad app with the same tools, a floating tool palette and an edge-to-edge canvas
 
 ## Quick Start
 
@@ -52,17 +67,7 @@ Stage 4 work shipped so far:
 - .NET 8 SDK
 - Node.js 20+
 
-### Install
-
-```bash
-cd src/WhitePad.Server
-dotnet restore
-
-cd ../WhitePad.Web
-npm install
-```
-
-### Dev Run (fast iteration)
+### Dev run (fast iteration)
 
 Terminal 1:
 ```bash
@@ -73,14 +78,15 @@ dotnet run
 Terminal 2:
 ```bash
 cd src/WhitePad.Web
+npm install
 npm run dev
 ```
 
-### Production-Like Run (recommended for QR/iPad validation)
+### Production-like run
 
 ```bash
 cd src/WhitePad.Web
-npm run build
+npm run build          # outputs to ../WhitePad.Server/wwwroot
 
 cd ../WhitePad.Server
 dotnet run
@@ -88,76 +94,73 @@ dotnet run
 
 Open:
 - Teacher: `https://localhost:5001/teacher`
-- Student: `https://localhost:5001/join?room=<roomId>&token=<token>`
-
-For LAN iPad testing, run backend bound to your LAN address and use the generated join QR/link.
+- Student: scan the QR code or open the join link shown on the teacher dashboard
 
 ### Docker
 
 ```bash
 docker build -t whitepad .
-docker run -p 8080:8080 whitepad
+docker run -p 8080:8080 -e PublicHostname=your.host.name whitepad
 ```
 
-The container exposes HTTP on port 8080. The GitHub Actions workflow (`docker.yml`) builds and pushes `ghcr.io/mrhallksc/whitepad:latest` automatically on every push to `main`.
+The container serves HTTP on port 8080 (put HTTPS in front of it, e.g. a
+Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
+codes. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
+tagged `latest` and with the version (e.g. `:0.5.1`) on every push to `main`.
 
-## Implemented Features
+### iPad app
 
-- Room creation and student join via QR/link + token
-- Live teacher grid with student thumbnails (200×150 px tiles)
-- Tools: pen, eraser, line, rectangle, circle, arrow, L-axes, cross-axes
-- Backgrounds: none, dotted, lined, square grid; paper colours: white, buff
-- Undo/redo (Ctrl+Z/Y), clear board (student + teacher controls)
-- Confidence indicators and teacher confidence summary
-- Classroom lock overlay (read-only board while locked, student stays on canvas)
-- Teacher kick and per-student clear controls
-- Question mode (teacher broadcasts a question; students mark answered)
-- Native iPad app with full drawing tool parity, floating tool palette, edge-to-edge canvas
-- iPad input hardening: single-pointer, palm rejection, iOS picker z-index fix
+Open `src/WhitePad.iPad/WhitePad.iPad.xcodeproj` in Xcode. Design notes are in
+`src/WhitePad.iPad/docs/`.
 
 ## Testing
 
-Backend tests:
-```bash
-dotnet test tests/WhitePad.Server.Tests/WhitePad.Server.Tests.csproj
-```
+| Suite | Command |
+|-------|---------|
+| Backend | `dotnet test tests/WhitePad.Server.Tests/WhitePad.Server.Tests.csproj` |
+| Frontend unit (Vitest) | `cd src/WhitePad.Web && npm test` |
+| Browser end-to-end (Playwright: reconnects, refreshes, grace period) | `cd tests/WhitePad.E2E && npm test` (see its README; nightly in CI) |
+| iPad app, non-UI code (works on Linux, Swift 6.1+) | `cd src/WhitePad.iPad && swift test` |
+| iPad hub client vs real server with simulated Wi-Fi drops | `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; runs in CI) |
+| Everything on Windows | `./scripts/run-tests.ps1` (add `-E2E` for browser tests) |
 
-Frontend tests (Vitest):
-```bash
-cd src/WhitePad.Web
-npm run test
-```
+CI also builds and tests the iPad app on an iPad simulator.
 
-Run all tests (PowerShell):
-```powershell
-./scripts/run-tests.ps1
-```
+Manual checks: `docs/stage4-regression-test-matrix.md`. Full guide: `docs/TESTING-README.md`.
 
-Manual regression matrix: `docs/stage4-regression-test-matrix.md`
+## Versioning
 
-Full testing guide: `docs/TESTING-README.md`
+Two version numbers, not kept in sync:
 
-## Documentation
+- Server + web app: `VERSION`, changes in `CHANGELOG.md`
+- iPad app: `MARKETING_VERSION` in the Xcode project, changes in `src/WhitePad.iPad/CHANGELOG.md`
 
-- `docs/WhitePad Project Plan.md` — full project plan and staged roadmap
-- `docs/TESTING-README.md` — automated + manual testing guide
-- `docs/stage0-architecture.md` — architecture and deployment models
-- `docs/stage0-message-contracts.md` — SignalR message contracts
-- `docs/stage0-wireframes.md` — UI wireframes
-- `docs/stage0-repo-structure.md` — repository structure plan
-- `docs/stage1-completion.md` — Stage 1 completion report
-- `docs/stage2-completion.md` — Stage 2 completion report
-- `docs/stage3-completion.md` — Stage 3 completion report
-- `docs/stage3-implementation-plan.md` — Stage 3 implementation plan (historical)
-- `docs/simplification-improvements-review.md` — simplification recommendations + status
-- `docs/stage4-regression-test-matrix.md` — Stage 4 manual regression checklist
-- `docs/handover-2026-05-20.md` — May 2026 handover: join flow simplification + native iPad parity
+PATCH (0.5.0 → 0.5.1) for fixes and small tweaks, MINOR (0.5.1 → 0.6.0) for
+new features; 1.0.0 is reserved for the school pilot. Every PR that changes an
+app bumps its version, which CI checks. Details in `CLAUDE.md`.
 
 ## Next Priorities
 
-1. Validate QR join flow and all drawing tools on real iPads over LAN/Wi-Fi.
-2. Integrate pressure + smoothing (Perfect Freehand) for Apple Pencil strokes.
-3. Expand automated frontend tests around lock and join interactions.
-4. Move to Stage 5 (advanced classroom controls) once Stage 4 matrix is green.
+1. **Real-iPad test session** over Wi-Fi against the live server: QR join, all tools with the Pencil, pressure, palm rejection, Wi-Fi drops, backgrounding, lock, teacher refresh (Safari and the iPad app).
+2. Fix whatever that session finds, then touch-friendly toolbar and landscape layout tweaks.
+3. Load test: a full class (28 simulated students) and several rooms at once (Stage 6).
+4. Keep rooms across server restarts, so updating the container mid-lesson doesn't lose boards.
+5. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
 
-Last updated: 2026-05-20
+## Documentation
+
+- `docs/WhitePad Project Plan.md`: full project plan and staged roadmap
+- `docs/TESTING-README.md`: automated and manual testing guide
+- `docs/stage4-regression-test-matrix.md`: Stage 4 manual regression checklist
+- `docs/stage0-architecture.md`: architecture and deployment models
+- `docs/stage0-message-contracts.md`: SignalR message contracts
+- `docs/stage0-wireframes.md`: UI wireframes
+- `docs/stage0-repo-structure.md`: repository structure plan
+- `docs/stage1-completion.md`, `docs/stage2-completion.md`, `docs/stage3-completion.md`: stage completion reports
+- `docs/stage3-implementation-plan.md`: Stage 3 implementation plan (historical)
+- `docs/confidence-traffic-light-feature.md`: confidence feature design
+- `docs/simplification-improvements-review.md`: simplification recommendations and status
+- `docs/handover-2026-05-20.md`: May 2026 handover (join flow simplification, native iPad parity)
+- `src/WhitePad.iPad/docs/`: native iPad app design notes
+
+Last updated: 2026-12-12
