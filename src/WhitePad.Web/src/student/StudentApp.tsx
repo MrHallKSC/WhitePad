@@ -251,6 +251,9 @@ function StudentApp() {
         >
           {status === 'connecting' ? 'Connecting…' : 'Try again'}
         </button>
+        <p className="join-check-link">
+          Still not working? <a href="/check">Check your connection</a>
+        </p>
       </div>
     );
   }

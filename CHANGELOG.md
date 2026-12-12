@@ -7,6 +7,18 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.8.0] - 2026-12-12
+
+### Added
+- Connection check page at `/check`, for a student, teacher or IT technician
+  to open on any device. It checks the server can be reached, that WebSockets
+  get through (school web filters sometimes block them, which makes drawing
+  lag), and times 10 round trips over the live connection. Each problem comes
+  with advice, and "Copy results for IT" copies a plain-text report including
+  the device details. Linked from the join screen, the "can't connect" screen
+  and the status page.
+- `Ping` hub method (used by the check page to time round trips).
+
 ## [0.7.1] - 2026-12-12
 
 ### Removed

@@ -607,6 +607,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         return rooms.FirstOrDefault(room => room.TeacherSessionId == connectionId);
     }
 
+    // Used by the /check page to time a round trip over the live connection.
+    // Needs no room; rate limited like any other call.
+    public long Ping() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
     // Student sets answered state
     public async Task SetAnswered(bool hasAnswered)
     {

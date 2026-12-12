@@ -39,6 +39,7 @@ Deployment and housekeeping
 - Docker image built and pushed to GHCR on every push to `main`, running on an Unraid server behind Cloudflare (no certificate warnings on iPads)
 - Version numbers on the teacher screens, student page and iPad app
 - Server status page (`/status`) and a Docker health check (`/health`)
+- Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
@@ -117,6 +118,8 @@ pull requests build the image and check it starts healthy.
 The image has a health check (`/health`), so Docker/Unraid show it as healthy
 or unhealthy. `/status` (or click the version label on the teacher screen)
 shows rooms, connected teachers and students, messages per second and memory.
+`/check` tests a device's connection (open it on a school iPad to see whether the
+network blocks WebSockets) and can copy a report for IT.
 
 ### iPad app
 
