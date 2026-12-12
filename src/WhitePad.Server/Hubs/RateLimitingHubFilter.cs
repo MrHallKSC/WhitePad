@@ -18,6 +18,7 @@ public sealed class RateLimitingHubFilter : IHubFilter
         new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["CreateRoom"] = 5,
+            ["CreateRoomWithCode"] = 5,
             ["JoinRoomAsStudent"] = 10,
             ["JoinRoomAsTeacher"] = 10,
             ["NewJoinCode"] = 10,

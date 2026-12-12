@@ -19,6 +19,7 @@ builder.Services.AddSignalR(options =>
     options.AddFilter<MetricsHubFilter>();
 });
 builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();
+builder.Services.AddSingleton<StaffCodeGuard>();
 builder.Services.AddSingleton<IRoomStateManager, InMemoryRoomStateManager>();
 builder.Services.AddHostedService<RoomExpirationService>();
 
@@ -70,6 +71,9 @@ app.MapHub<WhiteboardHub>("/hub/whiteboard");
 // For Docker/uptime checks: answers as long as the server is taking requests.
 app.MapGet("/health", () => new HealthResponse("ok", ServerStatus.Version));
 // Totals for the /status page (no room names, students or tokens).
+// Tells the create-room page whether to ask for the staff code (not the code itself).
+app.MapGet("/api/room-settings", (IConfiguration config) =>
+    new { staffCodeRequired = !string.IsNullOrEmpty(config["Room:StaffCode"]) });
 app.MapGet("/api/status", (IRoomStateManager rooms, ServerMetrics metrics) =>
     ServerStatus.BuildAsync(rooms, metrics, DateTime.UtcNow));
 

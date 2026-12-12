@@ -25,6 +25,7 @@ internal sealed class WhiteboardHubHarness
     public RecordingHubCallerClients Clients { get; } = new();
     public RecordingGroupManager Groups { get; } = new();
     public IConfiguration Configuration { get; }
+    public StaffCodeGuard StaffCodes { get; } = new();
     // What the hub uses for work that outlives a single call; records into the
     // same Invocations list as Clients.
     public IHubContext<WhiteboardHub, IWhiteboardClient> HubContext { get; }
@@ -40,7 +41,7 @@ internal sealed class WhiteboardHubHarness
 
     public WhiteboardHub CreateHub(string connectionId)
     {
-        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext)
+        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext, StaffCodes)
         {
             Clients = Clients,
             Groups = Groups,

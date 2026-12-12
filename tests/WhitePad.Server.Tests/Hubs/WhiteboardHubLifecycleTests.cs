@@ -270,8 +270,12 @@ public class WhiteboardHubLifecycleTests
         await hub.OnDisconnectedAsync(null);
         hub.Dispose();
 
+        // The student is removed first and the teacher told just after, so wait
+        // for both (checking only the removal raced with the send).
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (room.Participants.Count > 0 && DateTime.UtcNow < deadline)
+        while ((room.Participants.Count > 0
+                || !harness.Clients.Invocations.ToList().Any(i => i.Method == nameof(IWhiteboardClient.ParticipantLeft)))
+               && DateTime.UtcNow < deadline)
         {
             await Task.Delay(20);
         }

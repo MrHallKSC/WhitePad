@@ -55,7 +55,11 @@ async function main() {
     teacher.on(event, () => {});
   }
   await teacher.start();
-  const room = await teacher.invoke('CreateRoom', `Load test room ${roomIndex + 1}`);
+  // Against a server with a staff code (Room:StaffCode), set WHITEPAD_STAFF_CODE.
+  const staffCode = process.env.WHITEPAD_STAFF_CODE;
+  const room = staffCode
+    ? await teacher.invoke('CreateRoomWithCode', `Load test room ${roomIndex + 1}`, staffCode)
+    : await teacher.invoke('CreateRoom', `Load test room ${roomIndex + 1}`);
   await teacher.invoke('JoinRoomAsTeacher', room.roomId, room.teacherToken);
 
   const studentConnections = [];

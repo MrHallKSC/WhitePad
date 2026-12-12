@@ -90,6 +90,8 @@ function startServer() {
       Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${port}`,
       Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
       Room__StateFile: stateFile,
+      // Rooms need a staff code, as on a public server (the suite enters it).
+      Room__StaffCode: 'e2e-staff-code',
       Logging__LogLevel__Default: 'Warning',
       'Logging__LogLevel__Microsoft.AspNetCore.SignalR': 'Warning',
       DOTNET_NOLOGO: '1',
