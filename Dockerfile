@@ -4,6 +4,10 @@ WORKDIR /src/WhitePad.Web
 COPY src/WhitePad.Web/package*.json ./
 RUN npm ci
 COPY src/WhitePad.Web/ ./
+# The version label on the teacher screens: VERSION file + the commit built.
+COPY VERSION /VERSION
+ARG GIT_SHA=""
+ENV WHITEPAD_BUILD_SHA=$GIT_SHA
 # Pre-create the parent so vite can write to ../WhitePad.Server/wwwroot
 RUN mkdir -p /src/WhitePad.Server
 RUN npm run build

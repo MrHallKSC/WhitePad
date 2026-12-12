@@ -9,6 +9,7 @@ import {
   readTeacherToken,
   storeTeacherRoom,
 } from './teacherTokenStore';
+import VersionBadge from './VersionBadge';
 
 // The open room lives in the URL (/teacher?roomId=...&view=viewer) and its
 // details/token in sessionStorage, so refreshing the dashboard mid-lesson
@@ -33,23 +34,31 @@ function TeacherApp() {
   }, [roomId, setSearchParams]);
 
   if (!roomId || !room) {
-    return <RoomCreatePage onRoomCreated={(id, name, token, url) => {
-      storeTeacherRoom(id, { roomName: name, joinToken: token, joinUrl: url });
-      setSearchParams({ roomId: id });
-    }} />;
+    return (
+      <>
+        <RoomCreatePage onRoomCreated={(id, name, token, url) => {
+          storeTeacherRoom(id, { roomName: name, joinToken: token, joinUrl: url });
+          setSearchParams({ roomId: id });
+        }} />
+        <VersionBadge />
+      </>
+    );
   }
 
   return (
-    <RoomDashboard
-      key={roomId}
-      roomId={roomId}
-      roomName={room.roomName}
-      joinToken={room.joinToken}
-      joinUrl={room.joinUrl}
-      viewMode={viewMode}
-      onViewModeChange={handleViewModeChange}
-      onLeaveRoom={handleLeaveRoom}
-    />
+    <>
+      <RoomDashboard
+        key={roomId}
+        roomId={roomId}
+        roomName={room.roomName}
+        joinToken={room.joinToken}
+        joinUrl={room.joinUrl}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        onLeaveRoom={handleLeaveRoom}
+      />
+      <VersionBadge />
+    </>
   );
 }
 
