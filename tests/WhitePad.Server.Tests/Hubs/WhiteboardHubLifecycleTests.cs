@@ -254,7 +254,7 @@ public class WhiteboardHubLifecycleTests
     }
 
     [Fact]
-    public async Task OnDisconnectedAsync_StudentNotBackWithinGrace_IsRemovedAndTeacherNotified()
+    public async Task OnDisconnectedAsync_StudentNotBackWithinGrace_IsRemovedAndTeacherNotifiedAfterHubDisposed()
     {
         var harness = new WhiteboardHubHarness(new Dictionary<string, string?>
         {
@@ -263,7 +263,12 @@ public class WhiteboardHubLifecycleTests
         var room = await harness.State.CreateRoomAsync();
         var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
 
-        await harness.CreateHub("student-conn").OnDisconnectedAsync(null);
+        // SignalR disposes a hub as soon as the call returns. The delayed removal
+        // sends through IHubContext, the supported way to send outside a hub call,
+        // so it must still work after the hub that scheduled it is gone.
+        var hub = harness.CreateHub("student-conn");
+        await hub.OnDisconnectedAsync(null);
+        hub.Dispose();
 
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (room.Participants.Count > 0 && DateTime.UtcNow < deadline)

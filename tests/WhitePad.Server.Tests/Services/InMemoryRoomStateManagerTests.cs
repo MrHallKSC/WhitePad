@@ -219,6 +219,25 @@ public class InMemoryRoomStateManagerTests
     }
 
     [Fact]
+    public async Task FindStudentByConnectionIdAsync_ReturnsRoomAndStudent()
+    {
+        var tokens = new FakeTokenGenerator { RoomId = "room-1", JoinToken = "TOKEN1" };
+        var manager = new InMemoryRoomStateManager(tokens);
+        await manager.CreateRoomAsync();
+        tokens.RoomId = "room-2";
+        var room2 = await manager.CreateRoomAsync();
+        var student = await manager.AddStudentAsync(room2.RoomId, "conn-2");
+
+        var (room, found) = await manager.FindStudentByConnectionIdAsync("conn-2");
+        var (noRoom, noStudent) = await manager.FindStudentByConnectionIdAsync("nobody");
+
+        Assert.Same(room2, room);
+        Assert.Same(student, found);
+        Assert.Null(noRoom);
+        Assert.Null(noStudent);
+    }
+
+    [Fact]
     public async Task UpdateTeacherSessionAsync_SetsSessionIdAndUpdatesLastActivity()
     {
         var tokens = new FakeTokenGenerator { RoomId = "room-1", JoinToken = "TOKEN1" };
