@@ -11,6 +11,15 @@ import { CheckIcon } from './icons';
 import { useStrokeHistory } from './hooks/useStrokeHistory';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
+import {
+  clearSavedBoard,
+  loadBoard,
+  saveBoard,
+  strokeForSaving,
+  strokeFromSaved,
+  type SavedBoard,
+  type SavedStroke,
+} from './boardStore';
 
 interface DrawingPageProps {
   roomId: string;
@@ -41,6 +50,38 @@ const PAPER_COLORS: Record<PaperColor, string> = {
   buff: '#F4E4BC',
 };
 
+// How long after a change the board is saved in the browser (also saved at once
+// when the page is hidden or closed).
+const SAVE_DELAY_MS = 400;
+
+/** The board kept in this browser for the room, ready to use as initial state. */
+function restoreSavedBoard(roomId: string, studentId: string, question: string | null) {
+  const saved = loadBoard(roomId);
+  const strokes = new Map<string, StoredStroke>();
+  const shapes = new Map<string, Shape>();
+  for (const stroke of saved?.strokes ?? []) {
+    strokes.set(stroke.strokeId, strokeFromSaved(stroke, studentId, REPLAY_CHUNK_POINTS));
+  }
+  for (const shape of saved?.shapes ?? []) {
+    shapes.set(shape.shapeId, shape);
+  }
+  const known = (id: string) => strokes.has(id) || shapes.has(id);
+  return {
+    strokes,
+    shapes,
+    history: (saved?.history ?? []).filter(known),
+    undone: (saved?.undone ?? []).filter(known),
+    background: saved?.background ?? 'none',
+    paperColor: saved?.paperColor ?? 'white',
+    color: saved?.color ?? '#000000',
+    thickness: saved?.thickness ?? 2,
+    tool: (saved?.tool ?? 'pen') as ToolType,
+    confidence: saved?.confidence ?? 'none',
+    // Only still answered if it's the same question.
+    hasAnswered: !!saved?.answeredQuestion && saved.answeredQuestion === question,
+  };
+}
+
 const BACKGROUND_MARK_COLORS: Record<PaperColor, { stroke: string; dot: string }> = {
   white: { stroke: '#e5e5e5', dot: '#d0d0d0' },
   buff: { stroke: '#c7a763', dot: '#b8944b' },
@@ -50,7 +91,7 @@ function DrawingPage({
   studentId,
   displayName,
   connection,
-  roomId: _roomId,
+  roomId,
   initialIsLocked = false,
   initialQuestion = null,
   sessionVersion = 0,
@@ -70,15 +111,18 @@ function DrawingPage({
   const pointerDownInProgressRef = useRef(false); // Prevent re-entrancy
   const activePointerIdRef = useRef<number | null>(null);
 
+  // The board saved in this browser, if any (a refresh or reopened tab).
+  const [restored] = useState(() => restoreSavedBoard(roomId, studentId, initialQuestion));
+
   // Drawing state
-  const [currentColor, setCurrentColor] = useState('#000000');
-  const [currentThickness, setCurrentThickness] = useState(2);
-  const [currentTool, setCurrentTool] = useState<ToolType>('pen');
-  const [currentBackground, setCurrentBackground] = useState<BackgroundType>('none');
-  const [currentPaperColor, setCurrentPaperColor] = useState<PaperColor>('white');
-  const [confidenceLevel, setConfidenceLevel] = useState<'none' | 'red' | 'amber' | 'green'>('none');
+  const [currentColor, setCurrentColor] = useState(restored.color);
+  const [currentThickness, setCurrentThickness] = useState(restored.thickness);
+  const [currentTool, setCurrentTool] = useState<ToolType>(restored.tool);
+  const [currentBackground, setCurrentBackground] = useState<BackgroundType>(restored.background);
+  const [currentPaperColor, setCurrentPaperColor] = useState<PaperColor>(restored.paperColor);
+  const [confidenceLevel, setConfidenceLevel] = useState<'none' | 'red' | 'amber' | 'green'>(restored.confidence);
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(initialQuestion);
-  const [hasAnswered, setHasAnswered] = useState(false);
+  const [hasAnswered, setHasAnswered] = useState(restored.hasAnswered);
 
   const {
     isLocked,
@@ -92,14 +136,14 @@ function DrawingPage({
   const isClassroomLocked = isLocked;
 
   // Undo/redo state
-  const strokesRef = useRef<Map<string, StoredStroke>>(new Map());
+  const strokesRef = useRef<Map<string, StoredStroke>>(restored.strokes);
   const {
     strokeHistory,
     setStrokeHistory,
     strokeHistoryRef,
     undoneStrokes,
     setUndoneStrokes,
-  } = useStrokeHistory();
+  } = useStrokeHistory(restored.history, restored.undone);
   const currentBackgroundRef = useLatest<BackgroundType>(currentBackground);
   const currentPaperColorRef = useLatest<PaperColor>(currentPaperColor);
 
@@ -107,7 +151,7 @@ function DrawingPage({
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
 
   // Shape state
-  const shapesRef = useRef<Map<string, Shape>>(new Map());
+  const shapesRef = useRef<Map<string, Shape>>(restored.shapes);
   const [shapeInProgress, setShapeInProgress] = useState<Shape | null>(null);
 
   // Create refs for pointer handler dependencies to stabilize them
@@ -119,6 +163,80 @@ function DrawingPage({
   const isLockedRef = useLatest(isLocked);
   const studentIdRef = useLatest(studentId);
   const connectionRef = useLatest(connection);
+  const undoneStrokesRef = useLatest(undoneStrokes);
+  const confidenceLevelRef = useLatest(confidenceLevel);
+  const hasAnsweredRef = useLatest(hasAnswered);
+  const currentQuestionRef = useLatest(currentQuestion);
+
+  // ---- Keeping the board in this browser (see boardStore.ts) ----
+  // Set once the teacher removes this student: nothing more is saved.
+  const boardDiscardedRef = useRef(false);
+
+  const saveBoardNow = useCallback(() => {
+    if (boardDiscardedRef.current) return;
+    const ids = [...strokeHistoryRef.current, ...undoneStrokesRef.current];
+    const strokes: SavedStroke[] = [];
+    const shapes: Shape[] = [];
+    for (const id of ids) {
+      const stroke = strokesRef.current.get(id);
+      const saved = stroke ? strokeForSaving(stroke) : null;
+      if (saved) strokes.push(saved);
+      const shape = shapesRef.current.get(id);
+      if (shape) shapes.push(shape);
+    }
+    const kept = new Set([...strokes.map(s => s.strokeId), ...shapes.map(s => s.shapeId)]);
+    const board: SavedBoard = {
+      v: 1,
+      savedAt: Date.now(),
+      history: strokeHistoryRef.current.filter(id => kept.has(id)),
+      undone: undoneStrokesRef.current.filter(id => kept.has(id)),
+      strokes,
+      shapes,
+      background: currentBackgroundInputRef.current,
+      paperColor: currentPaperColorInputRef.current,
+      color: currentColorRef.current,
+      thickness: currentThicknessRef.current,
+      tool: currentToolRef.current,
+      confidence: confidenceLevelRef.current,
+      answeredQuestion: hasAnsweredRef.current ? currentQuestionRef.current : null,
+    };
+    saveBoard(roomId, board);
+  }, [roomId]); // Uses refs only
+
+  // Save shortly after anything on the board or toolbar changes.
+  useEffect(() => {
+    const timer = window.setTimeout(saveBoardNow, SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [
+    saveBoardNow, strokeHistory, undoneStrokes, currentBackground, currentPaperColor,
+    currentColor, currentThickness, currentTool, confidenceLevel, hasAnswered, currentQuestion,
+  ]);
+
+  // And at once when the page is hidden or closed (an iPad switching apps,
+  // Safari discarding a background tab), since a timer may never fire then.
+  useEffect(() => {
+    const saveIfHidden = () => {
+      if (document.visibilityState === 'hidden') saveBoardNow();
+    };
+    window.addEventListener('pagehide', saveBoardNow);
+    document.addEventListener('visibilitychange', saveIfHidden);
+    return () => {
+      window.removeEventListener('pagehide', saveBoardNow);
+      document.removeEventListener('visibilitychange', saveIfHidden);
+    };
+  }, [saveBoardNow]);
+
+  // Removed by the teacher: forget the saved board.
+  useEffect(() => {
+    const handleKicked = () => {
+      boardDiscardedRef.current = true;
+      clearSavedBoard(roomId);
+    };
+    connection.on(HubEvents.Kicked, handleKicked);
+    return () => {
+      connection.off(HubEvents.Kicked, handleKicked);
+    };
+  }, [connection, roomId]);
 
   // Redraw background canvas when background changes
   useEffect(() => {
@@ -230,6 +348,15 @@ function DrawingPage({
         conn.invoke(HubMethods.SendShape, shape).catch(logError);
       }
     });
+
+    // Confidence and answered too: after a refresh they come from the saved
+    // board, and a student who had to rejoin starts blank on the server.
+    if (confidenceLevelRef.current !== 'none') {
+      conn.invoke(HubMethods.SetConfidence, confidenceLevelRef.current).catch(logError);
+    }
+    if (hasAnsweredRef.current) {
+      conn.invoke(HubMethods.SetAnswered, true).catch(logError);
+    }
   }, []); // Uses refs only
 
   // Replay when this page first gets a session and every time it is restored.

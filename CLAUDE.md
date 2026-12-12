@@ -32,6 +32,7 @@ teacher clear controls). Stage 4 has shipped:
 - Reconnects: students resume as themselves after drops/refreshes; teacher refresh
   restores every board; the iPad app reconnects and replays its board
 - Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`)
+- Web students keep their board through a refresh (saved in the browser, `student/boardStore.ts`)
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
 - Version numbers on teacher screens, student page and iPad app
 - Server status page (`/status`, totals only) and Docker health check (`/health`)
@@ -80,7 +81,9 @@ Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 **No board state on the server**: boards live on student devices. When the teacher
 (re)joins, the server sends `ResyncRequested` and every student replays their board;
 a resuming student replays too. Don't add server-side stroke storage casually: the
-resync design depends on students being the source of truth.
+resync design depends on students being the source of truth. The web student page
+also keeps its board in localStorage (`student/boardStore.ts`, one per room, a day at
+most), so a refresh restores it before replaying.
 
 **Resume tokens**: students keep their session token (browser storage / iPad app) and
 call `ResumeStudentSession` after a drop or refresh (the session token alone proves who

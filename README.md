@@ -29,7 +29,7 @@ Drawing quality
 - iPad app uses the Pencil's full input rate and predicted touches, so fast writing stays smooth and the ink keeps up with the tip
 
 Reliability
-- Browser students who drop off and come back (reconnect or refresh) resume as the same student with their board intact
+- Browser students who drop off and come back (reconnect or refresh) resume as the same student with their board intact; the board is kept in the browser, so even a refresh or reopened tab brings it back
 - Teacher refresh restores every student's board
 - iPad app reconnects automatically after Wi-Fi drops or being backgrounded, and replays the board to the teacher
 - Thread-safe server room state; kicked students are really removed

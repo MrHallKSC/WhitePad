@@ -313,15 +313,30 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
     });
 
     // ---- student refresh ----
-    await step('Student refresh: Alice resumes the same tile, cleared because her page lost its drawing', async () => {
+    await step('Student refresh: Alice resumes the same tile with her drawing (kept in her browser)', async () => {
+      // A stroke drawn just before the refresh survives too: the board is saved
+      // as the page goes, not only on the timer after each change.
+      const before = await inkOnTile(teacher, 'Alice');
+      await drawStroke(alice);
+      await waitFor('last stroke reaches teacher', async () => (await inkOnTile(teacher, 'Alice')) > before);
+      const aliceInk = await inkOnTile(teacher, 'Alice');
       await alice.reload();
       await alice.locator('canvas.drawing-canvas').waitFor();
-      await waitFor('Alice tile cleared by replay', async () => (await inkOnTile(teacher, 'Alice')) === 0);
+      // Her own canvas shows the drawing again...
+      await waitFor('Alice sees her drawing after refresh', async () =>
+        (await alice.locator('canvas.drawing-canvas').evaluate(c => {
+          const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+          for (let i = 3; i < data.length; i += 4) if (data[i] > 128) return true;
+          return false;
+        })));
+      // ...and her replay gives the teacher the same board, not a blank tile.
+      await waitFor('Alice tile still has her drawing', async () =>
+        (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
       const tiles = await teacher.locator('.student-tile').count();
       if (tiles !== 2) throw new Error(`expected 2 tiles, found ${tiles}`);
       await alice.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
       await drawStroke(alice);
-      await waitFor('Alice draws after refresh', async () => (await inkOnTile(teacher, 'Alice')) > 0);
+      await waitFor('Alice draws after refresh', async () => (await inkOnTile(teacher, 'Alice')) > aliceInk);
     });
 
     // ---- long drop beyond the grace period ----

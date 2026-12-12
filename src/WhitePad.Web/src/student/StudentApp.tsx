@@ -7,6 +7,7 @@ import JoinPage from './JoinPage';
 import DrawingPage from './DrawingPage';
 import { useStudentConnection } from './hooks/useStudentConnection';
 import ConnectionBanner from '../shared/components/ConnectionBanner';
+import { clearSavedBoard } from './boardStore';
 
 type StudentSession = {
   studentId: string;
@@ -130,6 +131,7 @@ function StudentApp() {
     setInitialQuestion(null);
     if (roomId) {
       clearStoredSession(roomId);
+      clearSavedBoard(roomId); // Removed by the teacher: start again with a blank board.
     }
   };
 
