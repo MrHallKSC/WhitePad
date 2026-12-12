@@ -157,6 +157,27 @@ public sealed class RoomPersistenceServiceTests : IDisposable
     }
 
     [Fact]
+    public void AFileSavedByAnOlderVersionStillLoads()
+    {
+        // 0.7.0 and earlier saved WaitingRoomEnabled/WaitingRoomUnlocked on each room.
+        Directory.CreateDirectory(_directory);
+        var now = DateTime.UtcNow.ToString("O");
+        File.WriteAllText(StatePath, $$"""
+            {"Rooms":[{"RoomId":"room-old","RoomName":"Maths","JoinToken":"J","TeacherToken":"T",
+              "Participants":[],"Settings":{"IsLocked":true,"IsFrozen":false,"MaxStudents":28},
+              "CreatedAt":"{{now}}","LastActivityAt":"{{now}}","StudentCounter":0,
+              "WaitingRoomEnabled":false,"WaitingRoomUnlocked":true,"CurrentQuestion":null}]}
+            """);
+
+        var rooms = new RoomStore(StatePath, NullLogger<RoomStore>.Instance).Load();
+
+        var room = Assert.Single(rooms);
+        Assert.Equal("room-old", room.RoomId);
+        Assert.True(room.Settings.IsLocked);
+        Assert.False(File.Exists(StatePath + ".bad"));
+    }
+
+    [Fact]
     public async Task NoFileMeansNoRooms()
     {
         var after = await RestartAsync();
