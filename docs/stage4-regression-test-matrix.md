@@ -85,6 +85,21 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 - Expected:
 1. Student lock state initializes correctly for the new session (locked only if Lock All is on).
 
+### R1-4 New Join Code
+- Steps:
+1. With students in the room, teacher clicks New join code (Join Mode).
+2. A new device tries the old QR code; another scans the new one.
+3. A student already in the room refreshes, and separately turns Wi-Fi off for over a minute and back on.
+- Expected:
+1. Old QR code: "This join code no longer works…"; new QR code joins.
+2. Students already in the room stay on their boards through the refresh and the long drop.
+
+### R1-5 Connection Check Page
+- Steps:
+1. On a school iPad on the school Wi-Fi, open `/check` (also linked from the join screen).
+- Expected:
+1. All three checks pass; if WebSockets are blocked, "Copy results for IT" gives a report to send.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.
