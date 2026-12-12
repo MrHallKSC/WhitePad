@@ -24,6 +24,10 @@ RUN dotnet publish WhitePad.Server.csproj -c Release -o /publish
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /publish .
+# Saved rooms (Room:StateFile = data/rooms.json), so a restart or update keeps
+# lessons going. Mount a volume here (e.g. -v /mnt/user/appdata/whitepad:/app/data)
+# or the file is lost when the container is recreated.
+RUN mkdir -p /app/data
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

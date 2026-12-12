@@ -1,5 +1,6 @@
 // Reconnect / resync scenarios: students and the teacher losing their network,
-// refreshing their pages, and staying away longer than the grace period.
+// refreshing their pages, staying away longer than the grace period, and the
+// server restarting.
 //
 // Each browser (teacher, Alice, Bob) talks to the server through its own TCP
 // proxy so one client's network can be cut and restored at a time. Cutting
@@ -108,7 +109,7 @@ const isOffline = async (teacher, name) =>
   (await tile(teacher, name).locator('.student-tile-offline-label').count()) > 0;
 
 // ---------- suite ----------
-export async function runReconnectSuite({ serverPort, graceSeconds, headed = false }) {
+export async function runReconnectSuite({ serverPort, graceSeconds, restartServer, headed = false }) {
   const results = [];
   let failed = false;
 
@@ -355,6 +356,36 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
         await page.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
       }
       await waitFor('Carol shown unlocked on teacher', async () => !(await isLockedOnTeacher(teacher, 'Carol')));
+    });
+
+    // ---- server restart (e.g. a container update) keeps the lesson going ----
+    // (Skipped on Windows, where a process can't be asked to stop gracefully.)
+    if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {
+      await tileMenu(teacher, 'Alice', 'Lock');
+      await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      await waitFor('ink on Alice tile', async () => (await inkOnTile(teacher, 'Alice')) > 0);
+      const aliceInk = await inkOnTile(teacher, 'Alice');
+
+      await restartServer();
+
+      for (const name of ['Alice', 'Bob', 'Carol']) {
+        await waitFor(`${name} back online after restart`, async () =>
+          (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)), 45000);
+      }
+      await waitFor('Alice drawing replayed after restart', async () =>
+        (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
+      for (const [page, name] of [[alice, 'Alice'], [bob, 'Bob'], [carol, 'Carol']]) {
+        if (await page.locator('.name-input').count()) throw new Error(`${name} was sent back to the join page`);
+      }
+      await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      if (!(await isLockedOnTeacher(teacher, 'Alice'))) throw new Error('Alice no longer shown locked on teacher');
+
+      // The teacher is still in charge of the room after the restart.
+      await tileMenu(teacher, 'Alice', 'Unlock');
+      await alice.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      await drawStroke(alice);
+      await waitFor('new stroke after restart reaches teacher', async () =>
+        (await inkOnTile(teacher, 'Alice')) > aliceInk);
     });
   } finally {
     await browser.close();

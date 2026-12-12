@@ -3,3 +3,5 @@
 **/obj
 **/.git
 src/WhitePad.Server/wwwroot
+# Saved rooms from local runs (hold tokens)
+src/WhitePad.Server/data

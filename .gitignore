@@ -87,3 +87,6 @@ src/WhitePad.Server/wwwroot/
 # SwiftPM (Linux test package for the iPad app)
 .build/
 .swiftpm/
+
+# Saved rooms (Room:StateFile): holds room and student tokens
+src/WhitePad.Server/data/

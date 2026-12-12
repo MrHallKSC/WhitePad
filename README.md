@@ -12,7 +12,7 @@ controls the lesson.
 - Stages 0–3: complete
 - Stage 4 (iPad hardening and testing): code complete, **real-iPad test session pending**
 
-Versions: server and web app **0.5.1** (`VERSION`), iPad app **0.1.0**. Both
+Versions: server and web app **0.6.0** (`VERSION`), iPad app **0.1.0**. Both
 are shown on screen; see [Versioning](#versioning).
 
 ### Stage 4 work shipped
@@ -33,6 +33,7 @@ Reliability
 - Teacher refresh restores every student's board
 - iPad app reconnects automatically after Wi-Fi drops or being backgrounded, and replays the board to the teacher
 - Thread-safe server room state; kicked students are really removed
+- Rooms survive a server restart or container update: everyone reconnects to the same room, boards and lock state come back
 
 Deployment and housekeeping
 - Docker image built and pushed to GHCR on every push to `main`, running on an Unraid server behind Cloudflare (no certificate warnings on iPads)
@@ -100,13 +101,16 @@ Open:
 
 ```bash
 docker build -t whitepad .
-docker run -p 8080:8080 -e PublicHostname=your.host.name whitepad
+docker run -p 8080:8080 -e PublicHostname=your.host.name \
+  -v /path/to/appdata/whitepad:/app/data whitepad
 ```
 
 The container serves HTTP on port 8080 (put HTTPS in front of it, e.g. a
 Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
-codes. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
-tagged `latest` and with the version (e.g. `:0.5.1`) on every push to `main`.
+codes. Rooms are saved in `/app/data` (mount a volume there) so a restart or
+update doesn't end lessons: teachers and students reconnect to the same room
+and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
+tagged `latest` and with the version (e.g. `:0.6.0`) on every push to `main`.
 
 ### iPad app
 
@@ -144,8 +148,7 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 1. **Real-iPad test session** over Wi-Fi against the live server: QR join, all tools with the Pencil, pressure, palm rejection, Wi-Fi drops, backgrounding, lock, teacher refresh (Safari and the iPad app).
 2. Fix whatever that session finds, then touch-friendly toolbar and landscape layout tweaks.
 3. Load test: a full class (28 simulated students) and several rooms at once (Stage 6).
-4. Keep rooms across server restarts, so updating the container mid-lesson doesn't lose boards.
-5. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
+4. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
 
 ## Documentation
 

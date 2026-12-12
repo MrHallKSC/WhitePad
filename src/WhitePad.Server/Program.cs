@@ -14,6 +14,16 @@ builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();
 builder.Services.AddSingleton<IRoomStateManager, InMemoryRoomStateManager>();
 builder.Services.AddHostedService<RoomExpirationService>();
 
+// Save rooms to disk so a restart (e.g. a container update) doesn't end lessons.
+// In Docker, mount a volume at /app/data to keep the file across updates.
+var roomStateFile = builder.Configuration["Room:StateFile"];
+if (!string.IsNullOrWhiteSpace(roomStateFile))
+{
+    var roomStatePath = Path.Combine(builder.Environment.ContentRootPath, roomStateFile);
+    builder.Services.AddSingleton(sp => new RoomStore(roomStatePath, sp.GetRequiredService<ILogger<RoomStore>>()));
+    builder.Services.AddHostedService<RoomPersistenceService>();
+}
+
 // Trust forwarded headers from Cloudflare Tunnel / reverse proxy
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {

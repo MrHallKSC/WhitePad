@@ -7,4 +7,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="WhitePad.Server.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Saved rooms from local runs (Room:StateFile): hold tokens, never publish. -->
+    <Content Remove="data/**" />
+    <None Remove="data/**" />
+  </ItemGroup>
 </Project>
