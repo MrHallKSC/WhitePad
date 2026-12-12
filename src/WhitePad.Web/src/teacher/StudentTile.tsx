@@ -2,6 +2,7 @@ import { useRef, useEffect, useState, useCallback } from 'react';
 import { HubConnection } from '@microsoft/signalr';
 import { Student, PaperColor } from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
+import { renderStroke } from '../shared/utils/strokeRenderer';
 import { HubMethods } from '../shared/constants/hubContract';
 import { EMPTY_TEACHER_BOARD, isEraserBatch, TeacherBoardState } from './teacherBoardState';
 
@@ -116,25 +117,18 @@ function StudentTile({
       if (batch) {
         if (batch.points.length === 0) return;
 
-        const isEraser = isEraserBatch(batch);
-
-        ctx.beginPath();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.strokeStyle = isEraser ? PAPER_COLORS[batch.paperColor ?? boardState.paperColor] : batch.color || '#000000';
-        ctx.lineWidth = Math.abs(batch.lineWidth || 2) * lineWidthScale;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        const firstPoint = batch.points[0];
-        ctx.moveTo(firstPoint.x * canvas.width, firstPoint.y * canvas.height);
-
-        for (let i = 1; i < batch.points.length; i++) {
-          const point = batch.points[i];
-          ctx.lineTo(point.x * canvas.width, point.y * canvas.height);
-        }
-
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
+        renderStroke(
+          ctx,
+          batch.points,
+          { color: batch.color, lineWidth: batch.lineWidth, isEraser: isEraserBatch(batch) },
+          canvas.width,
+          canvas.height,
+          {
+            eraserMode: 'paint',
+            paperColor: PAPER_COLORS[batch.paperColor ?? boardState.paperColor],
+            lineWidthScale,
+          }
+        );
         return;
       }
 

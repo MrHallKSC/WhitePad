@@ -3,6 +3,7 @@ import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
 import { StrokePoint, StrokeBatch, Shape, QuestionChanged, BackgroundType, PaperColor } from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
+import { renderStroke } from '../shared/utils/strokeRenderer';
 import { debugLog } from '../shared/utils/debugLog';
 import { HubEvents, HubMethods } from '../shared/constants/hubContract';
 import Toolbar, { ToolType } from './Toolbar';
@@ -60,6 +61,12 @@ function DrawingPage({
   const batcherRef = useRef<StrokeBatcher | null>(null);
   const currentStrokeIdRef = useRef<string | null>(null);
   const isDrawingRef = useRef(false);
+  // Device pixels per CSS pixel the canvases were last sized with: the canvases
+  // are backed at full device resolution so ink is sharp on Retina iPads.
+  const pixelRatioRef = useRef(1);
+  // The stroke being drawn: its points and the next segment to draw (see strokeRenderer).
+  const livePointsRef = useRef<StrokePoint[]>([]);
+  const liveNextSegmentRef = useRef(0);
   const pointerDownInProgressRef = useRef(false); // Prevent re-entrancy
   const activePointerIdRef = useRef<number | null>(null);
 
@@ -270,18 +277,23 @@ function DrawingPage({
     const rect = canvas.getBoundingClientRect();
     const currentHistory = strokeHistoryRef.current;
 
+    const pixelRatio = window.devicePixelRatio || 1;
+    const width = Math.round(rect.width * pixelRatio);
+    const height = Math.round(rect.height * pixelRatio);
+
     // Only resize if dimensions actually changed
-    if (canvas.width === rect.width && canvas.height === rect.height) {
+    if (canvas.width === width && canvas.height === height) {
       return;
     }
-    canvas.width = rect.width;
-    canvas.height = rect.height;
+    pixelRatioRef.current = pixelRatio;
+    canvas.width = width;
+    canvas.height = height;
 
     // Also resize background canvas to match
     const backgroundCanvas = backgroundCanvasRef.current;
     if (backgroundCanvas) {
-      backgroundCanvas.width = rect.width;
-      backgroundCanvas.height = rect.height;
+      backgroundCanvas.width = width;
+      backgroundCanvas.height = height;
       // Redraw background on the background canvas
       const bgCtx = backgroundCanvas.getContext('2d');
       if (bgCtx) {
@@ -304,36 +316,13 @@ function DrawingPage({
     currentHistory.forEach(strokeId => {
       const stroke = strokesRef.current.get(strokeId);
       if (stroke) {
-        ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
-        ctx.strokeStyle = stroke.isEraser ? '#000000' : stroke.color;
-        ctx.lineWidth = stroke.lineWidth;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        const allPoints: StrokePoint[] = [];
-        stroke.batches.forEach(batch => {
-          allPoints.push(...batch.points);
-        });
-
-        if (allPoints.length === 0) return;
-
-        ctx.beginPath();
-        const firstPoint = allPoints[0];
-        ctx.moveTo(firstPoint.x * canvas.width, firstPoint.y * canvas.height);
-
-        for (let i = 1; i < allPoints.length; i++) {
-          const point = allPoints[i];
-          ctx.lineTo(point.x * canvas.width, point.y * canvas.height);
-        }
-
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
+        drawStoredStroke(ctx, stroke, canvas);
         return;
       }
 
       const shape = shapesRef.current.get(strokeId);
       if (shape) {
-        renderShape(ctx, shape, canvas.width, canvas.height);
+        renderShape(ctx, shape, canvas.width, canvas.height, { lineWidthScale: pixelRatioRef.current });
         return;
       }
 
@@ -399,41 +388,14 @@ function DrawingPage({
       // Try to find as stroke first
       const stroke = strokesRef.current.get(id);
       if (stroke) {
-        ctx.strokeStyle = stroke.color;
-        ctx.lineWidth = stroke.lineWidth;
-        ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
-        if (stroke.isEraser) {
-          ctx.strokeStyle = '#000000';
-        }
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        // Draw all points from all batches
-        const allPoints: StrokePoint[] = [];
-        stroke.batches.forEach(batch => {
-          allPoints.push(...batch.points);
-        });
-
-        if (allPoints.length === 0) return;
-
-        ctx.beginPath();
-        const firstPoint = allPoints[0];
-        ctx.moveTo(firstPoint.x * canvas.width, firstPoint.y * canvas.height);
-
-        for (let i = 1; i < allPoints.length; i++) {
-          const point = allPoints[i];
-          ctx.lineTo(point.x * canvas.width, point.y * canvas.height);
-        }
-
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
+        drawStoredStroke(ctx, stroke, canvas);
         return;
       }
 
       // Try to find as shape
       const shape = shapesRef.current.get(id);
       if (shape) {
-        renderShape(ctx, shape, canvas.width, canvas.height);
+        renderShape(ctx, shape, canvas.width, canvas.height, { lineWidthScale: pixelRatioRef.current });
         return;
       }
     });
@@ -446,6 +408,7 @@ function DrawingPage({
     backgroundType: BackgroundType,
     paperColor: PaperColor
   ) => {
+    const pixelRatio = pixelRatioRef.current;
     ctx.save();
     ctx.fillStyle = PAPER_COLORS[paperColor];
     ctx.fillRect(0, 0, width, height);
@@ -457,9 +420,9 @@ function DrawingPage({
 
     const markColor = BACKGROUND_MARK_COLORS[paperColor];
     ctx.strokeStyle = markColor.stroke;
-    ctx.lineWidth = 0.5;
+    ctx.lineWidth = 0.5 * pixelRatio;
 
-    const spacing = 35; // ~35px spacing similar to notebook paper on iPad
+    const spacing = 35 * pixelRatio; // ~35 CSS px, like notebook paper on iPad
 
     switch (backgroundType) {
       case 'dotted':
@@ -468,7 +431,7 @@ function DrawingPage({
           for (let y = spacing; y < height; y += spacing) {
             ctx.fillStyle = markColor.dot;
             ctx.beginPath();
-            ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+            ctx.arc(x, y, 1.5 * pixelRatio, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -532,21 +495,32 @@ function DrawingPage({
     };
   };
 
-  const drawPoint = (x: number, y: number) => {
+  const drawStoredStroke = (ctx: CanvasRenderingContext2D, stroke: StoredStroke, canvas: HTMLCanvasElement) => {
+    renderStroke(
+      ctx,
+      stroke.batches.flatMap(batch => batch.points),
+      { color: stroke.color, lineWidth: stroke.lineWidth, isEraser: stroke.isEraser },
+      canvas.width,
+      canvas.height,
+      { lineWidthScale: pixelRatioRef.current }
+    );
+  };
+
+  /** Draws the newly finished part of the stroke in progress. */
+  const drawLiveStroke = (isComplete: boolean) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    if (!isDrawingRef.current) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      isDrawingRef.current = true;
-    } else {
-      ctx.lineTo(x, y);
-      ctx.stroke();
-    }
+    const isEraser = currentToolRef.current === 'eraser';
+    liveNextSegmentRef.current = renderStroke(
+      ctx,
+      livePointsRef.current,
+      { color: currentColorRef.current, lineWidth: currentThicknessRef.current, isEraser },
+      canvas.width,
+      canvas.height,
+      { lineWidthScale: pixelRatioRef.current, fromSegment: liveNextSegmentRef.current, isComplete }
+    );
   };
 
   const isAllowedInputPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -629,18 +603,6 @@ function DrawingPage({
       return;
     }
 
-    // Use destination-out composite mode for eraser to actually erase pixels
-    if (isEraser) {
-      ctx.globalCompositeOperation = 'destination-out';
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-    }
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = thickness;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
     const strokeId = `${sid}-${isEraser ? 'eraser' : 'stroke'}-${Date.now()}`;
     currentStrokeIdRef.current = strokeId; // Store for later use in pointerUp
 
@@ -686,8 +648,10 @@ function DrawingPage({
     });
 
     batcherRef.current.addPoint(point);
-    drawPoint(e.clientX - canvas.getBoundingClientRect().left,
-             e.clientY - canvas.getBoundingClientRect().top);
+    isDrawingRef.current = true;
+    livePointsRef.current = [point];
+    liveNextSegmentRef.current = 0;
+    drawLiveStroke(false);
 
     pointerDownInProgressRef.current = false;
   }, []); // Empty deps - uses refs for all values
@@ -728,7 +692,7 @@ function DrawingPage({
       const ctx = canvas.getContext('2d');
       if (ctx) {
         redrawCanvas();
-        renderShape(ctx, updatedShape, canvas.width, canvas.height, { isDashed: true });
+        renderShape(ctx, updatedShape, canvas.width, canvas.height, { isDashed: true, lineWidthScale: pixelRatioRef.current });
       }
       return;
     }
@@ -736,7 +700,8 @@ function DrawingPage({
     if (!batcherRef.current) return;
 
     batcherRef.current.addPoint(point);
-    drawPoint(e.clientX - rect.left, e.clientY - rect.top);
+    livePointsRef.current.push(point);
+    drawLiveStroke(false);
   }, [shapeInProgress, redrawCanvas]); // shapeInProgress and redrawCanvas as deps
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -781,7 +746,7 @@ function DrawingPage({
       redrawCanvas();
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        renderShape(ctx, completedShape, canvas.width, canvas.height);
+        renderShape(ctx, completedShape, canvas.width, canvas.height, { lineWidthScale: pixelRatioRef.current });
       }
 
       activePointerIdRef.current = null;
@@ -793,6 +758,8 @@ function DrawingPage({
     if (batcherRef.current) {
       batcherRef.current.flush(true);
       batcherRef.current = null;
+      drawLiveStroke(true); // The last bit of the stroke (or the dot for a tap).
+      livePointsRef.current = [];
     }
 
     // Update state AFTER pointer up to avoid re-renders during active pointer interaction
