@@ -44,3 +44,7 @@ jobs:
           push: true
           tags: ${{ env.IMAGE_TAGS }}
           build-args: GIT_SHA=${{ github.sha }}
+          # A plain image manifest: the default build attestations wrap it in an
+          # index that Unraid's "check for updates" can't read ("not available").
+          provenance: false
+          sbom: false
