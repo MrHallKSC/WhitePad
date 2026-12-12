@@ -3,6 +3,10 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The version shown by /health and /api/status comes from the repo's VERSION file. -->
+    <WhitePadVersionFile>$(MSBuildProjectDirectory)/../../VERSION</WhitePadVersionFile>
+    <Version Condition="Exists('$(WhitePadVersionFile)')">$([System.IO.File]::ReadAllText('$(WhitePadVersionFile)').Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="WhitePad.Server.Tests" />
