@@ -15,6 +15,7 @@ public interface IRoomStateManager
     ValueTask<bool> RemoveStudentIfStillDisconnectedAsync(string roomId, string studentId, string disconnectedConnectionId);
     ValueTask RemoveStudentAsync(string roomId, string studentId);
     ValueTask<Student?> GetStudentByConnectionIdAsync(string connectionId);
+    ValueTask<(Room? Room, Student? Student)> FindStudentByConnectionIdAsync(string connectionId);
     ValueTask UpdateTeacherSessionAsync(string roomId, string sessionId);
     ValueTask<IEnumerable<Room>> GetAllRoomsAsync();
 }

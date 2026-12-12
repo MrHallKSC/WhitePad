@@ -196,6 +196,18 @@ public class InMemoryRoomStateManager : IRoomStateManager
         return ValueTask.FromResult<Student?>(null);
     }
 
+    public ValueTask<(Room? Room, Student? Student)> FindStudentByConnectionIdAsync(string connectionId)
+    {
+        foreach (var room in _rooms.Values)
+        {
+            var student = room.FindParticipant(s => s.ConnectionId == connectionId);
+            if (student != null)
+                return ValueTask.FromResult<(Room?, Student?)>((room, student));
+        }
+
+        return ValueTask.FromResult<(Room?, Student?)>((null, null));
+    }
+
     public ValueTask UpdateTeacherSessionAsync(string roomId, string sessionId)
     {
         if (_rooms.TryGetValue(roomId, out var room))

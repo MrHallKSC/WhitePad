@@ -25,6 +25,9 @@ internal sealed class WhiteboardHubHarness
     public RecordingHubCallerClients Clients { get; } = new();
     public RecordingGroupManager Groups { get; } = new();
     public IConfiguration Configuration { get; }
+    // What the hub uses for work that outlives a single call; records into the
+    // same Invocations list as Clients.
+    public IHubContext<WhiteboardHub, IWhiteboardClient> HubContext { get; }
 
     public WhiteboardHubHarness(IDictionary<string, string?>? config = null)
     {
@@ -32,11 +35,12 @@ internal sealed class WhiteboardHubHarness
         Configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(config ?? new Dictionary<string, string?>())
             .Build();
+        HubContext = new RecordingHubContext(Clients, Groups);
     }
 
     public WhiteboardHub CreateHub(string connectionId)
     {
-        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration)
+        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext)
         {
             Clients = Clients,
             Groups = Groups,
@@ -60,6 +64,19 @@ internal sealed class FakeTokenGenerator : ITokenGenerator
     public string GenerateTeacherToken() => TeacherToken;
 }
 
+internal sealed class RecordingHubContext : IHubContext<WhiteboardHub, IWhiteboardClient>
+{
+    public RecordingHubContext(IHubClients<IWhiteboardClient> clients, IGroupManager groups)
+    {
+        Clients = clients;
+        Groups = groups;
+    }
+
+    public IHubClients<IWhiteboardClient> Clients { get; }
+    public IGroupManager Groups { get; }
+}
+
+// Recording lists are locked: concurrency tests drive many hub instances at once.
 internal sealed class RecordingGroupManager : IGroupManager
 {
     public List<(string ConnectionId, string GroupName)> Added { get; } = new();
@@ -67,13 +84,13 @@ internal sealed class RecordingGroupManager : IGroupManager
 
     public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
     {
-        Added.Add((connectionId, groupName));
+        lock (Added) Added.Add((connectionId, groupName));
         return Task.CompletedTask;
     }
 
     public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
     {
-        Removed.Add((connectionId, groupName));
+        lock (Removed) Removed.Add((connectionId, groupName));
         return Task.CompletedTask;
     }
 }
@@ -111,7 +128,7 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
 
         private Task Record(string method, object? payload)
         {
-            _sink.Add(new HubInvocation(_target, method, payload));
+            lock (_sink) _sink.Add(new HubInvocation(_target, method, payload));
             return Task.CompletedTask;
         }
 

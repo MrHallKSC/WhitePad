@@ -72,11 +72,12 @@ public sealed class RoomExpirationService : BackgroundService
 
     private async Task ExpireRoomAsync(Room room)
     {
+        var participants = room.SnapshotParticipants();
         _logger.LogInformation(
             "Expiring room {RoomId} (last activity {LastActivity:o}, {Count} participants)",
-            room.RoomId, room.LastActivityAt, room.Participants.Count);
+            room.RoomId, room.LastActivityAt, participants.Count);
 
-        foreach (var student in room.Participants.ToList())
+        foreach (var student in participants)
         {
             if (string.IsNullOrEmpty(student.ConnectionId)) continue;
 

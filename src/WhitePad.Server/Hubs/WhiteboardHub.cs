@@ -10,6 +10,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     private readonly IRoomStateManager _roomStateManager;
     private readonly ILogger<WhiteboardHub> _logger;
     private readonly IConfiguration _configuration;
+    // Hub instances live for a single invocation. Work that outlives the call
+    // (the delayed grace-period removal) must send through the hub context.
+    private readonly IHubContext<WhiteboardHub, IWhiteboardClient> _hubContext;
     private const int MaxQuestionLength = 280;
     private const string EraserStrokeMarker = "-eraser-";
     private const string EraserColorSentinel = "__WHITEPAD_ERASER__";
@@ -20,11 +23,16 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     private const double DefaultStudentDisconnectGraceSeconds = 60;
     private readonly TimeSpan _studentDisconnectGracePeriod;
 
-    public WhiteboardHub(IRoomStateManager roomStateManager, ILogger<WhiteboardHub> logger, IConfiguration configuration)
+    public WhiteboardHub(
+        IRoomStateManager roomStateManager,
+        ILogger<WhiteboardHub> logger,
+        IConfiguration configuration,
+        IHubContext<WhiteboardHub, IWhiteboardClient> hubContext)
     {
         _roomStateManager = roomStateManager;
         _logger = logger;
         _configuration = configuration;
+        _hubContext = hubContext;
         _studentDisconnectGracePeriod = TimeSpan.FromSeconds(
             configuration.GetValue<double?>("Room:StudentDisconnectGraceSeconds") ?? DefaultStudentDisconnectGraceSeconds);
     }
@@ -94,7 +102,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         // Send current participants to teacher. Lock state is left as it is:
         // this also runs when a teacher dashboard reconnects or refreshes, and
         // must not silently unlock students who are still shown as locked.
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             await Clients.Caller.ParticipantJoined(ToParticipantJoined(student));
         }
@@ -127,13 +135,18 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return new JoinRoomResponse { Success = false, Error = "Invalid or expired join token" };
         }
 
-        if (room.Participants.Count >= room.Settings.MaxStudents)
+        // AddStudentAsync checks capacity under the room lock, so two students
+        // racing for the last place can't both get in. It throws when the room
+        // is full (or was removed in the meantime).
+        Student student;
+        try
         {
-            return new JoinRoomResponse { Success = false, Error = $"Room is full (max {room.Settings.MaxStudents} students)" };
+            student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName);
         }
-
-        // Add student to room with custom name if provided
-        var student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName);
+        catch (InvalidOperationException ex)
+        {
+            return new JoinRoomResponse { Success = false, Error = ex.Message };
+        }
         await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
 
         _logger.LogInformation("Student joined: {StudentId} ({DisplayName}) in room {RoomId}", student.StudentId, student.DisplayName, roomId);
@@ -359,7 +372,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        var student = room.Participants.FirstOrDefault(s => s.StudentId == studentId);
+        var student = room.FindParticipant(s => s.StudentId == studentId);
         if (student == null)
         {
             _logger.LogWarning("Student not found: {StudentId}", studentId);
@@ -377,7 +390,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        var student = room.Participants.FirstOrDefault(s => s.StudentId == studentId);
+        var student = room.FindParticipant(s => s.StudentId == studentId);
         if (student == null)
         {
             _logger.LogWarning("Student not found: {StudentId}", studentId);
@@ -398,7 +411,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         // Remembered so students who join later are locked too.
         room.Settings.IsLocked = true;
 
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: true);
         }
@@ -414,7 +427,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         room.Settings.IsLocked = false;
 
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: false);
         }
@@ -428,7 +441,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        var student = room.Participants.FirstOrDefault(s => s.StudentId == studentId);
+        var student = room.FindParticipant(s => s.StudentId == studentId);
         if (student == null)
         {
             _logger.LogWarning("Student not found: {StudentId}", studentId);
@@ -438,7 +451,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var connectionId = student.ConnectionId;
 
         // Remove student from room
-        room.Participants.Remove(student);
+        await _roomStateManager.RemoveStudentAsync(roomId, studentId);
         if (!string.IsNullOrEmpty(connectionId))
         {
             await Groups.RemoveFromGroupAsync(connectionId, StudentsGroup(roomId));
@@ -468,7 +481,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        var student = room.Participants.FirstOrDefault(s => s.StudentId == studentId);
+        var student = room.FindParticipant(s => s.StudentId == studentId);
         if (student == null)
         {
             _logger.LogWarning("Student not found: {StudentId}", studentId);
@@ -499,7 +512,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             var boardCleared = new BoardCleared
             {
@@ -549,7 +562,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         room.WaitingRoomEnabled = false;
         room.WaitingRoomUnlocked = true;
 
-        foreach (var student in room.Participants.Where(student => student.IsLocked))
+        foreach (var student in room.SnapshotParticipants().Where(student => student.IsLocked))
         {
             await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: false);
         }
@@ -640,7 +653,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         room.CurrentQuestion = normalized;
 
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             student.HasAnswered = false;
         }
@@ -653,7 +666,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         await Clients.Group(TeacherGroup(roomId)).QuestionChanged(message);
         await Clients.Group(StudentsGroup(roomId)).QuestionChanged(message);
 
-        foreach (var student in room.Participants)
+        foreach (var student in room.SnapshotParticipants())
         {
             await Clients.Group(TeacherGroup(roomId)).AnsweredChanged(new AnsweredChanged
             {
@@ -732,7 +745,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
                 LeftAt = DateTime.UtcNow
             };
 
-            await Clients.Group(TeacherGroup(roomId)).ParticipantLeft(leftMessage);
+            await _hubContext.Clients.Group(TeacherGroup(roomId)).ParticipantLeft(leftMessage);
 
             _logger.LogInformation("Removed disconnected student {StudentId} from room {RoomId} after grace period", studentId, roomId);
         }
@@ -742,23 +755,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         }
     }
 
-    private ValueTask<IEnumerable<Room>> GetAllRoomsAsync() => _roomStateManager.GetAllRoomsAsync();
-
-    private async Task<(Room? Room, Student? Student)> GetRoomAndStudentByConnectionIdAsync(string connectionId)
-    {
-        foreach (var room in await GetAllRoomsAsync())
-        {
-            var student = room.Participants.FirstOrDefault(s => s.ConnectionId == connectionId);
-            if (student != null)
-            {
-                return (room, student);
-            }
-        }
-
-        // Preserve unknown-student handling for methods that log on invalid connections.
-        var trackedStudent = await _roomStateManager.GetStudentByConnectionIdAsync(connectionId);
-        return (null, trackedStudent);
-    }
+    private async Task<(Room? Room, Student? Student)> GetRoomAndStudentByConnectionIdAsync(string connectionId) =>
+        await _roomStateManager.FindStudentByConnectionIdAsync(connectionId);
 
     private async Task SetStudentLockStateAndNotifyAsync(string roomId, Student student, bool isLocked)
     {
