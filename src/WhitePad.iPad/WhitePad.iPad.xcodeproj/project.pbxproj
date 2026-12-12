@@ -15,6 +15,7 @@
 		5A1000062C00000000000006 /* JoinLinkEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000162C00000000000006 /* JoinLinkEntryView.swift */; };
 		5A1000072C00000000000007 /* ParsedJoinLinkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000172C00000000000007 /* ParsedJoinLinkView.swift */; };
 		5A1000082C00000000000008 /* SessionPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000182C00000000000008 /* SessionPhase.swift */; };
+		5A31062C0000000000000106 /* AppVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31072C0000000000000107 /* AppVersion.swift */; };
 		5A1000092C00000000000009 /* WhitePadError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000192C00000000000009 /* WhitePadError.swift */; };
 		5A10000A2C0000000000000A /* JoinedRoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001B2C0000000000000B /* JoinedRoomView.swift */; };
 		5A10000B2C0000000000000B /* RoomSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001C2C0000000000000C /* RoomSettings.swift */; };
@@ -38,6 +39,7 @@
 		5A2000182C00000000000018 /* BoardReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000192C00000000000019 /* BoardReplayTests.swift */; };
 		5A20001A2C0000000000001A /* StudentRoomSessionReconnectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A20001B2C0000000000001B /* StudentRoomSessionReconnectTests.swift */; };
 		5A20001C2C0000000000001C /* StrokeGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A20001D2C0000000000001D /* StrokeGeometryTests.swift */; };
+		5A31082C0000000000000108 /* AppVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31092C0000000000000109 /* AppVersionTests.swift */; };
 		5A31042C0000000000000104 /* TouchArbiterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31052C0000000000000105 /* TouchArbiterTests.swift */; };
 		5A2000052C00000000000005 /* DrawingStrokeRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */; };
 /* End PBXBuildFile section */
@@ -62,6 +64,7 @@
 		5A1000162C00000000000006 /* JoinLinkEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinLinkEntryView.swift; sourceTree = "<group>"; };
 		5A1000172C00000000000007 /* ParsedJoinLinkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParsedJoinLinkView.swift; sourceTree = "<group>"; };
 		5A1000182C00000000000008 /* SessionPhase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPhase.swift; sourceTree = "<group>"; };
+		5A31072C0000000000000107 /* AppVersion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersion.swift; sourceTree = "<group>"; };
 		5A1000192C00000000000009 /* WhitePadError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhitePadError.swift; sourceTree = "<group>"; };
 		5A10001A2C0000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A10001B2C0000000000000B /* JoinedRoomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinedRoomView.swift; sourceTree = "<group>"; };
@@ -87,6 +90,7 @@
 		5A2000192C00000000000019 /* BoardReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardReplayTests.swift; sourceTree = "<group>"; };
 		5A20001B2C0000000000001B /* StudentRoomSessionReconnectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentRoomSessionReconnectTests.swift; sourceTree = "<group>"; };
 		5A20001D2C0000000000001D /* StrokeGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokeGeometryTests.swift; sourceTree = "<group>"; };
+		5A31092C0000000000000109 /* AppVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionTests.swift; sourceTree = "<group>"; };
 		5A31052C0000000000000105 /* TouchArbiterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchArbiterTests.swift; sourceTree = "<group>"; };
 		5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStrokeRecorderTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -164,6 +168,7 @@
 			isa = PBXGroup;
 			children = (
 				5A1000182C00000000000008 /* SessionPhase.swift */,
+				5A31072C0000000000000107 /* AppVersion.swift */,
 				5A1000192C00000000000009 /* WhitePadError.swift */,
 			);
 			path = Shared;
@@ -225,6 +230,7 @@
 				5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */,
 				5A31052C0000000000000105 /* TouchArbiterTests.swift */,
 				5A20001D2C0000000000001D /* StrokeGeometryTests.swift */,
+				5A31092C0000000000000109 /* AppVersionTests.swift */,
 				5A20001B2C0000000000001B /* StudentRoomSessionReconnectTests.swift */,
 				5A2000192C00000000000019 /* BoardReplayTests.swift */,
 			);
@@ -337,6 +343,7 @@
 				5A1000062C00000000000006 /* JoinLinkEntryView.swift in Sources */,
 				5A1000072C00000000000007 /* ParsedJoinLinkView.swift in Sources */,
 				5A1000082C00000000000008 /* SessionPhase.swift in Sources */,
+				5A31062C0000000000000106 /* AppVersion.swift in Sources */,
 				5A1000092C00000000000009 /* WhitePadError.swift in Sources */,
 				5A10000A2C0000000000000A /* JoinedRoomView.swift in Sources */,
 				5A10000B2C0000000000000B /* RoomSettings.swift in Sources */,
@@ -367,6 +374,7 @@
 				5A2000052C00000000000005 /* DrawingStrokeRecorderTests.swift in Sources */,
 				5A31042C0000000000000104 /* TouchArbiterTests.swift in Sources */,
 				5A20001C2C0000000000001C /* StrokeGeometryTests.swift in Sources */,
+				5A31082C0000000000000108 /* AppVersionTests.swift in Sources */,
 				5A20001A2C0000000000001A /* StudentRoomSessionReconnectTests.swift in Sources */,
 				5A2000182C00000000000018 /* BoardReplayTests.swift in Sources */,
 			);
@@ -511,7 +519,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -536,7 +544,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -561,7 +569,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -587,7 +595,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

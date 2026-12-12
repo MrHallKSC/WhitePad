@@ -507,18 +507,24 @@ Before moving to next stage:
 
 ## Versioning
 
-The app version is in the `VERSION` file (semantic versioning, MAJOR.MINOR.PATCH)
-and is shown on the teacher screens with the build commit. Every PR that
-changes the app (`src/`, `Dockerfile`) must bump it and add a `## [x.y.z]`
-section to `CHANGELOG.md`; CI checks this (`scripts/check-version.sh`).
+Two version numbers (semantic versioning, MAJOR.MINOR.PATCH), not kept in sync:
 
-- **PATCH** (0.4.0 → 0.4.1): bug fixes, small tweaks, no new behaviour to learn.
-- **MINOR** (0.4.1 → 0.5.0): new features or noticeable behaviour changes.
+| App | Version lives in | Changelog | Shown on |
+|-----|------------------|-----------|----------|
+| Server + web app (`src/` except the iPad app, `Dockerfile`) | `VERSION` | `CHANGELOG.md` | Teacher screens (with build commit), student tools panel and join screen |
+| iPad app (`src/WhitePad.iPad/`) | `MARKETING_VERSION` in `WhitePad.iPad.xcodeproj` (every build configuration) | `src/WhitePad.iPad/CHANGELOG.md` | Tools panel and join screen |
+
+Every PR that changes an app must bump that app's version and add a
+`## [x.y.z]` section to its changelog; a PR touching both bumps both. CI
+checks this (`scripts/check-version.sh`).
+
+- **MINOR** (0.5.0 → 0.6.0): new features, behaviour changes and small tweaks.
+- **PATCH** (0.6.0 → 0.6.1): bug fixes only, nothing new to notice.
 - **MAJOR** (0.x → 1.0.0): reserved for the school pilot release; after that,
   changes that break existing rooms, clients or the hub protocol (e.g. the
   iPad app must be updated to keep working).
 
-Docker images are tagged `latest` and with the version (e.g. `whitepad:0.4.0`).
+Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.6.0`).
 
 ## Development Tips
 

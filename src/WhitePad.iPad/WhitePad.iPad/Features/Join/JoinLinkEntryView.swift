@@ -48,6 +48,11 @@ struct JoinLinkEntryView: View {
             Text("Stage 0 only parses links. SignalR joining starts in Stage 1.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+
+            Text("WhitePad \(AppVersion.current)")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .textSelection(.enabled)
         }
         .padding(32)
         .frame(maxWidth: 620)

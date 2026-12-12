@@ -4,6 +4,17 @@ WhitePad uses [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 The version lives in the `VERSION` file and is shown on the teacher screens.
 See CLAUDE.md, "Versioning", for when to bump which number.
 
+This file covers the server and web app. From 0.6.0 the iPad app has its own
+version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
+
+## [0.6.0] - 2026-12-12
+
+### Added
+- The student page shows the version too: at the bottom of the tools panel
+  and on the join screen.
+- The iPad app now has its own version number (separate from this one),
+  shown in the app.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

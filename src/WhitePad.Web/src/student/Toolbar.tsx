@@ -1,5 +1,6 @@
 import { useState, memo, type ComponentType } from 'react';
 import type { BackgroundType, PaperColor } from '../shared/types/messages';
+import { formatVersion } from '../shared/version';
 import {
   PenIcon, EraserIcon, LineIcon, RectangleIcon, CircleIcon, ArrowIcon,
   AxesLIcon, AxesCrossIcon, UndoIcon, RedoIcon, TrashIcon, CloseIcon,
@@ -238,6 +239,8 @@ function Toolbar({
                 <TrashIcon size={18} /> Clear
               </button>
             </section>
+
+            <p className="wp-panel-version">WhitePad {formatVersion()}</p>
           </div>
         )}
       </div>
