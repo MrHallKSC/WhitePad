@@ -2,39 +2,9 @@ import XCTest
 @testable import WhitePad_iPad
 
 final class StudentRoomSessionTests: XCTestCase {
-    func testJoinHonoursLockStateAndIgnoresLegacyWaitingRoomState() {
+    func testJoinHonoursLockState() {
         onMainSync {
-            let session = Self.makeSession(isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
-
-            XCTAssertTrue(session.isLocked)
-            XCTAssertFalse(session.isInWaitingRoomFlow)
-            XCTAssertFalse(session.waitingRoomEnabled)
-            XCTAssertTrue(session.waitingRoomUnlocked)
-        }
-    }
-
-    func testLegacyWaitingRoomUpdatesDoNotEnterWaitingRoomFlow() {
-        onMainSync {
-            let hubClient = FakeHubClient()
-            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
-
-            hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: true, waitingRoomUnlocked: true))
-
-            XCTAssertFalse(session.isInWaitingRoomFlow)
-            XCTAssertFalse(session.waitingRoomEnabled)
-            XCTAssertTrue(session.waitingRoomUnlocked)
-        }
-    }
-
-    func testStudentLockedFalseClearsWaitingRoomFlow() {
-        onMainSync {
-            let hubClient = FakeHubClient()
-            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: true)
-
-            hubClient.onStudentLocked?(StudentLocked(studentId: "student-1", isLocked: false))
-
-            XCTAssertFalse(session.isLocked)
-            XCTAssertFalse(session.isInWaitingRoomFlow)
+            XCTAssertTrue(Self.makeSession(isLocked: true).isLocked)
         }
     }
 
@@ -44,18 +14,27 @@ final class StudentRoomSessionTests: XCTestCase {
         }
     }
 
-    func testLegacyWaitingRoomMessageDoesNotChangeLockState() {
+    func testStudentLockedMessageLocksAndUnlocks() {
         onMainSync {
             let hubClient = FakeHubClient()
-            let session = Self.makeSession(hubClient: hubClient, isLocked: true, waitingRoomEnabled: true, waitingRoomUnlocked: false)
+            let session = Self.makeSession(hubClient: hubClient, isLocked: true)
 
-            hubClient.onWaitingRoomStateChanged?(WaitingRoomStateChanged(waitingRoomEnabled: false, waitingRoomUnlocked: false))
+            hubClient.onStudentLocked?(StudentLocked(studentId: "student-1", isLocked: false))
+            XCTAssertFalse(session.isLocked)
 
-            // Unlocking is the server's job (it sends StudentLocked); a lock-all
-            // room must not be bypassed by a legacy waiting-room message.
+            hubClient.onStudentLocked?(StudentLocked(studentId: "student-1", isLocked: true))
             XCTAssertTrue(session.isLocked)
-            XCTAssertFalse(session.isInWaitingRoomFlow)
-            XCTAssertFalse(session.waitingRoomEnabled)
+        }
+    }
+
+    func testStudentLockedForAnotherStudentIsIgnored() {
+        onMainSync {
+            let hubClient = FakeHubClient()
+            let session = Self.makeSession(hubClient: hubClient, isLocked: false)
+
+            hubClient.onStudentLocked?(StudentLocked(studentId: "someone-else", isLocked: true))
+
+            XCTAssertFalse(session.isLocked)
         }
     }
 
@@ -257,8 +236,6 @@ final class StudentRoomSessionTests: XCTestCase {
     private static func makeSession(
         hubClient: FakeHubClient = FakeHubClient(),
         isLocked: Bool = false,
-        waitingRoomEnabled: Bool = false,
-        waitingRoomUnlocked: Bool = false,
         currentQuestion: String? = nil
     ) -> StudentRoomSession {
         StudentRoomSession(
@@ -271,8 +248,6 @@ final class StudentRoomSessionTests: XCTestCase {
                 sourceURL: URL(string: "http://localhost:5173/join?roomId=room-1&token=TOKEN")!
             ),
             isLocked: isLocked,
-            waitingRoomEnabled: waitingRoomEnabled,
-            waitingRoomUnlocked: waitingRoomUnlocked,
             currentQuestion: currentQuestion,
             hubClient: hubClient
         )
@@ -282,7 +257,6 @@ final class StudentRoomSessionTests: XCTestCase {
 @MainActor
 final class FakeHubClient: WhiteboardHubClientProtocol {
     var onStudentLocked: ((StudentLocked) -> Void)?
-    var onWaitingRoomStateChanged: ((WaitingRoomStateChanged) -> Void)?
     var onQuestionChanged: ((QuestionChanged) -> Void)?
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
@@ -330,8 +304,6 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
             throw error
         }
     }
-
-    func joinFromWaitingRoom() async throws {}
 
     func setAnswered(_ hasAnswered: Bool) async throws {
         if let setAnsweredError {
@@ -394,8 +366,6 @@ extension JoinRoomResponse {
             displayName: displayName,
             roomSettings: nil,
             isLocked: isLocked,
-            waitingRoomEnabled: false,
-            waitingRoomUnlocked: true,
             currentQuestion: question,
             error: nil
         )
@@ -409,8 +379,6 @@ extension JoinRoomResponse {
             displayName: nil,
             roomSettings: nil,
             isLocked: nil,
-            waitingRoomEnabled: nil,
-            waitingRoomUnlocked: nil,
             currentQuestion: nil,
             error: error
         )

@@ -188,19 +188,14 @@ public class WhiteboardHubSecurityTests
     }
 
     [Fact]
-    public async Task JoinFromWaitingRoom_DoesNotLetALockedStudentUnlockThemselves()
+    public void OldWaitingRoomMethodsAreGone()
     {
-        var harness = new WhiteboardHubHarness();
-        var room = await harness.State.CreateRoomAsync();
-        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
-        student.IsLocked = true;
-
-        await harness.CreateHub("student-conn").JoinFromWaitingRoom();
-
-        Assert.True(student.IsLocked);
-        var locked = Assert.Single(harness.Clients.Invocations, i => i.Method == nameof(IWhiteboardClient.StudentLocked));
-        Assert.Equal("Caller", locked.Target);
-        Assert.True(((StudentLocked)locked.Payload!).IsLocked);
+        // JoinFromWaitingRoom once let a locked student unlock themselves; the
+        // waiting room is gone, and so are its hub methods.
+        var methods = typeof(WhiteboardHub).GetMethods().Select(m => m.Name).ToHashSet();
+        Assert.DoesNotContain("JoinFromWaitingRoom", methods);
+        Assert.DoesNotContain("UnlockWaitingRoom", methods);
+        Assert.DoesNotContain("SetWaitingRoomEnabled", methods);
     }
 
     // ---------- Anti-spoofing: server overwrites client-supplied StudentId ----------

@@ -14,16 +14,24 @@ final class WhiteboardHubClientMessageTests: XCTestCase {
         }
     }
 
-    func testDecodesWaitingRoomStateChangedMessage() async throws {
+    func testIgnoresMessagesItDoesNotKnow() async throws {
         try await onMain {
             let client = Self.makeClient()
-            var received: WaitingRoomStateChanged?
-            client.onWaitingRoomStateChanged = { received = $0 }
+            var lockedCalls = 0
+            client.onStudentLocked = { _ in lockedCalls += 1 }
 
+            // e.g. the old waitingRoomStateChanged from a server before 0.7.1
             try await client.handleIncomingRecord(#"{"type":1,"target":"waitingRoomStateChanged","arguments":[{"waitingRoomEnabled":true,"waitingRoomUnlocked":false}]}"#)
 
-            XCTAssertEqual(received, WaitingRoomStateChanged(waitingRoomEnabled: true, waitingRoomUnlocked: false))
+            XCTAssertEqual(lockedCalls, 0)
         }
+    }
+
+    func testJoinResponseFromAnOlderServerStillDecodes() throws {
+        let json = #"{"success":true,"studentId":"s1","studentSessionToken":"t","displayName":"Ana","isLocked":false,"waitingRoomEnabled":false,"waitingRoomUnlocked":true,"currentQuestion":null}"#
+        let response = try JSONDecoder().decode(JoinRoomResponse.self, from: Data(json.utf8))
+        XCTAssertTrue(response.success)
+        XCTAssertEqual(response.displayName, "Ana")
     }
 
     func testDecodesQuestionChangedMessage() async throws {

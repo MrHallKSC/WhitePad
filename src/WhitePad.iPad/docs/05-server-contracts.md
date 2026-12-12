@@ -10,12 +10,12 @@ The iPad app should use the existing SignalR hub:
 
 ```text
 JoinRoomAsStudent(roomId, joinToken, displayName) -> JoinRoomResponse
+ResumeStudentSession(roomId, joinToken, studentSessionToken) -> JoinRoomResponse
 SendStrokeBatch(batch)
 SendShape(shape)
 SetConfidence(confidenceLevel)
 UndoStroke(strokeId)
 ClearBoard()
-JoinFromWaitingRoom()
 SetAnswered(hasAnswered)
 ```
 
@@ -24,9 +24,9 @@ SetAnswered(hasAnswered)
 ```text
 studentLocked
 boardCleared
-waitingRoomStateChanged
 kicked
 questionChanged
+resyncRequested
 ```
 
 The student app does not need to handle teacher-only events such as `participantJoined`, `participantLeft`, `receiveStrokeBatch`, `receiveShape`, `strokeUndone`, or `answeredChanged`.
@@ -37,11 +37,10 @@ The student app does not need to handle teacher-only events such as `participant
 {
   "success": true,
   "studentId": "string",
+  "studentSessionToken": "string",
   "displayName": "string",
   "roomSettings": {},
   "isLocked": false,
-  "waitingRoomEnabled": false,
-  "waitingRoomUnlocked": false,
   "currentQuestion": null,
   "error": null
 }
@@ -180,22 +179,8 @@ SetConfidence("green")
 
 Only apply the lock if the message matches the current `studentId`.
 
-## Waiting Room
-
-`waitingRoomStateChanged` message:
-
-```json
-{
-  "waitingRoomEnabled": true,
-  "waitingRoomUnlocked": false
-}
-```
-
-State rule:
-
-- If waiting room is enabled and the student is locked, show waiting room UI.
-- If waiting room is unlocked, show `Join Room`.
-- When the student invokes `JoinFromWaitingRoom`, the server sends `studentLocked` with `isLocked == false`.
+There is no waiting room (removed in server 0.7.1): students go straight to the
+canvas, locked only if the teacher has locked the class.
 
 ## Question And Answered State
 

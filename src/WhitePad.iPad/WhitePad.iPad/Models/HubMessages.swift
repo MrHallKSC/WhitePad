@@ -5,11 +5,6 @@ struct StudentLocked: Decodable, Equatable {
     let isLocked: Bool
 }
 
-struct WaitingRoomStateChanged: Decodable, Equatable {
-    let waitingRoomEnabled: Bool
-    let waitingRoomUnlocked: Bool
-}
-
 struct QuestionChanged: Decodable, Equatable {
     let question: String?
 }

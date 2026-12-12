@@ -141,7 +141,6 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
         public Task StrokeUndone(StrokeUndone message) => Record(nameof(StrokeUndone), message);
         public Task BoardCleared(BoardCleared message) => Record(nameof(BoardCleared), message);
         public Task StudentLocked(StudentLocked message) => Record(nameof(StudentLocked), message);
-        public Task WaitingRoomStateChanged(WaitingRoomStateChanged message) => Record(nameof(WaitingRoomStateChanged), message);
         public Task QuestionChanged(QuestionChanged message) => Record(nameof(QuestionChanged), message);
         public Task AnsweredChanged(AnsweredChanged message) => Record(nameof(AnsweredChanged), message);
         public Task Kicked() => Record(nameof(Kicked), null);

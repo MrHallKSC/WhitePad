@@ -30,8 +30,6 @@ export interface JoinRoomResponse {
   displayName?: string;
   roomSettings?: RoomSettings;
   isLocked?: boolean;
-  waitingRoomEnabled?: boolean;
-  waitingRoomUnlocked?: boolean;
   currentQuestion?: string | null;
   error?: string;
 }
@@ -84,11 +82,6 @@ export interface BoardCleared {
 export interface StudentLocked {
   studentId: string;
   isLocked: boolean;
-}
-
-export interface WaitingRoomStateChanged {
-  waitingRoomEnabled: boolean;
-  waitingRoomUnlocked: boolean;
 }
 
 export interface QuestionChanged {
