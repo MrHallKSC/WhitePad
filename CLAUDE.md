@@ -34,7 +34,7 @@ teacher clear controls). Stage 4 has shipped:
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
 - Version numbers on teacher screens, student page and iPad app
 
-**Next**: real-iPad test session; load test (28 students, several rooms);
+**Next**: real-iPad test session;
 touch-friendly toolbar and landscape tweaks after the device session; then
 Stage 5 (freeze, spotlight, text mode).
 
@@ -198,6 +198,8 @@ hasJoinedRef.current = true;
 - iPad hub client against a real server with simulated Wi-Fi drops:
   `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; on Linux needs a
   libcurl with WebSocket support, so it normally runs in CI only)
+- Load test (simulated classrooms drawing at once; latency, CPU, memory):
+  `cd tests/WhitePad.Load && npm test` (see its README for results; nightly in CI)
 - Windows: `scripts/run-tests.ps1` (add `-E2E` for browser tests)
 
 ## Versioning
@@ -235,7 +237,7 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 
 - **Stage 4**: iPad testing with Apple Pencil (code complete, device test pending)
 - **Stage 5**: Advanced classroom controls (freeze, spotlight, text mode)
-- **Stage 6**: Scale testing (28 students, 10 rooms)
+- **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
 - **Stage 7-8**: Deployment to the school server
 - **Stage 9**: School pilot (version 1.0.0)
 - **Stage 10+**: Authentication, exports, advanced features

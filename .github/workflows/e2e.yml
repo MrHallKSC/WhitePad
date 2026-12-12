@@ -1,6 +1,7 @@
 name: E2E
 
-# Browser tests take a few minutes and download Chromium, so they run nightly
+# Browser tests and the load test take a few minutes (and the browser tests
+# download Chromium), so they run nightly
 # and on demand rather than on every push.
 on:
   workflow_dispatch:
@@ -44,4 +45,35 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-server-log
-          path: tests/WhitePad.E2E/artifacts/
+          path: tests/WhitePad.E2E/artifacts/server.log
+
+  load:
+    name: Load test (10 classes drawing at once)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+
+      - name: Run load test
+        working-directory: tests/WhitePad.Load
+        run: |
+          npm ci
+          npm test
+
+      - name: Upload server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-server-log
+          path: tests/WhitePad.Load/artifacts/server.log

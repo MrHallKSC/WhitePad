@@ -1,0 +1,13 @@
+{
+  "name": "whitepad-load",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Load test for the WhitePad server: simulated classrooms of students drawing at once",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "8.0.17"
+  }
+}
