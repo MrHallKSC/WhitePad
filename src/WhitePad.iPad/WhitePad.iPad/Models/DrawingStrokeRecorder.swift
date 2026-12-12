@@ -105,10 +105,26 @@ struct DrawingStrokeRecorder {
         lastSentPointIndex = activePoints.count
         lastBatchSentAt = now
 
-        return StrokeBatch(
+        return makeBatch(strokeId: activeStrokeId, points: pendingPoints, isComplete: isComplete)
+    }
+
+    /// The points of the active stroke already sent to the teacher, re-chunked
+    /// for a board replay. Points not yet sent are left to the next live batch.
+    func replayBatches(chunkSize: Int) -> [StrokeBatch] {
+        guard let activeStrokeId, lastSentPointIndex > 0 else { return [] }
+
+        let sentPoints = Array(activePoints.prefix(lastSentPointIndex))
+        return stride(from: 0, to: sentPoints.count, by: max(chunkSize, 1)).map { start in
+            let end = min(start + max(chunkSize, 1), sentPoints.count)
+            return makeBatch(strokeId: activeStrokeId, points: Array(sentPoints[start..<end]), isComplete: false)
+        }
+    }
+
+    private func makeBatch(strokeId: String, points: [StrokePoint], isComplete: Bool) -> StrokeBatch {
+        StrokeBatch(
             studentId: studentId,
-            strokeId: activeStrokeId,
-            points: pendingPoints,
+            strokeId: strokeId,
+            points: points,
             color: isEraser ? "__WHITEPAD_ERASER__" : color,
             lineWidth: isEraser ? -lineWidth : lineWidth,
             backgroundType: backgroundType.rawValue,

@@ -17,6 +17,9 @@ final class StudentRoomSession: ObservableObject {
     @Published var wasKicked = false
     @Published var statusMessage: String?
     @Published var boardClearRevision = 0
+    /// Bumped when the teacher asks for a redraw (ResyncRequested); the
+    /// whiteboard view answers by calling replayBoard with its current board.
+    @Published var resyncRevision = 0
 
     init(
         studentId: String,
@@ -31,7 +34,7 @@ final class StudentRoomSession: ObservableObject {
         self.studentId = studentId
         self.displayName = displayName
         self.joinLink = joinLink
-        self.isLocked = false
+        self.isLocked = isLocked
         self.isInWaitingRoomFlow = false
         self.waitingRoomEnabled = false
         self.waitingRoomUnlocked = true
@@ -95,6 +98,25 @@ final class StudentRoomSession: ObservableObject {
         }
     }
 
+    /// Sends the replay in order, stopping at the first failure so the
+    /// teacher never sees half a board drawn out of order.
+    func replayBoard(_ commands: [BoardReplayCommand]) async {
+        do {
+            for command in commands {
+                switch command {
+                case .clearBoard:
+                    try await hubClient.clearBoard()
+                case .strokeBatch(let batch):
+                    try await hubClient.sendStrokeBatch(batch)
+                case .shape(let shape):
+                    try await hubClient.sendShape(shape)
+                }
+            }
+        } catch {
+            statusMessage = "Could not resend your board to the teacher."
+        }
+    }
+
     func clearBoard() async {
         do {
             try await hubClient.clearBoard()
@@ -122,6 +144,10 @@ final class StudentRoomSession: ObservableObject {
             self.boardClearRevision += 1
         }
 
+        hubClient.onResyncRequested = { [weak self] in
+            self?.resyncRevision += 1
+        }
+
         hubClient.onKicked = { [weak self] in
             self?.wasKicked = true
             self?.hubClient.stop()
@@ -144,9 +170,7 @@ final class StudentRoomSession: ObservableObject {
         waitingRoomEnabled = false
         waitingRoomUnlocked = true
         isInWaitingRoomFlow = false
-
-        if !message.waitingRoomEnabled {
-            isLocked = false
-        }
+        // Lock state comes only from the join response and StudentLocked: the
+        // server sends StudentLocked itself when this legacy message unlocks anyone.
     }
 }

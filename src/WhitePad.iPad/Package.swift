@@ -18,6 +18,7 @@ let appSources = [
     "WhitePad.iPad/App/AppRouter.swift",
     "WhitePad.iPad/App/DeepLinkRouter.swift",
     "WhitePad.iPad/Features/Join/JoinLink.swift",
+    "WhitePad.iPad/Models/BoardReplay.swift",
     "WhitePad.iPad/Models/DrawingStroke.swift",
     "WhitePad.iPad/Models/DrawingStrokeRecorder.swift",
     "WhitePad.iPad/Models/HubMessages.swift",

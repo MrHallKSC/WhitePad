@@ -7,6 +7,7 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     var onQuestionChanged: ((QuestionChanged) -> Void)? { get set }
     var onBoardCleared: ((BoardCleared) -> Void)? { get set }
     var onKicked: (() -> Void)? { get set }
+    var onResyncRequested: (() -> Void)? { get set }
 
     func startListening()
     func joinFromWaitingRoom() async throws
@@ -35,6 +36,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onQuestionChanged: ((QuestionChanged) -> Void)?
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
+    var onResyncRequested: (() -> Void)?
 
     init(serverBaseURL: URL, session: URLSession = .shared) {
         self.serverBaseURL = serverBaseURL
@@ -325,6 +327,8 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
             }
         case "kicked":
             onKicked?()
+        case "resyncrequested":
+            onResyncRequested?()
         default:
             return
         }
