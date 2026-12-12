@@ -8,6 +8,8 @@ struct JoinedRoomView: View {
         Group {
             if session.wasKicked {
                 kickedView
+            } else if let endedReason = session.endedReason {
+                endedView(endedReason)
             } else {
                 classroomView
             }
@@ -36,6 +38,31 @@ struct JoinedRoomView: View {
                 Text("Removed from session")
                     .font(.largeTitle.bold())
                 Text("Your teacher has removed you from this WhitePad room.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            Button("Join Another Room") {
+                appRouter.reset()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func endedView(_ reason: String) -> some View {
+        VStack(spacing: 24) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 64))
+                .foregroundStyle(.orange)
+
+            VStack(spacing: 8) {
+                Text("Could not rejoin the room")
+                    .font(.largeTitle.bold())
+                Text("The connection dropped and the room could not be rejoined (\(reason)). Ask your teacher for a new link.")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

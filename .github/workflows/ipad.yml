@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'src/WhitePad.iPad/**'
+      - 'src/WhitePad.Server/**'
       - '.github/workflows/ipad.yml'
   pull_request:
     paths:
       - 'src/WhitePad.iPad/**'
+      - 'src/WhitePad.Server/**'
       - '.github/workflows/ipad.yml'
   workflow_dispatch:
 
@@ -77,3 +79,29 @@ jobs:
         with:
           name: ipad-xcresult
           path: ${{ runner.temp }}/WhitePad.xcresult
+
+  integration:
+    name: Hub client vs real server (macOS networking)
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/WhitePad.iPad
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      # Starts the server behind a proxy that simulates Wi-Fi drops, then runs
+      # the integration tests with Apple's URLSession.
+      - name: Integration tests
+        run: node IntegrationTests/harness.mjs
+
+      - name: Unit tests (SwiftPM on macOS)
+        run: swift test --skip IntegrationTests

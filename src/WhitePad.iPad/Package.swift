@@ -32,22 +32,29 @@ let appSources = [
     "LinuxSupport/Shims/LinuxShims.swift",
 ]
 
-let linuxOnly = TargetDependencyCondition.when(platforms: [.linux])
+// The CoreGraphics stand-in only exists on Linux: on macOS it would shadow
+// Apple's real CoreGraphics module.
+#if os(Linux)
+let linuxTargets: [Target] = [
+    // On Linux, Foundation already provides CGFloat/CGPoint/CGSize/CGRect.
+    .target(name: "CoreGraphics", path: "LinuxSupport/CoreGraphics"),
+]
+let platformDependencies: [Target.Dependency] = ["CoreGraphics"]
+#else
+let linuxTargets: [Target] = []
+let platformDependencies: [Target.Dependency] = []
+#endif
 
 let package = Package(
     name: "WhitePadiPadCore",
-    targets: [
-        // Stand-in for Apple's CoreGraphics: on Linux, Foundation already
-        // provides CGFloat/CGPoint/CGSize/CGRect.
-        .target(
-            name: "CoreGraphics",
-            path: "LinuxSupport/CoreGraphics"
-        ),
+    // macOS lets CI run these tests, incl. the integration tests, on Apple's networking stack.
+    platforms: [.macOS(.v14), .iOS(.v17)],
+    targets: linuxTargets + [
         // Module name matches the app target so tests keep using
         // `@testable import WhitePad_iPad`.
         .target(
             name: "WhitePad_iPad",
-            dependencies: [.target(name: "CoreGraphics", condition: linuxOnly)],
+            dependencies: platformDependencies,
             path: ".",
             exclude: [
                 "WhitePad.iPad.xcodeproj",
@@ -61,16 +68,23 @@ let package = Package(
                 "WhitePad.iPadTests",
                 "LinuxSupport/CoreGraphics",
                 "docs",
+                "IntegrationTests",
             ],
             sources: appSources
         ),
         .testTarget(
             name: "WhitePad_iPadTests",
-            dependencies: [
-                "WhitePad_iPad",
-                .target(name: "CoreGraphics", condition: linuxOnly),
-            ],
+            dependencies: ["WhitePad_iPad"] + platformDependencies,
             path: "WhitePad.iPadTests"
+        ),
+        // Real server behind a proxy that simulates Wi-Fi trouble; run with
+        // `node IntegrationTests/harness.mjs`. A plain `swift test` skips them.
+        // Needs Apple's URLSession or a libcurl built with WebSocket support.
+        .testTarget(
+            name: "WhitePad_iPadIntegrationTests",
+            dependencies: ["WhitePad_iPad"] + platformDependencies,
+            path: "IntegrationTests",
+            exclude: ["harness.mjs"]
         ),
     ]
 )

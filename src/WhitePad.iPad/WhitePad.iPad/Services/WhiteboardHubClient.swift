@@ -8,7 +8,13 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     var onBoardCleared: ((BoardCleared) -> Void)? { get set }
     var onKicked: (() -> Void)? { get set }
     var onResyncRequested: (() -> Void)? { get set }
+    /// Called once when an open connection drops (not after stop()).
+    var onConnectionLost: (() -> Void)? { get set }
 
+    func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse
+    func resumeSession(roomId: String, joinToken: String, studentSessionToken: String) async throws -> JoinRoomResponse
+    /// Drops any current socket and opens a fresh connection (negotiate + handshake).
+    func reconnect() async throws
     func startListening()
     func joinFromWaitingRoom() async throws
     func setAnswered(_ hasAnswered: Bool) async throws
@@ -23,6 +29,10 @@ protocol WhiteboardHubClientProtocol: AnyObject {
 @MainActor
 final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     private static let recordSeparator = "\u{1e}"
+    /// Matches the SignalR JS client: ping every 15s, give up on the server
+    /// after 30s of silence (it pings us every 15s).
+    static let keepAliveInterval: TimeInterval = 15
+    static let serverTimeout: TimeInterval = 30
 
     private let serverBaseURL: URL
     private let session: URLSession
@@ -30,6 +40,9 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     private var webSocketTask: URLSessionWebSocketTask?
     private var nextInvocationId = 1
     private var listenTask: Task<Void, Never>?
+    private var keepAliveTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
+    private var lastReceivedAt = Date()
 
     var onStudentLocked: ((StudentLocked) -> Void)?
     var onWaitingRoomStateChanged: ((WaitingRoomStateChanged) -> Void)?
@@ -37,6 +50,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
+    var onConnectionLost: (() -> Void)?
 
     init(serverBaseURL: URL, session: URLSession = .shared) {
         self.serverBaseURL = serverBaseURL
@@ -44,6 +58,21 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
+        try await invokeForJoinResponse(target: "JoinRoomAsStudent", arguments: [roomId, joinToken, displayName])
+    }
+
+    func resumeSession(roomId: String, joinToken: String, studentSessionToken: String) async throws -> JoinRoomResponse {
+        try await invokeForJoinResponse(target: "ResumeStudentSession", arguments: [roomId, joinToken, studentSessionToken])
+    }
+
+    func reconnect() async throws {
+        stop()
+        try await connect()
+    }
+
+    /// Only call while not listening: it reads the socket directly until the
+    /// matching completion arrives.
+    private func invokeForJoinResponse(target: String, arguments: [String]) async throws -> JoinRoomResponse {
         try await connect()
 
         let invocationId = String(nextInvocationId)
@@ -51,8 +80,8 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
 
         let message = SignalRInvocationMessage(
             invocationId: invocationId,
-            target: "JoinRoomAsStudent",
-            arguments: [roomId, joinToken, displayName]
+            target: target,
+            arguments: arguments
         )
         try await send(message)
 
@@ -72,11 +101,23 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         }
     }
 
+    /// Closes the connection on purpose; onConnectionLost is not called.
     func stop() {
         listenTask?.cancel()
         listenTask = nil
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
+        watchdogTask?.cancel()
+        watchdogTask = nil
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
+    }
+
+    /// The connection died (error, close or server silence).
+    private func connectionLost() {
+        guard webSocketTask != nil else { return }
+        stop()
+        onConnectionLost?()
     }
 
     func startListening() {
@@ -92,7 +133,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
                 }
             } catch {
                 if !Task.isCancelled {
-                    stop()
+                    connectionLost()
                 }
             }
         }
@@ -135,8 +176,46 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         webSocketTask = task
         task.resume()
 
-        try await sendHandshake()
-        try await receiveHandshake()
+        lastReceivedAt = Date()
+        startWatchdog()
+
+        do {
+            try await sendHandshake()
+            try await receiveHandshake()
+        } catch {
+            stop() // Don't leave a half-open socket behind.
+            throw error
+        }
+        startKeepAlive()
+    }
+
+    private func startKeepAlive() {
+        keepAliveTask?.cancel()
+        keepAliveTask = Task { [weak self] in
+            let ping = #"{"type":6}"# + Self.recordSeparator
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(Self.keepAliveInterval * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                // A failed ping is left to the watchdog / receive loop.
+                try? await self.sendRaw(ping)
+            }
+        }
+    }
+
+    /// A dropped Wi-Fi link often leaves the socket hanging with no error, and
+    /// a backgrounded app wakes with a dead socket: treat server silence as loss.
+    private func startWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if Date().timeIntervalSince(self.lastReceivedAt) > Self.serverTimeout {
+                    self.connectionLost()
+                    return
+                }
+            }
+        }
     }
 
     private func negotiate() async throws -> NegotiateResponse {
@@ -240,6 +319,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         }
 
         let message = try await webSocketTask.receive()
+        lastReceivedAt = Date()
         let text: String
 
         switch message {
