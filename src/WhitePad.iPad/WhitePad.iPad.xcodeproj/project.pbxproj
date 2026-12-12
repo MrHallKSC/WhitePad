@@ -20,7 +20,6 @@
 		5A10000A2C0000000000000A /* JoinedRoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001B2C0000000000000B /* JoinedRoomView.swift */; };
 		5A10000B2C0000000000000B /* RoomSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001C2C0000000000000C /* RoomSettings.swift */; };
 		5A10000C2C0000000000000C /* JoinRoomResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001D2C0000000000000D /* JoinRoomResponse.swift */; };
-		5A10000D2C0000000000000D /* StudentSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001E2C0000000000000E /* StudentSession.swift */; };
 		5A10000E2C0000000000000E /* WhiteboardHubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10001F2C0000000000000F /* WhiteboardHubClient.swift */; };
 		5A10000F2C0000000000000F /* HubMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000212C00000000000021 /* HubMessages.swift */; };
 		5A1000222C00000000000022 /* StudentRoomSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000232C00000000000023 /* StudentRoomSession.swift */; };
@@ -70,7 +69,6 @@
 		5A10001B2C0000000000000B /* JoinedRoomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinedRoomView.swift; sourceTree = "<group>"; };
 		5A10001C2C0000000000000C /* RoomSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomSettings.swift; sourceTree = "<group>"; };
 		5A10001D2C0000000000000D /* JoinRoomResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinRoomResponse.swift; sourceTree = "<group>"; };
-		5A10001E2C0000000000000E /* StudentSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentSession.swift; sourceTree = "<group>"; };
 		5A10001F2C0000000000000F /* WhiteboardHubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhiteboardHubClient.swift; sourceTree = "<group>"; };
 		5A1000212C00000000000021 /* HubMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubMessages.swift; sourceTree = "<group>"; };
 		5A1000232C00000000000023 /* StudentRoomSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentRoomSession.swift; sourceTree = "<group>"; };
@@ -190,7 +188,6 @@
 			children = (
 				5A10001C2C0000000000000C /* RoomSettings.swift */,
 				5A10001D2C0000000000000D /* JoinRoomResponse.swift */,
-				5A10001E2C0000000000000E /* StudentSession.swift */,
 				5A1000212C00000000000021 /* HubMessages.swift */,
 				5A1000232C00000000000023 /* StudentRoomSession.swift */,
 				5A1000252C00000000000025 /* DrawingStroke.swift */,
@@ -348,7 +345,6 @@
 				5A10000A2C0000000000000A /* JoinedRoomView.swift in Sources */,
 				5A10000B2C0000000000000B /* RoomSettings.swift in Sources */,
 				5A10000C2C0000000000000C /* JoinRoomResponse.swift in Sources */,
-				5A10000D2C0000000000000D /* StudentSession.swift in Sources */,
 				5A10000E2C0000000000000E /* WhiteboardHubClient.swift in Sources */,
 				5A10000F2C0000000000000F /* HubMessages.swift in Sources */,
 				5A1000222C00000000000022 /* StudentRoomSession.swift in Sources */,
@@ -519,7 +515,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -544,7 +540,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -569,7 +565,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -595,7 +591,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

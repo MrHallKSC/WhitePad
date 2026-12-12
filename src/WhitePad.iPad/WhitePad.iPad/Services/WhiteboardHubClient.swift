@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 protocol WhiteboardHubClientProtocol: AnyObject {
     var onStudentLocked: ((StudentLocked) -> Void)? { get set }
-    var onWaitingRoomStateChanged: ((WaitingRoomStateChanged) -> Void)? { get set }
     var onQuestionChanged: ((QuestionChanged) -> Void)? { get set }
     var onBoardCleared: ((BoardCleared) -> Void)? { get set }
     var onKicked: (() -> Void)? { get set }
@@ -16,7 +15,6 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     /// Drops any current socket and opens a fresh connection (negotiate + handshake).
     func reconnect() async throws
     func startListening()
-    func joinFromWaitingRoom() async throws
     func setAnswered(_ hasAnswered: Bool) async throws
     func setConfidence(_ confidenceLevel: String) async throws
     func sendStrokeBatch(_ batch: StrokeBatch) async throws
@@ -45,7 +43,6 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     private var lastReceivedAt = Date()
 
     var onStudentLocked: ((StudentLocked) -> Void)?
-    var onWaitingRoomStateChanged: ((WaitingRoomStateChanged) -> Void)?
     var onQuestionChanged: ((QuestionChanged) -> Void)?
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
@@ -137,10 +134,6 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
                 }
             }
         }
-    }
-
-    func joinFromWaitingRoom() async throws {
-        try await sendInvocation(target: "JoinFromWaitingRoom")
     }
 
     func setAnswered(_ hasAnswered: Bool) async throws {
@@ -392,10 +385,6 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         case "studentlocked":
             if let payload = message.arguments.first {
                 onStudentLocked?(try decoder.decode(StudentLocked.self, from: payload))
-            }
-        case "waitingroomstatechanged":
-            if let payload = message.arguments.first {
-                onWaitingRoomStateChanged?(try decoder.decode(WaitingRoomStateChanged.self, from: payload))
             }
         case "questionchanged":
             if let payload = message.arguments.first {

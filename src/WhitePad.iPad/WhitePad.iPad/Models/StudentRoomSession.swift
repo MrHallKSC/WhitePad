@@ -13,9 +13,6 @@ final class StudentRoomSession: ObservableObject {
     private var isClosed = false
 
     @Published var isLocked: Bool
-    @Published var isInWaitingRoomFlow: Bool
-    @Published var waitingRoomEnabled: Bool
-    @Published var waitingRoomUnlocked: Bool
     @Published var currentQuestion: String?
     @Published var hasAnswered = false
     @Published var confidenceLevel: ConfidenceLevel = .none
@@ -35,8 +32,6 @@ final class StudentRoomSession: ObservableObject {
         displayName: String,
         joinLink: JoinLink,
         isLocked: Bool,
-        waitingRoomEnabled: Bool,
-        waitingRoomUnlocked: Bool,
         currentQuestion: String?,
         hubClient: WhiteboardHubClientProtocol,
         studentSessionToken: String? = nil,
@@ -50,9 +45,6 @@ final class StudentRoomSession: ObservableObject {
         self.sleep = sleep
         self.joinLink = joinLink
         self.isLocked = isLocked
-        self.isInWaitingRoomFlow = false
-        self.waitingRoomEnabled = false
-        self.waitingRoomUnlocked = true
         self.currentQuestion = currentQuestion
         self.hubClient = hubClient
 
@@ -79,8 +71,6 @@ final class StudentRoomSession: ObservableObject {
             displayName: displayName,
             joinLink: joinLink,
             isLocked: response.isLocked ?? false,
-            waitingRoomEnabled: response.waitingRoomEnabled ?? false,
-            waitingRoomUnlocked: response.waitingRoomUnlocked ?? false,
             currentQuestion: response.currentQuestion,
             hubClient: hubClient,
             studentSessionToken: response.studentSessionToken
@@ -180,13 +170,6 @@ final class StudentRoomSession: ObservableObject {
         )
     }
 
-    func joinFromWaitingRoom() async {
-        isInWaitingRoomFlow = false
-        waitingRoomEnabled = false
-        waitingRoomUnlocked = true
-        isLocked = false
-    }
-
     func setAnswered(_ value: Bool) async {
         hasAnswered = value
 
@@ -266,10 +249,6 @@ final class StudentRoomSession: ObservableObject {
             self?.applyStudentLocked(message)
         }
 
-        hubClient.onWaitingRoomStateChanged = { [weak self] message in
-            self?.applyWaitingRoomStateChanged(message)
-        }
-
         hubClient.onQuestionChanged = { [weak self] message in
             self?.currentQuestion = message.question
             self?.hasAnswered = false
@@ -301,20 +280,6 @@ final class StudentRoomSession: ObservableObject {
     private func applyStudentLocked(_ message: StudentLocked) {
         guard message.studentId == studentId else { return }
 
-        if message.isLocked {
-            isLocked = true
-            return
-        }
-
-        isLocked = false
-        isInWaitingRoomFlow = false
-    }
-
-    private func applyWaitingRoomStateChanged(_ message: WaitingRoomStateChanged) {
-        waitingRoomEnabled = false
-        waitingRoomUnlocked = true
-        isInWaitingRoomFlow = false
-        // Lock state comes only from the join response and StudentLocked: the
-        // server sends StudentLocked itself when this legacy message unlocks anyone.
+        isLocked = message.isLocked
     }
 }

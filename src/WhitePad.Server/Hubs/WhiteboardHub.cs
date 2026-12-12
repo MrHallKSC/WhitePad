@@ -94,8 +94,6 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         await _roomStateManager.UpdateTeacherSessionAsync(roomId, Context.ConnectionId);
         await Groups.AddToGroupAsync(Context.ConnectionId, TeacherGroup(roomId));
-        room.WaitingRoomEnabled = false;
-        room.WaitingRoomUnlocked = true;
 
         _logger.LogInformation("Teacher joined room: {RoomId}", roomId);
 
@@ -154,8 +152,6 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         // A student joining while the class is locked ("Lock all") starts locked,
         // including one rejoining after their disconnect grace period ran out.
         student.IsLocked = room.Settings.IsLocked;
-        room.WaitingRoomEnabled = false;
-        room.WaitingRoomUnlocked = true;
 
         // Notify teacher
         await Clients.Group(TeacherGroup(roomId)).ParticipantJoined(ToParticipantJoined(student));
@@ -168,8 +164,6 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             DisplayName = student.DisplayName,
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
-            WaitingRoomEnabled = false,
-            WaitingRoomUnlocked = true,
             CurrentQuestion = room.CurrentQuestion
         };
     }
@@ -212,8 +206,6 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             DisplayName = student.DisplayName,
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
-            WaitingRoomEnabled = false,
-            WaitingRoomUnlocked = true,
             CurrentQuestion = room.CurrentQuestion
         };
     }
@@ -530,73 +522,6 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         }
 
         _logger.LogInformation("Sent BoardCleared notifications for all students in room {RoomId}", roomId);
-    }
-
-    // Legacy compatibility: waiting rooms are no longer used.
-    public async Task UnlockWaitingRoom(string roomId)
-    {
-        _logger.LogInformation("Ignoring legacy waiting room unlock in room {RoomId}", roomId);
-
-        var room = await GetAuthorizedTeacherRoomAsync(roomId);
-        if (room == null) return;
-
-        room.WaitingRoomEnabled = false;
-        room.WaitingRoomUnlocked = true;
-        var message = new WaitingRoomStateChanged
-        {
-            WaitingRoomEnabled = false,
-            WaitingRoomUnlocked = true
-        };
-
-        await Clients.Group(StudentsGroup(roomId)).WaitingRoomStateChanged(message);
-    }
-
-    // Legacy compatibility: waiting rooms are no longer used.
-    public async Task SetWaitingRoomEnabled(string roomId, bool enabled)
-    {
-        _logger.LogInformation("Ignoring legacy waiting room enabled={Enabled} in room {RoomId}", enabled, roomId);
-
-        var room = await GetAuthorizedTeacherRoomAsync(roomId);
-        if (room == null) return;
-
-        room.WaitingRoomEnabled = false;
-        room.WaitingRoomUnlocked = true;
-
-        foreach (var student in room.SnapshotParticipants().Where(student => student.IsLocked))
-        {
-            await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: false);
-        }
-
-        var message = new WaitingRoomStateChanged
-        {
-            WaitingRoomEnabled = false,
-            WaitingRoomUnlocked = true
-        };
-
-        await Clients.Group(StudentsGroup(roomId)).WaitingRoomStateChanged(message);
-    }
-
-    // Legacy compatibility: students now join the canvas immediately. This used
-    // to unlock the caller, which let any student unlock themselves; now it only
-    // re-sends the caller's real lock state.
-    public async Task JoinFromWaitingRoom()
-    {
-        var connectionId = Context.ConnectionId;
-
-        var (room, student) = await GetRoomAndStudentByConnectionIdAsync(connectionId);
-        if (room == null)
-        {
-            _logger.LogWarning("Student not in any room, cannot join from waiting room");
-            return;
-        }
-
-        if (student == null) return;
-
-        await Clients.Caller.StudentLocked(new StudentLocked
-        {
-            StudentId = student.StudentId,
-            IsLocked = student.IsLocked
-        });
     }
 
     // Teacher sets a question for the room

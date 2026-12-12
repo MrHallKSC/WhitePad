@@ -181,7 +181,6 @@ public class RoomExpirationServiceTests
             public Task StrokeUndone(StrokeUndone message) => Task.CompletedTask;
             public Task BoardCleared(BoardCleared message) => Task.CompletedTask;
             public Task StudentLocked(StudentLocked message) => Task.CompletedTask;
-            public Task WaitingRoomStateChanged(WaitingRoomStateChanged message) => Task.CompletedTask;
             public Task QuestionChanged(QuestionChanged message) => Task.CompletedTask;
             public Task AnsweredChanged(AnsweredChanged message) => Task.CompletedTask;
         }

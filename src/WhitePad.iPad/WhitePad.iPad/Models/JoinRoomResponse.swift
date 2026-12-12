@@ -7,8 +7,6 @@ struct JoinRoomResponse: Codable, Equatable {
     let displayName: String?
     let roomSettings: RoomSettings?
     let isLocked: Bool?
-    let waitingRoomEnabled: Bool?
-    let waitingRoomUnlocked: Bool?
     let currentQuestion: String?
     let error: String?
 }

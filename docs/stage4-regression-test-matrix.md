@@ -1,17 +1,15 @@
 # Stage 4 Regression Test Matrix
 
 ## Purpose
-Lock down recent waiting-room, lock-state, viewer-sync, iPad input, and iOS overlay regressions.
+Lock down join, lock-state, viewer-sync, iPad input, and iOS overlay regressions.
 
-Last updated: February 10, 2026
+Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join straight onto the canvas)
 
 ## Automated Coverage
-- Frontend unit tests now cover waiting-room and lock-state transitions:
-  - `src/WhitePad.Web/src/student/hooks/waitingRoomStateMachine.test.ts`
-- Run with:
-  - `cd src/WhitePad.Web`
-  - `npm run test`
-- Keep this matrix as manual cross-device coverage; unit tests do not replace iPad Safari validation.
+- Backend (`dotnet test`), frontend unit (`npm test` in `src/WhitePad.Web`), browser
+  end-to-end (`tests/WhitePad.E2E`, reconnects/refresh/restart) and iPad unit tests.
+  See `TESTING-README.md` and the README test table.
+- Keep this matrix as manual cross-device coverage; automated tests do not replace iPad validation.
 
 ## Environment Matrix
 - Desktop teacher: Windows + Chrome (latest)
@@ -21,23 +19,21 @@ Last updated: February 10, 2026
 
 ## Priority 0 (Must Pass Every Build)
 
-### R0-1 Waiting Room Initial Join (Enabled)
-- Preconditions: teacher enables waiting room before any student joins.
+### R0-1 Join Goes Straight To The Canvas
 - Steps:
 1. Student joins via URL/QR.
-2. Verify student sees waiting room screen (not drawing canvas).
 - Expected:
-1. No drawing interaction available.
-2. No SignalR client-method-missing errors for `studentLocked` / `waitingRoomStateChanged`.
+1. Student lands on the drawing page and can draw immediately.
+2. Their tile appears on the teacher dashboard.
 
-### R0-2 Start Activity Flow
-- Preconditions: student is in waiting room; waiting room enabled.
+### R0-2 Late Joiner During Lock All
+- Preconditions: teacher has clicked Lock All Students.
 - Steps:
-1. Teacher clicks Start Activity (unlock waiting room).
-2. Student taps Join Room.
+1. A new student joins.
+2. Teacher clicks Unlock All Students.
 - Expected:
-1. Student sees "Ready to Join" state after Start Activity.
-2. Student enters drawing mode only after tapping Join Room.
+1. The new student starts locked (overlay shown, no drawing).
+2. They can draw after unlock.
 
 ### R0-3 Lock All Is Classroom Freeze (Not Waiting Room)
 - Preconditions: student already in drawing mode.
@@ -51,7 +47,7 @@ Last updated: February 10, 2026
 4. Interaction resumes after unlock.
 
 ### R0-4 Viewer Sync When Teacher Starts in Join Mode
-- Preconditions: teacher remains in Join Mode; waiting room disabled.
+- Preconditions: teacher remains in Join Mode.
 - Steps:
 1. Student draws several strokes/shapes.
 2. Teacher switches to Viewer Mode.
@@ -82,21 +78,12 @@ Last updated: February 10, 2026
 
 ## Priority 1 (Daily)
 
-### R1-1 Waiting Room Toggle Cycle
-- Steps:
-1. Teacher disables waiting room.
-2. Student draws.
-3. Teacher enables waiting room again.
-- Expected:
-1. Students transition back to waiting-room lock flow correctly.
-2. Start Activity + Join Room still works.
-
 ### R1-2 Kick/Rejoin State Reset
 - Steps:
 1. Teacher kicks student.
 2. Student rejoins with same link.
 - Expected:
-1. Student lock/waiting-room state initializes correctly for new session.
+1. Student lock state initializes correctly for the new session (locked only if Lock All is on).
 
 ### R1-3 Toolbar Popup Stability
 - Steps:

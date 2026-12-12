@@ -7,6 +7,14 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.7.1] - 2026-12-12
+
+### Removed
+- The old waiting-room hub methods (`UnlockWaitingRoom`, `SetWaitingRoomEnabled`,
+  `JoinFromWaitingRoom`), the `waitingRoomStateChanged` event and the waiting-room
+  fields in the join response. Nothing used them: students have gone straight
+  to the canvas since Stage 4. Saved rooms from older versions still load.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added
