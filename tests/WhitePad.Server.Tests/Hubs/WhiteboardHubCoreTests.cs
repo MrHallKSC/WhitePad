@@ -8,6 +8,20 @@ namespace WhitePad.Server.Tests.Hubs;
 // confidence validation.
 public class WhiteboardHubCoreTests
 {
+    // ---------- Ping (connection check page) ----------
+
+    [Fact]
+    public void Ping_ReturnsServerTimeWithoutNeedingARoom()
+    {
+        var harness = new WhiteboardHubHarness();
+        var before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var serverTime = harness.CreateHub("anyone").Ping();
+
+        Assert.InRange(serverTime, before, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        Assert.Empty(harness.Clients.Invocations);
+    }
+
     // ---------- JoinRoomAsStudent ----------
 
     [Fact]

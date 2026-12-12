@@ -92,6 +92,9 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
             {isJoining ? 'Joining...' : 'Join Session'}
           </button>
         </form>
+        <p className="join-check-link">
+          Trouble connecting? <a href="/check">Check your connection</a>
+        </p>
         <p className="join-version">WhitePad {formatVersion()}</p>
       </div>
     </div>

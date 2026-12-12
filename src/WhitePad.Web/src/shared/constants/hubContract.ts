@@ -17,6 +17,7 @@ export const HubMethods = {
   ClearBoard: 'ClearBoard',
   SetQuestion: 'SetQuestion',
   SetAnswered: 'SetAnswered',
+  Ping: 'Ping',
 } as const;
 
 export const HubEvents = {

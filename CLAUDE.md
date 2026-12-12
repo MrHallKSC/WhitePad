@@ -34,6 +34,7 @@ teacher clear controls). Stage 4 has shipped:
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
 - Version numbers on teacher screens, student page and iPad app
 - Server status page (`/status`, totals only) and Docker health check (`/health`)
+- Connection check page (`/check`): reachability, WebSockets, round-trip time, report for IT
 
 **Next**: real-iPad test session;
 touch-friendly toolbar and landscape tweaks after the device session; then
@@ -119,6 +120,7 @@ src/WhitePad.Web/src/         React + TypeScript (Vite)
                               hooks/useTeacherRoomConnection (board state, reconnect), teacherTokenStore
   student/                    StudentApp (join/resume), JoinPage, DrawingPage, Toolbar, hooks/
   status/                     /status page (server totals)
+  check/                      /check connection check page (connectionChecks.ts holds the logic)
   shared/                     hubContract (method/event names), types, strokeRenderer,
                               shapeRenderer, strokeBatching, ConnectionBanner, version
   services/signalr.ts         connection factory (retries forever)

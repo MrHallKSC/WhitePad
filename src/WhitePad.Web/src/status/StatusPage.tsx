@@ -72,7 +72,8 @@ function StatusPage() {
       <p className="status-footnote">
         This page: {formatVersion()}
         {checkedAt && <> · checked {checkedAt.toLocaleTimeString()}</>} · refreshes every{' '}
-        {REFRESH_MS / 1000}s · <a href="/teacher">Teacher dashboard</a>
+        {REFRESH_MS / 1000}s · <a href="/check">Connection check</a> ·{' '}
+        <a href="/teacher">Teacher dashboard</a>
       </p>
     </main>
   );
