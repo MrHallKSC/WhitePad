@@ -83,3 +83,7 @@ src/WhitePad.Server/wwwroot/
 # Local helper scripts
 /start-dev-tmux.sh
 /start-network-tmux.sh
+
+# SwiftPM (Linux test package for the iPad app)
+.build/
+.swiftpm/

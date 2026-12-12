@@ -26,6 +26,7 @@
 		5A1000242C00000000000024 /* DrawingStroke.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000252C00000000000025 /* DrawingStroke.swift */; };
 		5A1000262C00000000000026 /* NativeWhiteboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000272C00000000000027 /* NativeWhiteboardView.swift */; };
 		5A1000282C00000000000028 /* DrawingStrokeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000292C00000000000029 /* DrawingStrokeRecorder.swift */; };
+		5A20000F2C0000000000000F /* MainActorTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A20001F2C0000000000001F /* MainActorTestSupport.swift */; };
 		5A2000012C00000000000001 /* DeepLinkRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000112C00000000000011 /* DeepLinkRouterTests.swift */; };
 		5A2000022C00000000000002 /* StudentRoomSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000122C00000000000012 /* StudentRoomSessionTests.swift */; };
 		5A2000032C00000000000003 /* WhiteboardHubClientMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000132C00000000000013 /* WhiteboardHubClientMessageTests.swift */; };
@@ -66,6 +67,7 @@
 		5A1000272C00000000000027 /* NativeWhiteboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWhiteboardView.swift; sourceTree = "<group>"; };
 		5A1000292C00000000000029 /* DrawingStrokeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStrokeRecorder.swift; sourceTree = "<group>"; };
 		5A2000102C00000000000010 /* WhitePad.iPadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WhitePad.iPadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A20001F2C0000000000001F /* MainActorTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainActorTestSupport.swift; sourceTree = "<group>"; };
 		5A2000112C00000000000011 /* DeepLinkRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkRouterTests.swift; sourceTree = "<group>"; };
 		5A2000122C00000000000012 /* StudentRoomSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentRoomSessionTests.swift; sourceTree = "<group>"; };
 		5A2000132C00000000000013 /* WhiteboardHubClientMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhiteboardHubClientMessageTests.swift; sourceTree = "<group>"; };
@@ -196,6 +198,7 @@
 			isa = PBXGroup;
 			children = (
 				5A2000112C00000000000011 /* DeepLinkRouterTests.swift */,
+				5A20001F2C0000000000001F /* MainActorTestSupport.swift */,
 				5A2000122C00000000000012 /* StudentRoomSessionTests.swift */,
 				5A2000132C00000000000013 /* WhiteboardHubClientMessageTests.swift */,
 				5A2000142C00000000000014 /* WhiteboardHubClientCommandTests.swift */,
@@ -329,6 +332,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A2000012C00000000000001 /* DeepLinkRouterTests.swift in Sources */,
+				5A20000F2C0000000000000F /* MainActorTestSupport.swift in Sources */,
 				5A2000022C00000000000002 /* StudentRoomSessionTests.swift in Sources */,
 				5A2000032C00000000000003 /* WhiteboardHubClientMessageTests.swift in Sources */,
 				5A2000042C00000000000004 /* WhiteboardHubClientCommandTests.swift in Sources */,

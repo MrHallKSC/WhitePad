@@ -1,0 +1,78 @@
+name: iPad app tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/WhitePad.iPad/**'
+      - '.github/workflows/ipad.yml'
+  pull_request:
+    paths:
+      - 'src/WhitePad.iPad/**'
+      - '.github/workflows/ipad.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Unit tests (Linux, SwiftPM)
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/WhitePad.iPad
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+
+  simulator:
+    name: Build and test (iPad simulator, Xcode)
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src/WhitePad.iPad
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Pick an iPad simulator
+        id: sim
+        run: |
+          # Newest available iOS runtime, first iPad on it.
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          def ver(rt):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          for rt in sorted((r for r in data if "iOS" in r), key=ver, reverse=True):
+              ipads = [d for d in data[rt] if d["name"].startswith("iPad")]
+              if ipads:
+                  print(ipads[0]["udid"]); break
+          ')
+          test -n "$udid" || { echo "No iPad simulator found"; xcrun simctl list devices available; exit 1; }
+          echo "Using simulator $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          xcodebuild test \
+            -project WhitePad.iPad.xcodeproj \
+            -scheme WhitePad.iPad \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/WhitePad.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-xcresult
+          path: ${{ runner.temp }}/WhitePad.xcresult
