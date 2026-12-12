@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { HubConnection } from '@microsoft/signalr';
 import { JoinRoomResponse } from '../shared/types/messages';
 import { HubMethods } from '../shared/constants/hubContract';
+import { formatVersion } from '../shared/version';
 
 interface JoinPageProps {
   roomId: string;
@@ -91,6 +92,7 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
             {isJoining ? 'Joining...' : 'Join Session'}
           </button>
         </form>
+        <p className="join-version">WhitePad {formatVersion()}</p>
       </div>
     </div>
   );

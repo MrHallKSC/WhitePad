@@ -1520,3 +1520,17 @@ body {
   border-radius: 999px;
   user-select: text;
 }
+
+/* Version label at the bottom of the student tool panel and join screen */
+.wp-panel-version,
+.join-version {
+  margin: 0;
+  font-size: 11px;
+  color: #9ca3af;
+  text-align: center;
+  user-select: text;
+}
+
+.join-version {
+  margin-top: 16px;
+}

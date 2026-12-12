@@ -29,6 +29,7 @@ let appSources = [
     "WhitePad.iPad/Models/StrokeGeometry.swift",
     "WhitePad.iPad/Models/TouchArbiter.swift",
     "WhitePad.iPad/Services/WhiteboardHubClient.swift",
+    "WhitePad.iPad/Shared/AppVersion.swift",
     "WhitePad.iPad/Shared/SessionPhase.swift",
     "WhitePad.iPad/Shared/WhitePadError.swift",
     "LinuxSupport/Shims/LinuxShims.swift",

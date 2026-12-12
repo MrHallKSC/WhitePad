@@ -308,6 +308,11 @@ struct NativeWhiteboardView: View {
                 colorPicker
                 thicknessPicker
                 actionButtons
+
+                Text("WhitePad \(AppVersion.current)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
             }
             .padding(18)
         }
