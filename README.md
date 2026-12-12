@@ -126,6 +126,7 @@ Open `src/WhitePad.iPad/WhitePad.iPad.xcodeproj` in Xcode. Design notes are in
 | Browser end-to-end (Playwright: reconnects, refreshes, grace period) | `cd tests/WhitePad.E2E && npm test` (see its README; nightly in CI) |
 | iPad app, non-UI code (works on Linux, Swift 6.1+) | `cd src/WhitePad.iPad && swift test` |
 | iPad hub client vs real server with simulated Wi-Fi drops | `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; runs in CI) |
+| Load test (simulated classrooms drawing at once) | `cd tests/WhitePad.Load && npm test` (results in its README; nightly in CI) |
 | Everything on Windows | `./scripts/run-tests.ps1` (add `-E2E` for browser tests) |
 
 CI also builds and tests the iPad app on an iPad simulator.
@@ -147,8 +148,7 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 
 1. **Real-iPad test session** over Wi-Fi against the live server: QR join, all tools with the Pencil, pressure, palm rejection, Wi-Fi drops, backgrounding, lock, teacher refresh (Safari and the iPad app).
 2. Fix whatever that session finds, then touch-friendly toolbar and landscape layout tweaks.
-3. Load test: a full class (28 simulated students) and several rooms at once (Stage 6).
-4. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
+3. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
 
 ## Documentation
 
