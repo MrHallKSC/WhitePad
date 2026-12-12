@@ -204,6 +204,30 @@ public class WhiteboardHubLifecycleTests
     }
 
     [Fact]
+    public async Task OnDisconnectedAsync_StudentNotBackWithinGrace_IsRemovedAndTeacherNotified()
+    {
+        var harness = new WhiteboardHubHarness(new Dictionary<string, string?>
+        {
+            ["Room:StudentDisconnectGraceSeconds"] = "0.05"
+        });
+        var room = await harness.State.CreateRoomAsync();
+        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+
+        await harness.CreateHub("student-conn").OnDisconnectedAsync(null);
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (room.Participants.Count > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Empty(room.Participants);
+        var left = Assert.Single(harness.Clients.Invocations.ToList(),
+            i => i.Method == nameof(IWhiteboardClient.ParticipantLeft));
+        Assert.Equal(student.StudentId, ((ParticipantLeft)left.Payload!).StudentId);
+    }
+
+    [Fact]
     public async Task ResumeStudentSession_AfterDisconnect_TellsTeacherStudentIsBackOnline()
     {
         var harness = new WhiteboardHubHarness();

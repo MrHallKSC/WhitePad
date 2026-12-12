@@ -16,13 +16,17 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     // How long a dropped student keeps their place (and teacher tile) before
     // being removed. Long enough to ride out an iPad sleeping or a Wi-Fi blip;
     // clients that come back later rejoin automatically under the same name.
-    private static readonly TimeSpan StudentDisconnectGracePeriod = TimeSpan.FromSeconds(60);
+    // Configurable via Room:StudentDisconnectGraceSeconds (end-to-end tests shorten it).
+    private const double DefaultStudentDisconnectGraceSeconds = 60;
+    private readonly TimeSpan _studentDisconnectGracePeriod;
 
     public WhiteboardHub(IRoomStateManager roomStateManager, ILogger<WhiteboardHub> logger, IConfiguration configuration)
     {
         _roomStateManager = roomStateManager;
         _logger = logger;
         _configuration = configuration;
+        _studentDisconnectGracePeriod = TimeSpan.FromSeconds(
+            configuration.GetValue<double?>("Room:StudentDisconnectGraceSeconds") ?? DefaultStudentDisconnectGraceSeconds);
     }
 
     // Teacher creates a room
@@ -705,7 +709,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     {
         try
         {
-            await Task.Delay(StudentDisconnectGracePeriod);
+            await Task.Delay(_studentDisconnectGracePeriod);
 
             var removed = await _roomStateManager.RemoveStudentIfStillDisconnectedAsync(roomId, studentId, disconnectedConnectionId);
             if (!removed) return;

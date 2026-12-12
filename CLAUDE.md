@@ -492,6 +492,14 @@ Before moving to next stage:
 
 ---
 
+## Tests
+
+- Backend: `dotnet test tests/WhitePad.Server.Tests/WhitePad.Server.Tests.csproj`
+- Frontend: `cd src/WhitePad.Web && npm test`
+- Browser end-to-end (reconnects, refreshes, grace period): `cd tests/WhitePad.E2E && npm test`
+  (see `tests/WhitePad.E2E/README.md`; runs nightly in CI, not on every push)
+- Windows: `scripts/run-tests.ps1` (add `-E2E` for browser tests)
+
 ## Development Tips
 
 1. **Hot Reload**: Frontend auto-reloads on save. Backend requires restart.

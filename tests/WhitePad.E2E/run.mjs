@@ -1,0 +1,105 @@
+// Builds the app, starts the server on a free local port, runs the browser
+// suites against it, then stops the server.
+//
+//   node run.mjs [--skip-build] [--headed]
+//
+// Env: DOTNET (path to the dotnet executable, default "dotnet").
+// The server log is written to artifacts/server.log.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runReconnectSuite } from './reconnect.e2e.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..', '..');
+const webDir = path.join(repoRoot, 'src', 'WhitePad.Web');
+const serverDir = path.join(repoRoot, 'src', 'WhitePad.Server');
+const artifactsDir = path.join(here, 'artifacts');
+
+const args = new Set(process.argv.slice(2));
+const skipBuild = args.has('--skip-build');
+const headed = args.has('--headed');
+const dotnet = process.env.DOTNET ?? 'dotnet';
+const isWindows = process.platform === 'win32';
+
+// Short grace period so the "student gone too long" scenario takes seconds.
+const GRACE_SECONDS = 8;
+
+function runOrThrow(command, commandArgs, cwd) {
+  console.log(`> ${command} ${commandArgs.join(' ')}`);
+  const result = spawnSync(command, commandArgs, { cwd, stdio: 'inherit', shell: isWindows });
+  if (result.status !== 0) throw new Error(`Command failed: ${command} ${commandArgs.join(' ')}`);
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForServer(url, server, timeoutMs = 60000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error(`Server exited early with code ${server.exitCode}; see artifacts/server.log`);
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  throw new Error(`Server did not respond at ${url} within ${timeoutMs / 1000}s`);
+}
+
+if (!skipBuild) {
+  runOrThrow('npm', ['run', 'build'], webDir);
+  runOrThrow(dotnet, ['build', '--nologo', '-v', 'q', '-c', 'Debug'], serverDir);
+}
+
+const serverDll = path.join(serverDir, 'bin', 'Debug', 'net8.0', 'WhitePad.Server.dll');
+if (!fs.existsSync(serverDll) || !fs.existsSync(path.join(serverDir, 'wwwroot', 'index.html'))) {
+  console.error('Server build or frontend build (wwwroot) missing. Run without --skip-build.');
+  process.exit(1);
+}
+
+fs.mkdirSync(artifactsDir, { recursive: true });
+const serverLog = fs.openSync(path.join(artifactsDir, 'server.log'), 'w');
+const port = await freePort();
+
+// Run the built dll directly (one process, simple to stop). The Development
+// profile pins Kestrel to https://localhost:5001, so override that endpoint.
+const server = spawn(dotnet, [serverDll], {
+  cwd: serverDir,
+  stdio: ['ignore', serverLog, serverLog],
+  env: {
+    ...process.env,
+    ASPNETCORE_ENVIRONMENT: 'Development',
+    Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${port}`,
+    Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
+    Logging__LogLevel__Default: 'Warning',
+    'Logging__LogLevel__Microsoft.AspNetCore.SignalR': 'Warning',
+    DOTNET_NOLOGO: '1',
+    DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+  },
+});
+
+let passed = false;
+try {
+  await waitForServer(`http://127.0.0.1:${port}/teacher`, server);
+  console.log(`Server up on port ${port}\n`);
+  passed = await runReconnectSuite({ serverPort: port, graceSeconds: GRACE_SECONDS, headed });
+} catch (err) {
+  console.error(err);
+} finally {
+  server.kill();
+}
+
+process.exit(passed ? 0 : 1);
