@@ -1,34 +1,54 @@
-import { useState } from 'react';
+import { useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import RoomCreatePage from './RoomCreatePage';
-import RoomDashboard from './RoomDashboard';
+import RoomDashboard, { ViewMode } from './RoomDashboard';
+import {
+  clearTeacherRoom,
+  clearTeacherToken,
+  readTeacherRoom,
+  readTeacherToken,
+  storeTeacherRoom,
+} from './teacherTokenStore';
 
-type TeacherSession = {
-  roomId: string;
-  roomName: string;
-  joinToken: string;
-  joinUrl: string;
-};
-
+// The open room lives in the URL (/teacher?roomId=...&view=viewer) and its
+// details/token in sessionStorage, so refreshing the dashboard mid-lesson
+// rejoins the same room instead of dropping back to "Create Room".
 function TeacherApp() {
-  const [session, setSession] = useState<TeacherSession | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const roomId = searchParams.get('roomId');
+  const viewMode: ViewMode = searchParams.get('view') === 'viewer' ? 'viewer' : 'join';
+  const room = roomId && readTeacherToken(roomId) ? readTeacherRoom(roomId) : null;
 
-  if (!session) {
+  const handleViewModeChange = useCallback((mode: ViewMode) => {
+    if (!roomId) return;
+    setSearchParams(mode === 'viewer' ? { roomId, view: 'viewer' } : { roomId }, { replace: true });
+  }, [roomId, setSearchParams]);
+
+  const handleLeaveRoom = useCallback(() => {
+    if (roomId) {
+      clearTeacherToken(roomId);
+      clearTeacherRoom(roomId);
+    }
+    setSearchParams({}, { replace: true });
+  }, [roomId, setSearchParams]);
+
+  if (!roomId || !room) {
     return <RoomCreatePage onRoomCreated={(id, name, token, url) => {
-      setSession({
-        roomId: id,
-        roomName: name,
-        joinToken: token,
-        joinUrl: url,
-      });
+      storeTeacherRoom(id, { roomName: name, joinToken: token, joinUrl: url });
+      setSearchParams({ roomId: id });
     }} />;
   }
 
   return (
     <RoomDashboard
-      roomId={session.roomId}
-      roomName={session.roomName}
-      joinToken={session.joinToken}
-      joinUrl={session.joinUrl}
+      key={roomId}
+      roomId={roomId}
+      roomName={room.roomName}
+      joinToken={room.joinToken}
+      joinUrl={room.joinUrl}
+      viewMode={viewMode}
+      onViewModeChange={handleViewModeChange}
+      onLeaveRoom={handleLeaveRoom}
     />
   );
 }

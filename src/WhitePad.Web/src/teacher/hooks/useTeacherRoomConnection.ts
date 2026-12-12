@@ -13,6 +13,7 @@ import {
   StrokeUndone,
   BoardCleared,
   ShapeDrawn,
+  QuestionChanged,
 } from '../../shared/types/messages';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
 import { readTeacherToken } from '../teacherTokenStore';
@@ -31,6 +32,9 @@ type TeacherRoomConnectionState = {
   boards: TeacherBoardStates;
   error: string | null;
   status: ConnectionStatus;
+  // Latest question from the server. Tracked here (always subscribed) because
+  // the server sends it once on join, possibly before ViewerMode is mounted.
+  currentQuestion: string | null;
 };
 
 export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionState {
@@ -39,6 +43,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
   const [boards, setBoards] = useState<TeacherBoardStates>({});
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
   const connectionRef = useRef<HubConnection | null>(null);
 
   useEffect(() => {
@@ -49,6 +54,11 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     setConnection(null);
     setError(null);
     setStatus('connecting');
+    setCurrentQuestion(null);
+
+    conn.on(HubEvents.QuestionChanged, (message: QuestionChanged) => {
+      setCurrentQuestion(message.question ?? null);
+    });
 
     // While re-joining after a reconnect, collects the students the server
     // still has so anyone who left while we were offline can be dropped.
@@ -238,5 +248,6 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     boards,
     error,
     status,
+    currentQuestion,
   };
 }
