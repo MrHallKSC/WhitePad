@@ -169,19 +169,38 @@ public class WhiteboardHubSecurityTests
     }
 
     [Fact]
-    public async Task JoinRoomAsTeacher_SendsExistingParticipantsAndUnlocksThem()
+    public async Task JoinRoomAsTeacher_SendsExistingParticipantsAndPreservesLockState()
     {
         var harness = new WhiteboardHubHarness();
         var room = await harness.State.CreateRoomAsync();
         var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
         student.IsLocked = true;
 
+        // Also covers a dashboard reconnect/refresh, which re-runs JoinRoomAsTeacher.
         var hub = harness.CreateHub("teacher-conn");
         await hub.JoinRoomAsTeacher(room.RoomId, room.TeacherToken);
 
-        Assert.Contains(harness.Clients.Invocations,
+        var joined = Assert.Single(harness.Clients.Invocations,
             i => i.Target == "Caller" && i.Method == nameof(IWhiteboardClient.ParticipantJoined));
-        Assert.False(student.IsLocked);
+        Assert.True(((ParticipantJoined)joined.Payload!).IsLocked);
+        Assert.True(student.IsLocked);
+        Assert.DoesNotContain(harness.Clients.Invocations, i => i.Method == nameof(IWhiteboardClient.StudentLocked));
+    }
+
+    [Fact]
+    public async Task JoinFromWaitingRoom_DoesNotLetALockedStudentUnlockThemselves()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+        student.IsLocked = true;
+
+        await harness.CreateHub("student-conn").JoinFromWaitingRoom();
+
+        Assert.True(student.IsLocked);
+        var locked = Assert.Single(harness.Clients.Invocations, i => i.Method == nameof(IWhiteboardClient.StudentLocked));
+        Assert.Equal("Caller", locked.Target);
+        Assert.True(((StudentLocked)locked.Payload!).IsLocked);
     }
 
     // ---------- Anti-spoofing: server overwrites client-supplied StudentId ----------

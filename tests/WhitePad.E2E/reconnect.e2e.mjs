@@ -95,6 +95,14 @@ async function drawStroke(student) {
 
 const bannerText = page =>
   page.locator('.connection-banner').textContent({ timeout: 500 }).catch(() => null);
+const isLockedOnTeacher = async (teacher, name) =>
+  (await tile(teacher, name).getAttribute('class')).split(/\s+/).includes('locked');
+
+async function tileMenu(teacher, name, item) {
+  await tile(teacher, name).click({ button: 'right' });
+  await teacher.locator('.context-menu').getByRole('button', { name: item, exact: true }).click();
+}
+
 const isOffline = async (teacher, name) =>
   (await tile(teacher, name).locator('.student-tile-offline-label').count()) > 0;
 
@@ -120,6 +128,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
     teacher: await startProxy(serverPort),
     alice: await startProxy(serverPort),
     bob: await startProxy(serverPort),
+    carol: await startProxy(serverPort),
   };
   const browser = await chromium.launch({ headless: !headed });
   const newPage = async () =>
@@ -127,8 +136,9 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
   const teacher = await newPage();
   const alice = await newPage();
   const bob = await newPage();
+  const carol = await newPage();
   const pageErrors = [];
-  for (const [who, page] of Object.entries({ teacher, alice, bob })) {
+  for (const [who, page] of Object.entries({ teacher, alice, bob, carol })) {
     page.on('pageerror', err => pageErrors.push(`${who}: ${err.message}`));
   }
 
@@ -211,12 +221,44 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
     });
 
     await step('Teacher drop: teacher controls work again (lock and unlock Bob)', async () => {
-      await tile(teacher, 'Bob').click({ button: 'right' });
-      await teacher.locator('.context-menu-item', { hasText: 'Lock' }).click();
+      await tileMenu(teacher, 'Bob', 'Lock');
       await bob.locator('.locked-overlay').waitFor({ timeout: 5000 });
-      await tile(teacher, 'Bob').click({ button: 'right' });
-      await teacher.locator('.context-menu-item', { hasText: 'Unlock' }).click();
+      await tileMenu(teacher, 'Bob', 'Unlock');
       await bob.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
+    });
+
+    // ---- lock state survives reconnects and refreshes ----
+    await step('Locked Bob stays locked through a teacher drop, a teacher refresh and his own drop', async () => {
+      const expectBobLocked = async when => {
+        await waitFor(`Bob shown locked on teacher ${when}`, () => isLockedOnTeacher(teacher, 'Bob'));
+        await bob.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      };
+
+      await tileMenu(teacher, 'Bob', 'Lock');
+      await expectBobLocked('after locking');
+
+      proxies.teacher.cut();
+      await waitFor('teacher reconnecting banner', async () => /Reconnecting/.test((await bannerText(teacher)) ?? ''));
+      proxies.teacher.restore();
+      await waitFor('teacher banner cleared', async () => (await bannerText(teacher)) === null, 20000);
+      await sleep(1000); // let any stray StudentLocked arrive
+      await expectBobLocked('after teacher reconnect');
+
+      await teacher.reload();
+      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      await sleep(1000);
+      await expectBobLocked('after teacher refresh');
+
+      proxies.bob.cut();
+      await waitFor('Bob tile Offline', () => isOffline(teacher, 'Bob'));
+      proxies.bob.restore();
+      await waitFor('Bob back online', async () => !(await isOffline(teacher, 'Bob')), 20000);
+      await sleep(1000);
+      await expectBobLocked('after his own reconnect');
+
+      await tileMenu(teacher, 'Bob', 'Unlock');
+      await bob.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      await waitFor('Bob shown unlocked on teacher', async () => !(await isLockedOnTeacher(teacher, 'Bob')));
     });
 
     // ---- teacher refresh ----
@@ -256,6 +298,26 @@ export async function runReconnectSuite({ serverPort, graceSeconds, headed = fal
         (await tile(teacher, 'Bob').count()) === 1, 30000);
       await waitFor('Bob drawing replayed', async () => (await inkOnTile(teacher, 'Bob')) >= bobInk * 0.9);
       if (await bob.locator('.name-input').count()) throw new Error('Bob was sent back to the join page');
+    });
+
+    // ---- class-wide lock applies to late joiners ----
+    await step('Lock all: a student who joins afterwards starts locked; Unlock all frees everyone', async () => {
+      await teacher.getByRole('button', { name: /Lock All Students/ }).click();
+      await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      await bob.locator('.locked-overlay').waitFor({ timeout: 5000 });
+
+      await carol.goto(`${proxies.carol.origin}${joinPath}`);
+      await carol.locator('.name-input').fill('Carol');
+      await carol.getByRole('button', { name: 'Join Session' }).click();
+      await carol.locator('.locked-overlay').waitFor({ timeout: 5000 });
+      await waitFor('Carol shown locked on teacher', async () =>
+        (await tile(teacher, 'Carol').count()) === 1 && (await isLockedOnTeacher(teacher, 'Carol')));
+
+      await teacher.getByRole('button', { name: /Unlock All Students/ }).click();
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      }
+      await waitFor('Carol shown unlocked on teacher', async () => !(await isLockedOnTeacher(teacher, 'Carol')));
     });
   } finally {
     await browser.close();

@@ -91,10 +91,11 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         _logger.LogInformation("Teacher joined room: {RoomId}", roomId);
 
-        // Send current participants to teacher
+        // Send current participants to teacher. Lock state is left as it is:
+        // this also runs when a teacher dashboard reconnects or refreshes, and
+        // must not silently unlock students who are still shown as locked.
         foreach (var student in room.Participants)
         {
-            student.IsLocked = false;
             await Clients.Caller.ParticipantJoined(ToParticipantJoined(student));
         }
 
@@ -137,7 +138,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         _logger.LogInformation("Student joined: {StudentId} ({DisplayName}) in room {RoomId}", student.StudentId, student.DisplayName, roomId);
 
-        student.IsLocked = false;
+        // A student joining while the class is locked ("Lock all") starts locked,
+        // including one rejoining after their disconnect grace period ran out.
+        student.IsLocked = room.Settings.IsLocked;
         room.WaitingRoomEnabled = false;
         room.WaitingRoomUnlocked = true;
 
@@ -392,6 +395,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
+        // Remembered so students who join later are locked too.
+        room.Settings.IsLocked = true;
+
         foreach (var student in room.Participants)
         {
             await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: true);
@@ -405,6 +411,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
+
+        room.Settings.IsLocked = false;
 
         foreach (var student in room.Participants)
         {
@@ -555,7 +563,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         await Clients.Group(StudentsGroup(roomId)).WaitingRoomStateChanged(message);
     }
 
-    // Legacy compatibility: students now join the canvas immediately.
+    // Legacy compatibility: students now join the canvas immediately. This used
+    // to unlock the caller, which let any student unlock themselves; now it only
+    // re-sends the caller's real lock state.
     public async Task JoinFromWaitingRoom()
     {
         var connectionId = Context.ConnectionId;
@@ -569,10 +579,11 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         if (student == null) return;
 
-        room.WaitingRoomEnabled = false;
-        room.WaitingRoomUnlocked = true;
-
-        await SetStudentLockStateAndNotifyAsync(room.RoomId, student, isLocked: false);
+        await Clients.Caller.StudentLocked(new StudentLocked
+        {
+            StudentId = student.StudentId,
+            IsLocked = student.IsLocked
+        });
     }
 
     // Teacher sets a question for the room

@@ -118,6 +118,56 @@ public class WhiteboardHubLifecycleTests
     }
 
     [Fact]
+    public async Task LockAllStudents_StudentWhoJoinsLater_StartsLocked()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        await harness.State.UpdateTeacherSessionAsync(room.RoomId, "teacher-conn");
+        await harness.State.AddStudentAsync(room.RoomId, "early-conn");
+
+        await harness.CreateHub("teacher-conn").LockAllStudents(room.RoomId);
+        var response = await harness.CreateHub("late-conn").JoinRoomAsStudent(room.RoomId, room.JoinToken, "Late");
+
+        Assert.True(room.Settings.IsLocked);
+        Assert.True(response.Success);
+        Assert.True(response.IsLocked);
+        var joined = harness.Clients.Invocations.Last(i => i.Method == nameof(IWhiteboardClient.ParticipantJoined));
+        Assert.True(((ParticipantJoined)joined.Payload!).IsLocked);
+    }
+
+    [Fact]
+    public async Task UnlockAllStudents_StudentWhoJoinsLater_StartsUnlocked()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        await harness.State.UpdateTeacherSessionAsync(room.RoomId, "teacher-conn");
+        var teacher = harness.CreateHub("teacher-conn");
+
+        await teacher.LockAllStudents(room.RoomId);
+        await teacher.UnlockAllStudents(room.RoomId);
+        var response = await harness.CreateHub("late-conn").JoinRoomAsStudent(room.RoomId, room.JoinToken, "Late");
+
+        Assert.False(room.Settings.IsLocked);
+        Assert.False(response.IsLocked);
+    }
+
+    [Fact]
+    public async Task ResumeStudentSession_LockedStudent_StaysLocked()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        var student = await harness.State.AddStudentAsync(room.RoomId, "student-conn");
+        student.IsLocked = true;
+        await harness.CreateHub("student-conn").OnDisconnectedAsync(null);
+
+        var resumed = await harness.CreateHub("student-conn-2")
+            .ResumeStudentSession(room.RoomId, room.JoinToken, student.StudentSessionToken);
+
+        Assert.True(resumed.IsLocked);
+        Assert.True(student.IsLocked);
+    }
+
+    [Fact]
     public async Task UnlockStudent_FromTeacher_ClearsLock()
     {
         var harness = new WhiteboardHubHarness();
