@@ -368,17 +368,27 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
 
       await restartServer();
 
-      for (const name of ['Alice', 'Bob', 'Carol']) {
-        await waitFor(`${name} back online after restart`, async () =>
-          (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)), 45000);
+      // Every page reconnects on its own (the restart dropped all of them).
+      for (const [page, who] of [[teacher, 'teacher'], [alice, 'Alice'], [bob, 'Bob'], [carol, 'Carol']]) {
+        await waitFor(`${who} reconnected after restart`, async () => (await bannerText(page)) === null, 45000);
       }
-      await waitFor('Alice drawing replayed after restart', async () =>
-        (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
       for (const [page, name] of [[alice, 'Alice'], [bob, 'Bob'], [carol, 'Carol']]) {
         if (await page.locator('.name-input').count()) throw new Error(`${name} was sent back to the join page`);
       }
+
+      // A teacher page that survived the restart still shows its old tiles, so
+      // reload it: now the room, students, lock state and drawings can only
+      // come from the restored server and the students replaying their boards.
+      await teacher.reload();
+      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      for (const name of ['Alice', 'Bob', 'Carol']) {
+        await waitFor(`${name} online on the reloaded dashboard`, async () =>
+          (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)), 20000);
+      }
+      await waitFor('Alice drawing replayed after restart', async () =>
+        (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
+      await waitFor('Alice still shown locked on teacher', () => isLockedOnTeacher(teacher, 'Alice'));
       await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
-      if (!(await isLockedOnTeacher(teacher, 'Alice'))) throw new Error('Alice no longer shown locked on teacher');
 
       // The teacher is still in charge of the room after the restart.
       await tileMenu(teacher, 'Alice', 'Unlock');

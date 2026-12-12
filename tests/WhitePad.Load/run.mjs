@@ -59,12 +59,14 @@ function freePort() {
   });
 }
 
-async function waitForServer(url, server, timeoutMs = 60000) {
+// Asks the SignalR hub for a connection (the web front end needn't be built).
+async function waitForServer(serverUrl, server, timeoutMs = 60000) {
+  const url = `${serverUrl}/hub/whiteboard/negotiate?negotiateVersion=1`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (server.exitCode !== null) throw new Error(`Server exited early (${server.exitCode}); see artifacts/server.log`);
     try {
-      if ((await fetch(url)).ok) return;
+      if ((await fetch(url, { method: 'POST' })).ok) return;
     } catch {
       // not up yet
     }
@@ -222,7 +224,7 @@ if (!serverUrl) {
     },
   });
   serverUrl = `http://127.0.0.1:${port}`;
-  await waitForServer(`${serverUrl}/teacher`, server);
+  await waitForServer(serverUrl, server);
   console.log(`Local server (Release, Production settings) on ${serverUrl}`);
 }
 
