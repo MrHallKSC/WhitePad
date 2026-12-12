@@ -21,6 +21,7 @@ thicknesses, eraser, undo/redo, clear, confidence traffic lights, lock/kick,
 teacher clear controls). Stage 4 has shipped:
 
 - QR code / link join; students land straight on the canvas (no waiting room)
+- New join code (old QR/link stop working; students already in the room stay)
 - Classroom lock (all or per student); applies to late joiners and survives teacher refreshes
 - Question mode (teacher pushes a question; students mark answered)
 - Smooth strokes with Apple Pencil pressure, identical in web, iPad app and teacher tiles
@@ -82,7 +83,8 @@ a resuming student replays too. Don't add server-side stroke storage casually: t
 resync design depends on students being the source of truth.
 
 **Resume tokens**: students keep their session token (browser storage / iPad app) and
-call `ResumeStudentSession` after a drop or refresh; a dropped student keeps their
+call `ResumeStudentSession` after a drop or refresh (the session token alone proves who
+they are, so a new join code doesn't lock them out); a dropped student keeps their
 place for `Room:StudentDisconnectGraceSeconds` (60s), then is removed (and rejoins
 automatically if they come back).
 

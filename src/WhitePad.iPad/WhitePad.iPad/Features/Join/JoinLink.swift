@@ -6,4 +6,9 @@ struct JoinLink: Equatable, Identifiable {
     let roomId: String
     let joinToken: String
     let sourceURL: URL?
+
+    /// The same room with a different join token (the teacher made a new join code).
+    func withJoinToken(_ token: String) -> JoinLink {
+        JoinLink(serverBaseURL: serverBaseURL, roomId: roomId, joinToken: token, sourceURL: sourceURL)
+    }
 }

@@ -14,6 +14,8 @@ type StudentSession = {
   displayName: string;
   isLocked: boolean;
   currentQuestion: string | null;
+  /** The room's current join token, if the server sent it. */
+  joinToken?: string | null;
 };
 
 type StoredStudentSession = {
@@ -24,12 +26,14 @@ type StoredStudentSession = {
 
 const storageKey = (roomId: string) => `whitepad.studentSession.${roomId}`;
 
-function readStoredSession(roomId: string, joinToken: string): StoredStudentSession | null {
+// Matched on the room only: the teacher may have made a new join code since,
+// and the session token alone is enough to resume.
+function readStoredSession(roomId: string): StoredStudentSession | null {
   try {
     const raw = window.localStorage.getItem(storageKey(roomId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredStudentSession;
-    if (parsed.roomId !== roomId || parsed.joinToken !== joinToken || !parsed.studentSessionToken) {
+    if (parsed.roomId !== roomId || !parsed.studentSessionToken) {
       return null;
     }
     return parsed;
@@ -58,6 +62,19 @@ function clearStoredSession(roomId: string) {
   }
 }
 
+// Swaps the join token in the address bar without a navigation, so a refresh
+// (or a bookmarked tab) uses the current code. React Router doesn't see this
+// change, which is intended: the page carries on as it is.
+function replaceTokenInAddressBar(joinToken: string) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('token', joinToken);
+    window.history.replaceState(window.history.state, '', url.toString());
+  } catch {
+    // Not fatal: the stored session still resumes after a refresh.
+  }
+}
+
 function StudentApp() {
   const [searchParams] = useSearchParams();
   const [studentId, setStudentId] = useState<string | null>(null);
@@ -76,6 +93,12 @@ function StudentApp() {
 
   const roomId = searchParams.get('roomId');
   const joinToken = searchParams.get('token');
+  // The current join token: starts as the link's, and follows the server if the
+  // teacher makes a new join code, so a later rejoin (and a refresh) still works.
+  const currentJoinTokenRef = useRef(joinToken);
+  useEffect(() => {
+    currentJoinTokenRef.current = joinToken;
+  }, [joinToken]);
 
   const handleJoined = useCallback((session: StudentSession) => {
     setStudentId(session.studentId);
@@ -86,10 +109,15 @@ function StudentApp() {
     studentSessionTokenRef.current = session.studentSessionToken;
     displayNameRef.current = session.displayName;
     isKickedRef.current = false;
-    if (roomId && joinToken) {
-      writeStoredSession(roomId, joinToken, session.studentSessionToken);
+    if (session.joinToken && session.joinToken !== currentJoinTokenRef.current) {
+      currentJoinTokenRef.current = session.joinToken;
+      replaceTokenInAddressBar(session.joinToken);
     }
-  }, [joinToken, roomId]);
+    const token = currentJoinTokenRef.current;
+    if (roomId && token) {
+      writeStoredSession(roomId, token, session.studentSessionToken);
+    }
+  }, [roomId]);
 
   const handleKickedModalClose = () => {
     setShowKickedModal(false);
@@ -121,6 +149,7 @@ function StudentApp() {
     const conn = connectionRef.current;
     const sessionToken = studentSessionTokenRef.current;
     const name = displayNameRef.current;
+    const joinToken = currentJoinTokenRef.current;
     if (!conn || !roomId || !joinToken || !sessionToken || !name) return;
     if (isKickedRef.current || isRestoringRef.current) return;
 
@@ -156,6 +185,7 @@ function StudentApp() {
         displayName: response.displayName,
         isLocked: response.isLocked ?? false,
         currentQuestion: response.currentQuestion ?? null,
+        joinToken: response.joinToken,
       });
     } catch (err) {
       // Usually the connection dropped again; the next reconnect retries.
@@ -163,7 +193,7 @@ function StudentApp() {
     } finally {
       isRestoringRef.current = false;
     }
-  }, [handleJoined, joinToken, roomId]);
+  }, [handleJoined, roomId]);
 
   const { connection, error, status, reconnect } = useStudentConnection({
     onKicked: handleKicked,
@@ -182,7 +212,7 @@ function StudentApp() {
   useEffect(() => {
     if (!roomId || !joinToken || !connection || studentId || hasAttemptedResume) return;
 
-    const stored = readStoredSession(roomId, joinToken);
+    const stored = readStoredSession(roomId);
     if (!stored) {
       setHasAttemptedResume(true);
       return;
@@ -213,6 +243,7 @@ function StudentApp() {
           displayName: response.displayName,
           isLocked: response.isLocked ?? false,
           currentQuestion: response.currentQuestion ?? null,
+          joinToken: response.joinToken,
         });
       } catch (err) {
         console.warn('Failed to resume student session:', err);

@@ -5,7 +5,9 @@ final class StudentRoomSession: ObservableObject {
     /// Can change if the student has to rejoin after a long disconnect.
     @Published private(set) var studentId: String
     @Published private(set) var displayName: String
-    let joinLink: JoinLink
+    /// Follows the server's join token, so a rejoin after a long drop still works
+    /// when the teacher has made a new join code.
+    private(set) var joinLink: JoinLink
     private let hubClient: WhiteboardHubClientProtocol
     private var studentSessionToken: String?
     private let sleep: @MainActor (TimeInterval) async throws -> Void
@@ -123,6 +125,9 @@ final class StudentRoomSession: ObservableObject {
                 return
             }
 
+            if let token = response.joinToken, token != joinLink.joinToken {
+                joinLink = joinLink.withJoinToken(token)
+            }
             let isSameStudent = newStudentId == studentId
             studentId = newStudentId
             displayName = newDisplayName

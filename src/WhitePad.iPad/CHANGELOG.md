@@ -6,6 +6,12 @@ bottom of the tools panel and on the join screen. It is versioned separately
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.1.2] - 2026-12-12
+
+### Changed
+- If the teacher makes a new join code (server 0.9.0), the app picks it up
+  when it reconnects, so rejoining after a long drop still works.
+
 ## [0.1.1] - 2026-12-12
 
 ### Removed

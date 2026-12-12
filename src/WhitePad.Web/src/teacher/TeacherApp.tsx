@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import RoomCreatePage from './RoomCreatePage';
 import RoomDashboard, { ViewMode } from './RoomDashboard';
@@ -18,7 +18,17 @@ function TeacherApp() {
   const [searchParams, setSearchParams] = useSearchParams();
   const roomId = searchParams.get('roomId');
   const viewMode: ViewMode = searchParams.get('view') === 'viewer' ? 'viewer' : 'join';
+  // Bumped when the stored room details change (a new join code), to re-read them.
+  const [, setRoomRevision] = useState(0);
   const room = roomId && readTeacherToken(roomId) ? readTeacherRoom(roomId) : null;
+
+  const handleJoinCodeChanged = useCallback((joinToken: string, joinUrl: string) => {
+    if (!roomId) return;
+    const current = readTeacherRoom(roomId);
+    if (!current) return;
+    storeTeacherRoom(roomId, { ...current, joinToken, joinUrl });
+    setRoomRevision(r => r + 1);
+  }, [roomId]);
 
   const handleViewModeChange = useCallback((mode: ViewMode) => {
     if (!roomId) return;
@@ -56,6 +66,7 @@ function TeacherApp() {
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
         onLeaveRoom={handleLeaveRoom}
+        onJoinCodeChanged={handleJoinCodeChanged}
       />
       <VersionBadge />
     </>

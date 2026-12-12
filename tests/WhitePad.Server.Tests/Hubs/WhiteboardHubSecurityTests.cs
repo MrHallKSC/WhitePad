@@ -103,6 +103,71 @@ public class WhiteboardHubSecurityTests
         Assert.Empty(harness.Clients.Invocations);
     }
 
+    // ---------- New join code ----------
+
+    [Fact]
+    public async Task NewJoinCode_FromNonTeacher_IsRefusedAndTheCodeStays()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        await harness.State.UpdateTeacherSessionAsync(room.RoomId, "teacher-conn");
+        var oldToken = room.JoinToken;
+        harness.Tokens.JoinToken = "NEWCODE2";
+
+        var response = await harness.CreateHub("student-conn").NewJoinCode(room.RoomId);
+
+        Assert.False(response.Success);
+        Assert.Null(response.JoinToken);
+        Assert.Equal(oldToken, room.JoinToken);
+    }
+
+    [Fact]
+    public async Task NewJoinCode_OldCodeStopsWorking_NewCodeWorks_StudentsInTheRoomCanStillResume()
+    {
+        var harness = new WhiteboardHubHarness(new Dictionary<string, string?> { ["PublicHostname"] = "wp.example" });
+        var room = await harness.State.CreateRoomAsync();
+        await harness.State.UpdateTeacherSessionAsync(room.RoomId, "teacher-conn");
+        var oldToken = room.JoinToken;
+        var alice = await harness.CreateHub("alice-1").JoinRoomAsStudent(room.RoomId, oldToken, "Alice");
+        harness.Tokens.JoinToken = "NEWCODE2";
+
+        var response = await harness.CreateHub("teacher-conn").NewJoinCode(room.RoomId);
+
+        Assert.True(response.Success);
+        Assert.Equal("NEWCODE2", response.JoinToken);
+        Assert.Equal($"https://wp.example/join?roomId={room.RoomId}&token=NEWCODE2", response.JoinUrl);
+
+        // A shared photo of the old QR code no longer lets anyone in.
+        var outsider = await harness.CreateHub("outsider").JoinRoomAsStudent(room.RoomId, oldToken, "Mallory");
+        Assert.False(outsider.Success);
+
+        // The new code works.
+        var bob = await harness.CreateHub("bob").JoinRoomAsStudent(room.RoomId, "NEWCODE2", "Bob");
+        Assert.True(bob.Success);
+        Assert.Equal("NEWCODE2", bob.JoinToken);
+
+        // Alice, already in the room, drops and comes back with her old link and
+        // her session token: she resumes, and learns the new code for later.
+        await harness.CreateHub("alice-1").OnDisconnectedAsync(null);
+        var resumed = await harness.CreateHub("alice-2").ResumeStudentSession(room.RoomId, oldToken, alice.StudentSessionToken!);
+        Assert.True(resumed.Success);
+        Assert.Equal(alice.StudentId, resumed.StudentId);
+        Assert.Equal("NEWCODE2", resumed.JoinToken);
+    }
+
+    [Fact]
+    public async Task ResumeStudentSession_WithAWrongSessionToken_IsRefused()
+    {
+        var harness = new WhiteboardHubHarness();
+        var room = await harness.State.CreateRoomAsync();
+        await harness.CreateHub("alice").JoinRoomAsStudent(room.RoomId, room.JoinToken, "Alice");
+
+        var response = await harness.CreateHub("mallory").ResumeStudentSession(room.RoomId, room.JoinToken, "not-a-session-token");
+
+        Assert.False(response.Success);
+        Assert.Null(response.StudentId);
+    }
+
     // ---------- JoinRoomAsTeacher token enforcement ----------
 
     [Fact]

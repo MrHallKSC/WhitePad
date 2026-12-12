@@ -31,7 +31,16 @@ export interface JoinRoomResponse {
   roomSettings?: RoomSettings;
   isLocked?: boolean;
   currentQuestion?: string | null;
+  /** The room's current join token (changes when the teacher makes a new join code). */
+  joinToken?: string | null;
   error?: string;
+}
+
+export interface NewJoinCodeResponse {
+  success: boolean;
+  joinToken?: string | null;
+  joinUrl?: string | null;
+  error?: string | null;
 }
 
 export interface CreateRoomResponse {
