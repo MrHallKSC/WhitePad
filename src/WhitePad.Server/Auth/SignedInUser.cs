@@ -30,6 +30,9 @@ public sealed record SignedInUser(string Id, string Name, string? Username, bool
         return new SignedInUser(id, name.Trim(), username, isTeacher);
     }
 
+    public static bool CanTeach(string? ownerId, SignedInUser? user, AuthSettings settings) =>
+        settings.Enabled ? user is { IsTeacher: true } && user.Id == ownerId : ownerId == null;
+
     private static string? First(ClaimsPrincipal principal, params string[] types)
     {
         foreach (var type in types)

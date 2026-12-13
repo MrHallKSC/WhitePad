@@ -128,4 +128,28 @@ public class SignInHubTests
         Assert.False(response.SignInRequired);
         Assert.Contains("join code", response.Error);
     }
+
+    [Fact]
+    public async Task ResumeRequiresTheOriginalAccountEvenWithTheToken()
+    {
+        var harness = Harness(anonymousStudents: false);
+        var room = await harness.CreateHub("t", Account("teacher", "Staff", true)).CreateRoom("Class");
+        var pupil = Account("one", "Ada");
+        var joined = await harness.CreateHub("s1", pupil).JoinRoomAsStudent(room.RoomId, room.JoinToken);
+        var token = joined.StudentSessionToken!;
+        Assert.True((await harness.CreateHub("s2").ResumeStudentSession(room.RoomId, "", token)).SignInRequired);
+        Assert.False((await harness.CreateHub("s3", Account("two", "Ada")).ResumeStudentSession(room.RoomId, "", token)).Success);
+        var resumed = await harness.CreateHub("s4", pupil).ResumeStudentSession(room.RoomId, "", token);
+        Assert.Equal(joined.StudentId, resumed.StudentId);
+        Assert.NotEqual(harness.CreateHub("a", pupil).GetBoardScope(), harness.CreateHub("b", Account("two", "Ada")).GetBoardScope());
+    }
+
+    [Fact]
+    public async Task TeacherLosingTheRoleCannotReopenTheRoom()
+    {
+        var harness = Harness();
+        var room = await harness.CreateHub("t", Account("owner", "Staff", true)).CreateRoom("Class");
+        await Assert.ThrowsAsync<HubException>(() => harness.CreateHub("t2", Account("owner", "Staff"))
+            .JoinRoomAsTeacher(room.RoomId, room.TeacherToken));
+    }
 }

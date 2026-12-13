@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, memo, type ComponentType, type ReactNode } from 'react';
 import type { BackgroundType, InputMode, PaperColor } from '../shared/types/messages';
 import { PAPER_OPTIONS, paperFor } from '../shared/paper';
+import { signOut } from '../shared/account';
 import { formatVersion } from '../shared/version';
 import type { DrawingPrefs } from './drawingPrefs';
 import {
@@ -15,6 +16,7 @@ export type ToolType = 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle' | 'arr
 type ConfidenceLevel = 'none' | 'red' | 'amber' | 'green';
 
 interface ToolbarProps {
+  signedIn: boolean;
   currentColor: string;
   currentThickness: number;
   currentTool: ToolType;
@@ -96,6 +98,7 @@ type Panel = 'shapes' | 'ink' | 'page' | 'confidence' | 'more';
 const isShapeTool = (tool: ToolType) => SHAPE_OPTIONS.some(option => option.tool === tool);
 
 function Toolbar({
+  signedIn,
   currentColor,
   currentThickness,
   currentTool,
@@ -419,6 +422,7 @@ function Toolbar({
               checked={prefs.fadeWhileDrawing}
               onChange={value => onPrefsChange({ fadeWhileDrawing: value })}
             />
+            {signedIn && <button type="button" className="wp-menu-row" onClick={() => signOut()}>Sign out</button>}
             <p className="wp-panel-version">WhitePad {formatVersion()}</p>
           </Popover>
         )}

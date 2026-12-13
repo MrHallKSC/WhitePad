@@ -7,6 +7,15 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.21.0] - 2026-12-13
+
+- Bind signed-in students and browser boards to their account and room.
+  Sign out clears browser work and closes live connections across tabs.
+- Recheck role and ownership when opening a dashboard or uploading a picture.
+  Opening a replacement dashboard disconnects its predecessor.
+- Existing browser cookies and unscoped saved boards are no longer used.
+  Upgrade between lessons and sign in again.
+
 ## [0.20.0] - 2026-12-13
 
 - Require Entra at school. Keep staff-code testing separate with opt-in code storage.

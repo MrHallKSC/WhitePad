@@ -18,9 +18,12 @@ builder.Services.AddSignalR(options =>
     options.MaximumReceiveMessageSize = 32 * 1024;
     options.AddFilter<RateLimitingHubFilter>();
     options.AddFilter<MetricsHubFilter>();
+    options.AddFilter<SignInSessions>();
 });
 builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();
 builder.Services.AddSingleton<StaffCodeGuard>();
+builder.Services.AddSingleton<SignInSessions>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SignInSessions>());
 builder.Services.AddSingleton<IRoomStateManager, InMemoryRoomStateManager>();
 builder.Services.AddHostedService<RoomExpirationService>();
 
@@ -46,6 +49,7 @@ DeploymentSecurity.Configure(builder);
 
 // School sign-in (Microsoft Entra ID). Off unless Auth:Mode is set; see docs/DEPLOY-IIS.md.
 var auth = builder.AddWhitePadAuth();
+builder.Services.AddSingleton(auth);
 
 var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()
     ?? (builder.Environment.IsProduction()
@@ -75,7 +79,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseWhitePadAuth(auth);
 
-app.MapHub<WhiteboardHub>("/hub/whiteboard");
+app.MapHub<WhiteboardHub>("/hub/whiteboard", options => options.CloseOnAuthenticationExpiration = true);
 
 // For Docker/uptime checks: answers as long as the server is taking requests.
 app.MapGet("/health", () => new HealthResponse("ok", ServerStatus.Version));

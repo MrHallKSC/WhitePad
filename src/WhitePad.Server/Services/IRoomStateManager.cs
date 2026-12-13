@@ -11,8 +11,8 @@ public interface IRoomStateManager
     ValueTask<bool> ValidateTeacherTokenAsync(string roomId, string teacherToken);
     // Replaces the room's join token (old QR codes and links stop working); null if no such room.
     ValueTask<string?> RotateJoinTokenAsync(string roomId);
-    ValueTask<Student> AddStudentAsync(string roomId, string connectionId, string? displayName = null);
-    ValueTask<Student?> ResumeStudentAsync(string roomId, string studentSessionToken, string connectionId);
+    ValueTask<Student> AddStudentAsync(string roomId, string connectionId, string? displayName = null, string? accountId = null);
+    ValueTask<Student?> ResumeStudentAsync(string roomId, string studentSessionToken, string connectionId, string? accountId = null);
     ValueTask<(Room? Room, Student? Student)> MarkStudentDisconnectedAsync(string connectionId);
     ValueTask<bool> RemoveStudentIfStillDisconnectedAsync(string roomId, string studentId, string disconnectedConnectionId);
     ValueTask RemoveStudentAsync(string roomId, string studentId);

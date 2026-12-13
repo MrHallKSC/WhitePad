@@ -20,7 +20,7 @@ public static class BoardPictureEndpoints
             HttpContext http,
             IRoomStateManager rooms,
             BoardPictureStore pictures,
-            IConfiguration config) =>
+            AuthSettings auth) =>
         {
             var room = await rooms.GetRoomAsync(roomId);
             var token = http.Request.Headers[TeacherTokenHeader].ToString();
@@ -30,8 +30,7 @@ public static class BoardPictureEndpoints
             }
 
             // A room started by a signed-in teacher also needs that account, as on the hub.
-            var auth = AuthSettings.From(config);
-            if (room.OwnerId != null && auth.Enabled && SignedInUser.From(http.User, auth)?.Id != room.OwnerId)
+            if (!SignedInUser.CanTeach(room.OwnerId, SignedInUser.From(http.User, auth), auth))
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }

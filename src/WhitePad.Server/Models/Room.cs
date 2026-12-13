@@ -2,6 +2,7 @@ namespace WhitePad.Server.Models;
 
 public class Room
 {
+    internal SemaphoreSlim MembershipGate { get; } = new(1, 1);
     internal object SyncRoot { get; } = new();
 
     // Participants is a plain List: only change it while holding SyncRoot (the

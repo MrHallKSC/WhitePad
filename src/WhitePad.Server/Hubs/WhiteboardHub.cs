@@ -36,9 +36,13 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         IConfiguration configuration,
         IHubContext<WhiteboardHub, IWhiteboardClient> hubContext,
         StaffCodeGuard staffCodeGuard,
-        BoardPictureStore? pictures = null)
+        BoardPictureStore? pictures = null,
+        AuthSettings? auth = null,
+        SignInSessions? sessions = null)
     {
         _staffCodeGuard = staffCodeGuard;
+        Auth = auth ?? AuthSettings.From(configuration);
+        _sessions = sessions;
         _pictures = pictures ?? new BoardPictureStore();
         _roomStateManager = roomStateManager;
         _logger = logger;
@@ -49,7 +53,20 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     }
 
     // School sign-in settings (Auth section). Off by default.
-    private AuthSettings Auth => AuthSettings.From(_configuration);
+    private AuthSettings Auth { get; }
+    private readonly SignInSessions? _sessions;
+
+    // The board key must describe this socket, even if a different tab changes the cookie.
+    public string GetBoardScope() => CurrentUser is { } user
+        ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(user.Id)))
+        : "anonymous";
+
+    private async Task RetireConnectionAsync(string? previous, string group)
+    {
+        if (string.IsNullOrEmpty(previous) || previous == Context.ConnectionId) return;
+        await Groups.RemoveFromGroupAsync(previous, group);
+        _sessions?.Disconnect(previous);
+    }
 
     // The signed-in account on this connection (the sign-in cookie comes with the
     // hub connection), or null when sign-in is off or nobody is signed in.
@@ -191,13 +208,14 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         // A room made by a signed-in teacher also needs that teacher's account,
         // so a copied teacher link alone isn't enough.
-        if (room.OwnerId != null && Auth.Enabled)
+        if (!SignedInUser.CanTeach(room.OwnerId, CurrentUser, Auth))
         {
             var user = CurrentUser;
             if (user == null)
             {
                 throw new HubException("Sign in with your school account to open this room.");
             }
+            if (!user.IsTeacher) throw new HubException("Only staff can open a teacher dashboard.");
             if (user.Id != room.OwnerId)
             {
                 _logger.LogWarning("Rejected JoinRoomAsTeacher for room {RoomId}: not the account that created it", roomId);
@@ -205,8 +223,15 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             }
         }
 
-        await _roomStateManager.UpdateTeacherSessionAsync(roomId, Context.ConnectionId);
-        await Groups.AddToGroupAsync(Context.ConnectionId, TeacherGroup(roomId));
+        await room.MembershipGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var previous = room.TeacherSessionId;
+            await _roomStateManager.UpdateTeacherSessionAsync(roomId, Context.ConnectionId);
+            await RetireConnectionAsync(previous, TeacherGroup(roomId));
+            await Groups.AddToGroupAsync(Context.ConnectionId, TeacherGroup(roomId));
+        }
+        finally { room.MembershipGate.Release(); }
 
         _logger.LogInformation("Teacher joined room: {RoomId}", roomId);
 
@@ -280,7 +305,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         Student student;
         try
         {
-            student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName);
+            student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName, CurrentUser?.Id);
         }
         catch (InvalidOperationException ex)
         {
@@ -325,18 +350,24 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return new JoinRoomResponse { Success = false, Error = "Room not found" };
         }
 
-        // The private session token is what proves who this is. The join token
-        // isn't checked: the teacher may have made a new join code since this
-        // student joined, and that mustn't lock out students already in the room.
+        // Rotating the join code must not interrupt existing pupils.
         _ = joinToken;
+        var user = CurrentUser;
+        if (Auth.Enabled && !Auth.AllowAnonymousStudents && user == null)
+            return new JoinRoomResponse { SignInRequired = true, Error = "Sign in to resume." };
 
-        var student = await _roomStateManager.ResumeStudentAsync(roomId, studentSessionToken, Context.ConnectionId);
-        if (student == null)
+        Student? student;
+        await room.MembershipGate.WaitAsync(Context.ConnectionAborted);
+        try
         {
-            return new JoinRoomResponse { Success = false, Error = "Student session expired" };
+            var previous = room.FindParticipant(s => s.StudentSessionToken == studentSessionToken)?.ConnectionId;
+            student = await _roomStateManager.ResumeStudentAsync(roomId, studentSessionToken, Context.ConnectionId, user?.Id);
+            if (student == null)
+                return new JoinRoomResponse { Error = "Student session expired" };
+            await RetireConnectionAsync(previous, StudentsGroup(roomId));
+            await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
         }
-
-        await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
+        finally { room.MembershipGate.Release(); }
 
         _logger.LogInformation("Student resumed: {StudentId} in room {RoomId}", student.StudentId, roomId);
 
@@ -1113,7 +1144,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
     private bool IsAuthorizedTeacher(Room room) =>
         !string.IsNullOrEmpty(room.TeacherSessionId) &&
-        room.TeacherSessionId == Context.ConnectionId;
+        room.TeacherSessionId == Context.ConnectionId &&
+        SignedInUser.CanTeach(room.OwnerId, CurrentUser, Auth);
 
     private static ParticipantJoined ToParticipantJoined(Student student) => new()
     {
