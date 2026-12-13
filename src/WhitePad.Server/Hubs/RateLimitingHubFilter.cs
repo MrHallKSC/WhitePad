@@ -15,11 +15,13 @@ public sealed class RateLimitingHubFilter : IHubFilter
     // client batches points every 50ms = 20 batches/sec, ~1200/min when
     // drawing continuously); we give them generous headroom.
     private static readonly IReadOnlyDictionary<string, int> MethodLimits =
-        new Dictionary<string, int>(StringComparer.Ordinal)
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
             ["CreateRoom"] = 5,
             ["CreateRoomWithCode"] = 5,
             ["JoinRoomAsStudent"] = 10,
+            ["ResumeStudentSession"] = 20,
+            ["RequestSpotlightBoard"] = 10,
             ["JoinRoomAsTeacher"] = 10,
             ["NewJoinCode"] = 10,
             ["SendStrokeBatch"] = 2400,
@@ -45,7 +47,7 @@ public sealed class RateLimitingHubFilter : IHubFilter
         var method = invocationContext.HubMethodName;
         var connectionId = invocationContext.Context.ConnectionId;
         var limit = MethodLimits.GetValueOrDefault(method, DefaultLimit);
-        var key = $"{connectionId}:{method}";
+        var key = $"{connectionId}:{method.ToUpperInvariant()}";
         var counter = _counters.GetOrAdd(key, _ => new SlidingWindowCounter());
 
         if (!counter.TryAcquire(limit, Window))

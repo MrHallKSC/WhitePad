@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
 using WhitePad.Server.Auth;
 using WhitePad.Server.Hubs;
@@ -16,6 +15,7 @@ builder.Services.AddSingleton<MetricsHubFilter>();
 builder.Services.AddSignalR(options =>
 {
     // Rate limiting first, so calls it rejects aren't counted.
+    options.MaximumReceiveMessageSize = 32 * 1024;
     options.AddFilter<RateLimitingHubFilter>();
     options.AddFilter<MetricsHubFilter>();
 });
@@ -42,19 +42,15 @@ builder.Services.AddSingleton(sp => new BoardPictureStore(
         : Path.Combine(Path.GetDirectoryName(Path.Combine(builder.Environment.ContentRootPath, roomStateFile))!, "pictures"),
     sp.GetRequiredService<ILogger<BoardPictureStore>>()));
 
-// Trust forwarded headers from Cloudflare Tunnel / reverse proxy
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+DeploymentSecurity.Configure(builder);
 
 // School sign-in (Microsoft Entra ID). Off unless Auth:Mode is set; see docs/DEPLOY-IIS.md.
 var auth = builder.AddWhitePadAuth();
 
 var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()
-    ?? ["http://localhost:5173", "https://localhost:5173"];
+    ?? (builder.Environment.IsProduction()
+        ? [$"https://{builder.Configuration["PublicHostname"]}"]
+        : ["http://localhost:5173", "https://localhost:5173"]);
 
 builder.Services.AddCors(options =>
 {
@@ -69,7 +65,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-app.UseForwardedHeaders();
+app.UseDeploymentSecurity(allowedOrigins);
 app.UseCors();
 
 if (!app.Environment.IsProduction())

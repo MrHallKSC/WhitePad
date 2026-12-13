@@ -14,10 +14,12 @@ class MemoryStorage implements Storage {
 describe('staff code helpers', () => {
   it('remembers and forgets the code', () => {
     const storage = new MemoryStorage();
+    storage.setItem('whitepad.staffCode', 'legacy');
     expect(readRememberedStaffCode(storage)).toBe('');
     rememberStaffCode('Blue-Kite-42', storage);
     expect(readRememberedStaffCode(storage)).toBe('Blue-Kite-42');
     rememberStaffCode(null, storage);
+    storage.setItem('whitepad.staffCode', 'legacy');
     expect(readRememberedStaffCode(storage)).toBe('');
   });
 

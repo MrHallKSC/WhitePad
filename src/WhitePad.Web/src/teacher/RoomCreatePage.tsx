@@ -27,7 +27,7 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
   const [error, setError] = useState<string | null>(null);
   const [staffCodeRequired, setStaffCodeRequired] = useState(false);
   const [staffCode, setStaffCode] = useState(readRememberedStaffCode);
-  const [rememberCode, setRememberCode] = useState(true);
+  const [rememberCode, setRememberCode] = useState(() => !!readRememberedStaffCode());
   // Null until the server has said how rooms are created.
   const [loadedSettings, setLoadedSettings] = useState<ServerSettings | null>(null);
   const settings = loadedSettings ?? DEFAULT_SERVER_SETTINGS;
@@ -109,6 +109,7 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
       setError(message ?? 'Failed to create room. Please try again.');
       setIsCreating(false);
 
+    } finally {
       if (connection) {
         await connection.stop();
       }

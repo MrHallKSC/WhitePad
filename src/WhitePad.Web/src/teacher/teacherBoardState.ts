@@ -70,7 +70,7 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
     };
   }
 
-  const existing = board.strokes[batch.strokeId];
+  const existing = Object.prototype.hasOwnProperty.call(board.strokes, batch.strokeId) ? board.strokes[batch.strokeId] : undefined;
   const nextStroke: StrokeBatch = existing
     ? {
         ...existing,
@@ -121,7 +121,7 @@ export function applyShapeToBoard(board: TeacherBoardState, shapeDrawn: ShapeDra
       ...board.shapes,
       [shape.shapeId]: shape,
     },
-    drawOrder: board.shapes[shape.shapeId] ? board.drawOrder : [...board.drawOrder, shape.shapeId],
+    drawOrder: Object.prototype.hasOwnProperty.call(board.shapes, shape.shapeId) ? board.drawOrder : [...board.drawOrder, shape.shapeId],
     backgroundType: shape.backgroundType ?? board.backgroundType,
     paperColor: shape.paperColor ?? board.paperColor,
   };

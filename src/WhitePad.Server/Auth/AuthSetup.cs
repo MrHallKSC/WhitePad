@@ -98,6 +98,7 @@ public static class AuthSetup
             // the hub), so another page can't act as a signed-in teacher.
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             // A school day; signing in again is silent on school devices anyway.
             options.ExpireTimeSpan = TimeSpan.FromHours(12);
             options.SlidingExpiration = true;
@@ -119,7 +120,7 @@ public static class AuthSetup
                 {
                     context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                         .CreateLogger("WhitePad.Auth")
-                        .LogWarning(context.Failure, "Microsoft sign-in failed");
+                        .LogWarning("Microsoft sign-in failed ({FailureType})", context.Failure?.GetType().Name);
                     context.Response.Redirect("/auth/failed");
                 }
                 context.HandleResponse();

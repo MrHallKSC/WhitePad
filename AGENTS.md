@@ -120,7 +120,7 @@ Production-like: `cd src/WhitePad.Web && npm run build` (outputs to
 `../WhitePad.Server/wwwroot/`), then `dotnet run` in `src/WhitePad.Server`.
 
 Docker: `docker build -t whitepad .` then
-`docker run -p 8080:8080 -e PublicHostname=<host> -e Room__StaffCode=<code> -v <dir>:/app/data whitepad`.
+`docker run -p 8080:8080 -e KnownProxies__0=<proxy-ip> -e PublicHostname=<host> -e Room__StaffCode=<code> -v <dir>:/app/data whitepad`.
 `PublicHostname` goes into join links/QR codes; `Room__StaffCode` (optional) is needed to
 create rooms; `/app/data` holds saved rooms.
 Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.

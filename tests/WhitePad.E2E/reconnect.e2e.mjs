@@ -185,6 +185,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
     await step('Teacher creates a room (staff code needed; a wrong one is refused) and opens the boards', async () => {
       await teacher.goto(`${proxies.teacher.origin}/teacher`);
       await teacher.locator('#roomName').fill('E2E reconnect');
+      if (await teacher.getByLabel('Remember on this computer').isChecked()) throw new Error('staff code storage should be opt-in');
       await teacher.locator('#staffCode').fill('wrong-code');
       await teacher.getByRole('button', { name: 'Create room' }).click();
       await teacher.locator('.error-message', { hasText: "isn't right" }).waitFor({ timeout: 5000 });

@@ -3,10 +3,11 @@
  * (Room:StaffCode on the server). The teacher can have this browser remember it.
  */
 
-const STORAGE_KEY = 'whitepad.staffCode';
+const STORAGE_KEY = 'whitepad.staffCode.optIn';
 
 export function readRememberedStaffCode(storage: Storage = window.localStorage): string {
   try {
+    storage.removeItem('whitepad.staffCode'); // Earlier releases remembered codes by default.
     return storage.getItem(STORAGE_KEY) ?? '';
   } catch {
     return '';

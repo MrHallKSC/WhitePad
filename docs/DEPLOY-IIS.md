@@ -5,9 +5,12 @@ runs in **IIS on a Windows server**, the same way as the school's other
 in-house ASP.NET Core apps: one IIS site, a gMSA as the app pool identity, a
 win-acme certificate, and server-only settings in `appsettings.Production.json`.
 
-School sign-in (Microsoft Entra ID) is built in but **off** until the settings
-below turn it on. Without it, WhitePad works as it does on the test server
-(staff code, typed names).
+Register Entra first (section 7). The School profile requires Microsoft sign-in for staff and pupils.
+For an existing installation, set `Deployment` to `School`, `Auth:Mode` to `Entra`,
+`Auth:AllowAnonymousStudents` to `false`, and verify the IDs, exact HTTPS origin,
+host and absolute storage paths before publishing. Exclude query strings from
+IIS and proxy logs because join links contain credentials. Verify inherited
+permissions on existing rooms, pictures and keys after setup.
 
 The scripts are in `tools/`:
 
@@ -43,7 +46,7 @@ from the server, tenant or client ids, or certificate thumbprints.
 On the server, as an administrator, from a copy of the repo's `tools` folder:
 
 ```powershell
-.\New-WhitePadSite.ps1 -HostName whitepad.<school domain> -Identity '<DOMAIN>\gmsa-whitepad$'
+.\New-WhitePadSite.ps1 -HostName whitepad.<school domain> -Identity '<DOMAIN>\gmsa-whitepad$' -TenantId <tenant-id> -ClientId <client-id>
 ```
 
 This creates:
@@ -60,7 +63,7 @@ This creates:
   gMSA, Administrators and SYSTEM can read it: saved rooms contain room and
   student tokens.
 - `C:\inetpub\WhitePad\appsettings.Production.json` (only if missing) with the
-  host name, the data paths and sign-in off. Edit it on the server for
+  host name, the data paths and required Entra sign-in. Edit it on the server for
   anything else (section 6). It is never overwritten by a deployment.
 
 ## 3. Certificate, HTTPS binding and DNS
@@ -117,9 +120,9 @@ gMSA can write to); turn it off again afterwards.
 | `Room:StateFile` | `data/rooms.json` | Saved rooms; the site script points it at `C:\ProgramData\WhitePad\rooms.json` |
 | `Room:StaffCode` | empty | Code teachers type to start a room, when school sign-in is off |
 | `DataProtection:KeysPath` | | Folder for the keys that encrypt sign-in cookies (encrypted with DPAPI on Windows). Without it everyone is signed out whenever the app restarts |
-| `Auth:Mode` | `None` | `None` (no sign-in), `Entra` (school Microsoft accounts). `Dev` is for development machines only and refuses to start outside Development |
+| `Auth:Mode` | `Entra` | `None` (no sign-in), `Entra` (school Microsoft accounts). `Dev` is for development machines only and refuses to start outside Development |
 | `Auth:TeacherRole` | `Teacher` | The Entra app role that may start rooms |
-| `Auth:AllowAnonymousStudents` | `true` | Students who aren't signed in can still join with a typed name |
+| `Auth:AllowAnonymousStudents` | `false` | Required for School |
 | `Auth:AppTokenDays` | `30` | How long the iPad app stays signed in before asking again (1 to 365 days) |
 | `AzureAd:TenantId`, `AzureAd:ClientId` | | From the Entra app registration (section 7) |
 | `SchoolData:Enabled` | `false` | Class lists and other school data features (Stage 11, not built yet) |
@@ -164,12 +167,7 @@ What changes:
     removing someone's account or their Student role stops new sign-ins, and
     their app sign-in ends within those 30 days.
   - Nothing more to register in Entra: the app uses the server's own sign-in.
-  - Older versions of the app don't sign in; their pupils type a name.
-
-  Keep `Auth:AllowAnonymousStudents` at `true` until every iPad has app 0.3.0
-  or later; setting it to `false` turns away anyone who isn't signed in.
-
-To switch sign-in off again, set `Auth:Mode` back to `None`.
+  - Use a sign-in capable iPad app. Anonymous joining is unavailable at school.
 
 ## Trying sign-in without Entra
 

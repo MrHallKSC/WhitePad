@@ -108,13 +108,16 @@ Open:
 
 ```bash
 docker build -t whitepad .
-docker run -p 8080:8080 -e PublicHostname=your.host.name \
+docker run -p 8080:8080 -e KnownProxies__0=192.0.2.10 -e PublicHostname=your.host.name \
   -e Room__StaffCode=choose-a-code \
   -v /path/to/appdata/whitepad:/app/data whitepad
 ```
 
 The container serves HTTP on port 8080 (put HTTPS in front of it, e.g. a
-Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
+Cloudflare tunnel). Before upgrading, replace the example `KnownProxies__0`
+with the immediate reverse proxy IP. Have the proxy overwrite forwarded headers
+including `X-Forwarded-Proto: https` and restrict container access to that proxy.
+The Standalone image rejects plain HTTP except for `/health`. `PublicHostname` is the address put in join links and QR
 codes. `Room__StaffCode` (optional, recommended on a public server) is the code
 teachers type to create a room. `SchoolData__Enabled` (off by default) is for the school server:
 class lists and school sign-in, shown greyed out until it is on (and those features are built). Rooms are saved in `/app/data` (mount a volume there) so a restart or

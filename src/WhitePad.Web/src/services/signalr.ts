@@ -17,6 +17,6 @@ export function createSignalRConnection(hubUrl: string): signalR.HubConnection {
   return new signalR.HubConnectionBuilder()
     .withUrl(hubUrl)
     .withAutomaticReconnect(keepRetrying)
-    .configureLogging(signalR.LogLevel.Information)
+    .configureLogging(signalR.LogLevel.None)
     .build();
 }

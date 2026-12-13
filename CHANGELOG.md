@@ -7,6 +7,13 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.20.0] - 2026-12-13
+
+- Require Entra at school. Keep staff-code testing separate with opt-in code storage.
+- Require production HTTPS and restrict proxies and browser hub origins. Set
+  `KnownProxies__0` before upgrading a tunnel deployment (see README).
+- Limit drawing messages and reduce sensitive logging.
+
 ## [0.19.0] - 2026-12-13
 
 ### Changed

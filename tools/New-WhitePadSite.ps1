@@ -27,9 +27,6 @@
     pool settings and folder permissions). ASCII only.
 
 .EXAMPLE
-    .\New-WhitePadSite.ps1 -HostName whitepad.example.sch.uk -Identity 'SCHOOL\gmsa-whitepad$'
-
-.EXAMPLE
     # With school sign-in, once the Entra app is registered (New-EntraAppRegistration.ps1):
     .\New-WhitePadSite.ps1 -HostName whitepad.example.sch.uk -Identity 'SCHOOL\gmsa-whitepad$' `
         -AuthMode Entra -TenantId <tenant id> -ClientId <client id>
@@ -39,7 +36,7 @@ param(
     [Parameter(Mandatory = $true)][string] $HostName,
     [Parameter(Mandatory = $true)][string] $Identity,
     [int]    $HttpPort = 8110,
-    [ValidateSet('None', 'Entra')][string] $AuthMode = 'None',
+    [ValidateSet('Entra')][string] $AuthMode = 'Entra',
     [string] $TenantId = 'FILL-IN',
     [string] $ClientId = 'FILL-IN',
     [string] $SitePath = 'C:\inetpub\WhitePad',
@@ -49,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module WebAdministration
 $name = 'WhitePad'
 
-if ($AuthMode -eq 'Entra' -and ($TenantId -eq 'FILL-IN' -or $ClientId -eq 'FILL-IN')) {
+if (-not ($TenantId -as [guid]) -or -not ($ClientId -as [guid]) -or [guid]$TenantId -eq [guid]::Empty -or [guid]$ClientId -eq [guid]::Empty) {
     throw "-AuthMode Entra needs -TenantId and -ClientId (from New-EntraAppRegistration.ps1)."
 }
 
@@ -98,23 +95,27 @@ if (-not (Get-Website -Name $name -ErrorAction SilentlyContinue)) {
 # Site folder readable by the app pool identity, Administrators and SYSTEM only (not inherited from C:\inetpub,
 # which lets every local user read). Data folder (saved rooms with their tokens, sign-in keys) writable by it alone.
 & icacls $SitePath /inheritance:r /grant:r "${Identity}:(OI)(CI)RX" "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not set WhitePad folder permissions." }
 $backupRoot = Join-Path (Split-Path $SitePath -Parent) 'WhitePad-backups'
 New-Item -ItemType Directory -Force $backupRoot | Out-Null
 & icacls $backupRoot /inheritance:r /grant:r "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not set WhitePad folder permissions." }
 New-Item -ItemType Directory -Force (Join-Path $DataPath 'keys') | Out-Null
 & icacls $DataPath /inheritance:r /grant:r "${Identity}:(OI)(CI)M" "BUILTIN\Administrators:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not set WhitePad folder permissions." }
 
 $prod = Join-Path $SitePath 'appsettings.Production.json'
 if (-not (Test-Path $prod)) {
     $json = @'
 {
+  "Deployment": "School",
   "Logging": { "LogLevel": { "Default": "Warning", "Microsoft.AspNetCore": "Warning", "Microsoft.AspNetCore.SignalR": "Warning" } },
   "AllowedHosts": "__HOST__;localhost;127.0.0.1",
   "AllowedOrigins": [ "https://__HOST__" ],
   "PublicHostname": "__HOST__",
   "Room": { "StateFile": "__DATA__\\rooms.json", "StaffCode": "" },
   "DataProtection": { "KeysPath": "__DATA__\\keys" },
-  "Auth": { "Mode": "__MODE__", "TeacherRole": "Teacher", "AllowAnonymousStudents": true },
+  "Auth": { "Mode": "__MODE__", "TeacherRole": "Teacher", "AllowAnonymousStudents": false },
   "AzureAd": {
     "Instance": "https://login.microsoftonline.com/",
     "TenantId": "__TENANT__",
