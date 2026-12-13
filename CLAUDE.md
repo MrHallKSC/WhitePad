@@ -51,13 +51,17 @@ teacher clear controls). Stage 4 has shipped:
   Entra / Dev (development stand-in, refused outside Development). Teachers need the
   `Auth:TeacherRole` app role to start rooms (staff code then unused) and to reopen their
   room (`Room.OwnerId`); signed-in students join under their account name; anonymous
-  students allowed unless `Auth:AllowAnonymousStudents` is false (keep it on until the
-  iPad app signs in). Server: `Auth/`; web: `shared/account.ts`
+  students allowed unless `Auth:AllowAnonymousStudents` is false (keep it on until every
+  iPad has app 0.3.0+). Server: `Auth/`; web: `shared/account.ts`
+- iPad app sign-in (app 0.3.0): the server's sign-in page in Apple's sign-in sheet
+  (`/auth/app/start`, PKCE), swapped for a 30-day app token (`/auth/app/token`,
+  `Auth/AppSignIn.cs`) kept in the keychain and sent as a bearer header to the hub.
+  Only when the server has sign-in on; otherwise the typed-name join as before.
+  iPad: `Models/SchoolSignIn.swift`, `Features/Join/JoinScreenModel.swift`
 - IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1`,
   `tools/Publish-WhitePad.ps1`, `tools/New-EntraAppRegistration.ps1`, `docs/DEPLOY-IIS.md`
 
-**Next**: deploy to the school server (IIS) and switch on Entra sign-in there; Microsoft sign-in
-in the iPad app; school data, e.g. class picker and class lists (Stage 11, needs the school
+**Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
 
 ### Running the application
@@ -136,7 +140,8 @@ for the status page (`Monitoring/MetricsHubFilter`, `ServerMetrics`).
 src/WhitePad.Server/          ASP.NET Core + SignalR
   Program.cs                  setup (SignalR, CORS, forwarded headers, hosted services, sign-in)
   Auth/                       school sign-in (off by default): AuthSettings (Auth:Mode), AuthSetup
-                              (Entra via Microsoft.Identity.Web, Dev stand-in, /api/me, /auth/*), SignedInUser
+                              (Entra via Microsoft.Identity.Web, Dev stand-in, /api/me, /auth/*), SignedInUser,
+                              AppSignIn (iPad app tokens)
   Hubs/WhiteboardHub.cs       all hub methods (rooms, joining/resume, strokes, teacher controls)
   Hubs/IWhiteboardClient.cs   strongly-typed client events
   Services/                   InMemoryRoomStateManager, RoomPersistenceService + RoomStore,

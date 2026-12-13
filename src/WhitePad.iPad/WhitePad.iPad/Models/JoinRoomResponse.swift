@@ -11,4 +11,6 @@ struct JoinRoomResponse: Codable, Equatable {
     /// The room's current join token (server 0.9.0+); changes when the teacher makes a new join code.
     let joinToken: String?
     let error: String?
+    /// Server 0.14.0+ with school sign-in on: this student has to sign in to join.
+    var signInRequired: Bool? = nil
 }

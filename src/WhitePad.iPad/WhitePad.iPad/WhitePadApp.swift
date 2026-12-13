@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct WhitePadApp: App {
-    @StateObject private var appRouter = AppRouter()
+    @StateObject private var appRouter = AppRouter(accounts: KeychainSchoolAccountStore())
 
     var body: some Scene {
         WindowGroup {

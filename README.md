@@ -42,7 +42,7 @@ Deployment and housekeeping
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
 - Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
 - Teacher dashboard with the boards front and centre: one top bar for every control, tiles in three sizes, sort and confidence filter, a large view to step through the class, a join screen for the projector, hide names for projecting, and downloads (one board as a PNG, or all boards as a zip)
-- School sign-in with Microsoft (Entra ID) and an IIS deployment kit for the school server, both off until switched on (`docs/DEPLOY-IIS.md`)
+- School sign-in with Microsoft (Entra ID) on the web and in the iPad app, and an IIS deployment kit for the school server, both off until switched on (`docs/DEPLOY-IIS.md`)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack

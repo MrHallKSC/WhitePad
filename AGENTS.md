@@ -159,7 +159,8 @@ dotnet run
 WhitePad.Server/
 ├── Program.cs                    # Entry point, Kestrel + SignalR setup
 ├── appsettings.json              # Configuration
-├── Auth/                         # School sign-in, off by default (Auth:Mode; docs/DEPLOY-IIS.md)
+├── Auth/                         # School sign-in, off by default (Auth:Mode; docs/DEPLOY-IIS.md);
+│                                 #   AppSignIn.cs: iPad app sign-in and its tokens
 ├── Models/
 │   ├── Room.cs                   # Room state with participants
 │   ├── Student.cs                # Student participant info

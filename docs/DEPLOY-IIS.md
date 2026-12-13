@@ -120,6 +120,7 @@ gMSA can write to); turn it off again afterwards.
 | `Auth:Mode` | `None` | `None` (no sign-in), `Entra` (school Microsoft accounts). `Dev` is for development machines only and refuses to start outside Development |
 | `Auth:TeacherRole` | `Teacher` | The Entra app role that may start rooms |
 | `Auth:AllowAnonymousStudents` | `true` | Students who aren't signed in can still join with a typed name |
+| `Auth:AppTokenDays` | `30` | How long the iPad app stays signed in before asking again (1 to 365 days) |
 | `AzureAd:TenantId`, `AzureAd:ClientId` | | From the Entra app registration (section 7) |
 | `SchoolData:Enabled` | `false` | Class lists and other school data features (Stage 11, not built yet) |
 
@@ -152,10 +153,21 @@ What changes:
 - **Students** on the web are signed in silently when possible and join under
   their account name, with no name to type. If silent sign-in isn't possible
   they can type a name as before, or tap "Sign in with school account".
-- **The iPad app** doesn't sign in yet (that comes later, with Microsoft sign-in
-  in the app), so its students type a name. Keep `Auth:AllowAnonymousStudents`
-  at `true` until the app signs in; setting it to `false` turns away anyone who
-  isn't signed in, including the iPad app.
+- **The iPad app** (0.3.0 or later) shows "Sign in with school account" when
+  a pupil opens a join link. It opens the same Microsoft sign-in in Apple's
+  sign-in sheet; afterwards the app remembers the account on that iPad and
+  joins straight away under the pupil's name, with nothing to type.
+  - It stays signed in for `Auth:AppTokenDays` (30 days), then asks again. A
+    pupil signed in to Microsoft in Safari, or through the school's device
+    management (Microsoft Enterprise SSO plug-in in Intune), usually just
+    confirms. The sign-in isn't stored on the server, so it can't be cut short:
+    removing someone's account or their Student role stops new sign-ins, and
+    their app sign-in ends within those 30 days.
+  - Nothing more to register in Entra: the app uses the server's own sign-in.
+  - Older versions of the app don't sign in; their pupils type a name.
+
+  Keep `Auth:AllowAnonymousStudents` at `true` until every iPad has app 0.3.0
+  or later; setting it to `false` turns away anyone who isn't signed in.
 
 To switch sign-in off again, set `Auth:Mode` back to `None`.
 

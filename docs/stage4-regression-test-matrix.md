@@ -165,13 +165,13 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 1. On a staff laptop already signed in to Microsoft, open WhitePad.
 2. Start a room; refresh the dashboard; More → Sign out, then open the dashboard link again.
 3. On a school iPad in Safari, scan the QR code (signed in to Microsoft, then not).
-4. Join from the iPad app.
+4. Join from the iPad app (0.3.0+): Sign in with school account; then leave and open the join link again.
 5. Open the start page signed in as a pupil.
 - Expected:
 1. Signed in with no sign-in page; no staff code asked for.
 2. The refresh reopens the room; after signing out, "Sign in to open this room".
 3. Signed in: joins straight away under the pupil's real name. Not signed in: the name form with "Sign in with school account".
-4. The app joins with a typed name (while `Auth:AllowAnonymousStudents` is on).
+4. Apple's sign-in sheet shows Microsoft sign-in (or just a confirm when already signed in); the app joins under the pupil's real name. Opening a link again joins straight away; Sign out on the join screen forgets the account.
 5. "Only staff can start rooms."
 
 ## Quick Smoke Sequence
