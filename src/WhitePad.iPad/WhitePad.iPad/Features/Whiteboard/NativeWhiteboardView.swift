@@ -30,6 +30,7 @@ struct NativeWhiteboardView: View {
     /// drawing has the student's attention.
     @State private var isInking = false
     @State private var inkRestoreTask: Task<Void, Never>?
+    @FocusState private var isAnswerFocused: Bool
 
     // Kept on this iPad across rooms.
     @AppStorage("whitepad.leftHanded") private var leftHanded = false
@@ -47,11 +48,21 @@ struct NativeWhiteboardView: View {
                 // The paper runs under the status bar; the controls stay clear of it.
                 .ignoresSafeArea()
 
+            if isTyping {
+                typedAnswer
+            }
+
             chrome
                 .opacity(isInking ? 0.12 : 1)
                 .allowsHitTesting(!isInking)
 
-            if session.isLocked {
+            if let endsAt = session.pensDownCountdownEndsAt {
+                countdownCard(endsAt: endsAt)
+            }
+
+            if session.isPensDown {
+                pensDownOverlay
+            } else if session.isLocked {
                 lockedOverlay
             }
         }
@@ -87,11 +98,17 @@ struct NativeWhiteboardView: View {
                 lastShape = newTool
             }
         }
-        .onChange(of: session.isLocked) { _, isLocked in
-            if isLocked {
+        .onChange(of: session.isInputBlocked) { _, isBlocked in
+            if isBlocked {
                 openPanel = nil
                 endInking(immediately: true)
+                // Put the keyboard away so the whole answer shows.
+                isAnswerFocused = false
             }
+        }
+        .onChange(of: session.inputMode) { _, mode in
+            openPanel = nil
+            isAnswerFocused = mode == .type && !session.isInputBlocked
         }
         .onChange(of: fadeWhileDrawing) { _, isOn in
             if !isOn {
@@ -103,13 +120,15 @@ struct NativeWhiteboardView: View {
                 showDemo(demoScene)
             }
         }
-        .alert("Clear your board?", isPresented: $isClearConfirmationVisible) {
+        .alert(isTyping ? "Clear your typing?" : "Clear your board?", isPresented: $isClearConfirmationVisible) {
             Button("Cancel", role: .cancel) { }
             Button("Clear", role: .destructive) {
                 clearBoard()
             }
         } message: {
-            Text("This removes your drawing from your iPad and the teacher view.")
+            Text(isTyping
+                ? "This removes your typed answer from your iPad and the teacher view."
+                : "This removes your drawing from your iPad and the teacher view.")
         }
     }
 
@@ -135,7 +154,7 @@ struct NativeWhiteboardView: View {
 
             Group {
                 if railCollapsed {
-                    CollapsedRail(currentTool: currentTool, currentColor: currentColor, leftHanded: leftHanded) {
+                    CollapsedRail(currentTool: currentTool, currentColor: currentColor, leftHanded: leftHanded, isTyping: isTyping) {
                         railCollapsed = false
                     }
                     .transition(.scale(scale: 0.8, anchor: leftHanded ? .trailing : .leading).combined(with: .opacity))
@@ -151,6 +170,10 @@ struct NativeWhiteboardView: View {
                         leftHanded: leftHanded,
                         canUndo: !drawOrder.isEmpty,
                         canRedo: !undoneItems.isEmpty,
+                        isTyping: isTyping,
+                        onInputModeChange: { mode in
+                            Task { await session.setInputMode(mode) }
+                        },
                         onUndo: undoLastItem,
                         onRedo: redoLastItem,
                         onCollapse: {
@@ -161,8 +184,8 @@ struct NativeWhiteboardView: View {
                     .transition(.scale(scale: 0.8, anchor: leftHanded ? .trailing : .leading).combined(with: .opacity))
                 }
             }
-            .disabled(session.isLocked)
-            .opacity(session.isLocked ? 0.45 : 1)
+            .disabled(session.isInputBlocked)
+            .opacity(session.isInputBlocked ? 0.45 : 1)
 
             if !leftHanded { Spacer(minLength: 0) }
         }
@@ -211,8 +234,8 @@ struct NativeWhiteboardView: View {
         .floatingGlassSurface(cornerRadius: 27, interactive: true)
         .accessibilityLabel("How are you feeling?")
         .accessibilityValue(session.confidenceLevel.label)
-        .disabled(session.isLocked)
-        .opacity(session.isLocked ? 0.45 : 1)
+        .disabled(session.isInputBlocked)
+        .opacity(session.isInputBlocked ? 0.45 : 1)
         .popover(
             isPresented: Binding(
                 get: { openPanel == .confidence },
@@ -232,9 +255,9 @@ struct NativeWhiteboardView: View {
             Button(role: .destructive) {
                 isClearConfirmationVisible = true
             } label: {
-                Label("Clear Board", systemImage: "trash")
+                Label(isTyping ? "Clear Typing" : "Clear Board", systemImage: "trash")
             }
-            .disabled(session.isLocked || drawOrder.isEmpty)
+            .disabled(session.isInputBlocked || (isTyping ? session.text.isEmpty : drawOrder.isEmpty))
 
             Section {
                 Toggle(isOn: $leftHanded) {
@@ -321,7 +344,7 @@ struct NativeWhiteboardView: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(session.hasAnswered ? .green : .accentColor)
-            .disabled(session.isLocked)
+            .disabled(session.isInputBlocked)
         }
         .padding(.leading, 18)
         .padding(.trailing, 10)
@@ -338,12 +361,12 @@ struct NativeWhiteboardView: View {
     }
 
     private func toggleEraser() {
-        guard !session.isLocked else { return }
+        guard !session.isInputBlocked, !isTyping else { return }
         currentTool = currentTool == .eraser ? (previousTool == .eraser ? .pen : previousTool) : .eraser
     }
 
     private func swapToPreviousTool() {
-        guard !session.isLocked else { return }
+        guard !session.isInputBlocked, !isTyping else { return }
         currentTool = previousTool
     }
 
@@ -440,13 +463,13 @@ struct NativeWhiteboardView: View {
                 DrawingInputView { event in
                     handleInput(event, canvasSize: canvasGeometry.size)
                 }
-                .allowsHitTesting(!session.isLocked)
+                .allowsHitTesting(!session.isInputBlocked && !isTyping)
             }
         }
     }
 
     private func handleInput(_ event: DrawingInputEvent, canvasSize: CGSize) {
-        guard !session.isLocked else {
+        guard !session.isInputBlocked else {
             // Locked mid-stroke: keep what was drawn so far, drop any shape preview.
             predictedPoints = []
             shapeDraft = nil
@@ -526,6 +549,127 @@ struct NativeWhiteboardView: View {
         }
     }
 
+    private var isTyping: Bool { session.inputMode == .type }
+
+    // MARK: - Typing and Pens down
+
+    /// The typed answer, on the student's paper colour, covering the drawing
+    /// (as the teacher's tile does). Read-only text when locked or pens are
+    /// down: still readable, and it scrolls, so the student can explain it.
+    private var typedAnswer: some View {
+        ZStack(alignment: .topLeading) {
+            Color(hex: currentPaperColor.hex)
+                .ignoresSafeArea()
+
+            Group {
+                if session.isInputBlocked {
+                    ScrollView {
+                        Text(session.text.isEmpty ? " " : session.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 8)
+                    }
+                } else {
+                    TextEditor(text: Binding(
+                        get: { session.text },
+                        set: { session.updateText($0) }
+                    ))
+                    .focused($isAnswerFocused)
+                    .scrollContentBackground(.hidden)
+                    .overlay(alignment: .topLeading) {
+                        if session.text.isEmpty {
+                            Text("Type your answer…")
+                                .foregroundStyle(Color.black.opacity(0.35))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
+            .font(.system(size: 28))
+            .lineSpacing(6)
+            .foregroundStyle(Color(red: 0.07, green: 0.09, blue: 0.15))
+            .tint(.accentColor)
+            .padding(.top, session.currentQuestion?.isEmpty == false ? 110 : 82)
+            // Clear of the tool rail on one side and the corner buttons on the other.
+            .padding(.leading, leftHanded ? 40 : 104)
+            .padding(.trailing, leftHanded ? 104 : 40)
+            // Clear of the lock and Pens down notes at the bottom.
+            .padding(.bottom, 96)
+            .accessibilityLabel("Your typed answer")
+        }
+    }
+
+    /// The teacher pressed Pens down with the countdown on: the student can
+    /// keep working until it ends (touches pass straight through).
+    private func countdownCard(endsAt: Date) -> some View {
+        VStack {
+            Spacer()
+
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                let secondsLeft = max(1, Int(ceil(endsAt.timeIntervalSince(context.date))))
+                HStack(spacing: 14) {
+                    Text("\(secondsLeft)")
+                        .font(.system(size: 26, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 48, minHeight: 48)
+                        .background(Circle().fill(Color.orange))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pens down soon")
+                            .font(.title3.weight(.bold))
+                        Text("Finish your answer")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 24)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.background))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.orange, lineWidth: 2))
+                .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Pens down in \(secondsLeft) seconds. Finish your answer.")
+            }
+            .padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    /// Pens down: nothing can be drawn, typed or tapped, but the answer stays
+    /// clear to read, so the student can explain it when the teacher asks.
+    private var pensDownOverlay: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.06)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { }
+
+            HStack(spacing: 14) {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(Color.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pens down")
+                        .font(.title2.weight(.bold))
+                    Text("Eyes on your teacher")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.background))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.orange, lineWidth: 2))
+            .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
+            .padding(.bottom, 24)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
     private var lockedOverlay: some View {
         VStack {
             Spacer()
@@ -533,7 +677,7 @@ struct NativeWhiteboardView: View {
             HStack(spacing: 12) {
                 Image(systemName: "lock.fill")
                     .font(.headline)
-                Text("Drawing is locked by your teacher")
+                Text(isTyping ? "Typing is locked by your teacher" : "Drawing is locked by your teacher")
                     .font(.headline.weight(.semibold))
             }
             .foregroundStyle(.primary)
@@ -676,6 +820,11 @@ struct NativeWhiteboardView: View {
     }
 
     private func clearBoard() {
+        if isTyping {
+            Task { await session.clearText() }
+            return
+        }
+
         clearLocalBoard()
 
         Task {
@@ -694,7 +843,7 @@ struct NativeWhiteboardView: View {
     }
 
     private func sendBackgroundUpdate() {
-        guard !session.isLocked else { return }
+        guard !session.isInputBlocked else { return }
 
         send(BoardReplay.backgroundBatch(
             studentId: session.studentId,

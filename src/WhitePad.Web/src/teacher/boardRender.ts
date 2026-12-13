@@ -65,9 +65,15 @@ export function drawPaper(ctx: CanvasRenderingContext2D, board: TeacherBoardStat
   ctx.restore();
 }
 
-/** Draws a whole board (paper, then strokes and shapes in the order drawn) at the given size in device pixels. */
+/** Draws a whole board (paper, then strokes and shapes in the order drawn) at the given size in device pixels.
+ * A student who is typing gets their typed answer instead. */
 export function renderBoard(ctx: CanvasRenderingContext2D, board: TeacherBoardState, width: number, height: number): void {
   ctx.clearRect(0, 0, width, height);
+  if (board.inputMode === 'type') {
+    drawPaper(ctx, { ...board, backgroundType: 'none' }, width, height);
+    drawTypedAnswer(ctx, board.text, width, height);
+    return;
+  }
   drawPaper(ctx, board, width, height);
   const lineWidthScale = Math.max(MIN_LINE_SCALE, boardScale(width));
 
@@ -92,4 +98,84 @@ export function renderBoard(ctx: CanvasRenderingContext2D, board: TeacherBoardSt
     const shape = board.shapes[id];
     if (shape) renderShape(ctx, shape, width, height, { lineWidthScale });
   }
+}
+
+// The app's own font (global.css), so typed answers look as the student typed them.
+const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+const TEXT_COLOR = '#1f2933';
+const LINE_HEIGHT = 1.25;
+
+/**
+ * Splits text into lines no wider than maxWidth (as measured), keeping the
+ * student's line breaks and breaking words too long for a line.
+ */
+export function wrapText(text: string, maxWidth: number, measure: (s: string) => number): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (measure(candidate) <= maxWidth) {
+        line = candidate;
+        continue;
+      }
+      if (line) lines.push(line);
+      // A word wider than the line on its own is broken across lines.
+      let rest = word;
+      while (measure(rest) > maxWidth && rest.length > 1) {
+        let cut = rest.length - 1;
+        while (cut > 1 && measure(rest.slice(0, cut)) > maxWidth) cut--;
+        lines.push(rest.slice(0, cut));
+        rest = rest.slice(cut);
+      }
+      line = rest;
+    }
+    lines.push(line);
+  }
+  // No empty lines at the end (a trailing newline while typing).
+  while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+/**
+ * The typed answer, as large as fits: a one-word answer fills a small tile,
+ * a paragraph shrinks to fit (and is cut off with … if it still doesn't).
+ */
+export function drawTypedAnswer(ctx: CanvasRenderingContext2D, text: string, width: number, height: number): void {
+  const pad = Math.round(Math.min(width, height) * 0.06);
+  const boxWidth = width - pad * 2;
+  const boxHeight = height - pad * 2;
+  ctx.save();
+  ctx.textBaseline = 'top';
+
+  if (!text.trim()) {
+    const size = Math.max(9, Math.round(height * 0.07));
+    ctx.font = `italic ${size}px ${TEXT_FONT}`;
+    ctx.fillStyle = 'rgba(31, 41, 51, 0.45)';
+    ctx.fillText('Typing…', pad, pad);
+    ctx.restore();
+    return;
+  }
+
+  const maxSize = Math.max(10, Math.min(height * 0.2, width * 0.12));
+  const minSize = Math.max(8, height * 0.035);
+  let size = maxSize;
+  let lines: string[] = [];
+  for (;;) {
+    ctx.font = `${Math.round(size)}px ${TEXT_FONT}`;
+    lines = wrapText(text, boxWidth, s => ctx.measureText(s).width);
+    if (lines.length * size * LINE_HEIGHT <= boxHeight || size <= minSize) break;
+    size = Math.max(minSize, size * 0.9);
+  }
+
+  const lineHeight = size * LINE_HEIGHT;
+  const fits = Math.max(1, Math.floor(boxHeight / lineHeight));
+  if (lines.length > fits) {
+    lines = lines.slice(0, fits);
+    lines[fits - 1] = `${lines[fits - 1].replace(/\s*\S?$/, '')}…`;
+  }
+
+  ctx.fillStyle = TEXT_COLOR;
+  lines.forEach((line, i) => ctx.fillText(line, pad, pad + i * lineHeight));
+  ctx.restore();
 }

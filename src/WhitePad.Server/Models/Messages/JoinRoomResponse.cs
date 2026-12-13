@@ -9,6 +9,9 @@ public class JoinRoomResponse
     public RoomSettings? RoomSettings { get; set; }
     public bool IsLocked { get; set; }
     public string? CurrentQuestion { get; set; }
+    // Seconds left before Pens down takes effect (RoomSettings.IsFrozen is
+    // already true while it runs); 0 when there is no countdown.
+    public int FreezeCountdownSeconds { get; set; }
     // The room's current join token, which changes if the teacher makes a new
     // join code: clients keep it for rejoining later.
     public string? JoinToken { get; set; }

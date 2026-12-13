@@ -513,7 +513,16 @@ Each stage includes: goals, deliverables, and "done" criteria.
 
 ---
 
-### Stage 5 — Classroom Controls + Text Input (Planned; partial controls already shipped)
+### Stage 5 — Classroom Controls + Text Input (Mostly done: typed answers and Pens down in server 0.16.0 / iPad app 0.4.0; spotlight and rename to do)
+
+**Shipped (0.16.0)**: draw/type toggle on the tool rail (web and iPad app), typed
+answers on teacher tiles (fitted to the tile), "Pens down" for the whole room
+(answers stay readable, so the teacher can cold-call students to explain them),
+optional 10-second countdown before Pens down. Lock, clear, kick and new join
+code shipped in Stage 4. The large view (Stage 4 dashboard redesign) covers
+most of "spotlight" on the teacher's screen; pushing one board to every student
+is still to do.
+
 **Goals**
 - Add controls that make it classroom-ready
 - Make it safe and manageable (kick, rotate QR)

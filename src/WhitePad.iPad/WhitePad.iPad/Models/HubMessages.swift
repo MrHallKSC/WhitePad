@@ -13,6 +13,18 @@ struct BoardCleared: Decodable, Equatable {
     let studentId: String
 }
 
+struct RoomFrozen: Decodable, Equatable {
+    let isFrozen: Bool
+    /// Seconds students get to finish before pens go down (0 or missing: now).
+    var countdownSeconds: Int? = nil
+}
+
+/// How the student is answering: drawing on the board or typing.
+enum InputMode: String, Equatable {
+    case draw
+    case type
+}
+
 enum ConfidenceLevel: String, CaseIterable, Identifiable {
     case none
     case red

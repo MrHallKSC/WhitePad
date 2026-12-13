@@ -1,4 +1,6 @@
-import { BackgroundType, BoardCleared, PaperColor, Shape, ShapeDrawn, StrokeBatch, StrokeUndone } from '../shared/types/messages';
+import {
+  BackgroundType, BoardCleared, InputMode, PaperColor, Shape, ShapeDrawn, StrokeBatch, StrokeUndone,
+} from '../shared/types/messages';
 
 export type TeacherBoardState = {
   strokes: Record<string, StrokeBatch>;
@@ -6,6 +8,10 @@ export type TeacherBoardState = {
   drawOrder: string[];
   backgroundType: BackgroundType;
   paperColor: PaperColor;
+  /** The student's typed answer (type mode). */
+  text: string;
+  /** Which the student is doing: the tile shows the drawing or the typed answer. */
+  inputMode: InputMode;
 };
 
 export type TeacherBoardStates = Record<string, TeacherBoardState>;
@@ -16,6 +22,8 @@ export const EMPTY_TEACHER_BOARD: TeacherBoardState = {
   drawOrder: [],
   backgroundType: 'none',
   paperColor: 'white',
+  text: '',
+  inputMode: 'draw',
 };
 
 export const ERASER_COLOR_SENTINEL = '__WHITEPAD_ERASER__';
@@ -40,6 +48,8 @@ export function emptyTeacherBoard(): TeacherBoardState {
     drawOrder: [],
     backgroundType: 'none',
     paperColor: 'white',
+    text: '',
+    inputMode: 'draw',
   };
 }
 
@@ -125,13 +135,24 @@ export function applyUndoToBoard(board: TeacherBoardState, message: StrokeUndone
   };
 }
 
+/** A clear wipes the drawing and the typed answer (a student replaying their board resends both). */
 export function applyClearToBoard(board: TeacherBoardState, _message: BoardCleared): TeacherBoardState {
   return {
     ...board,
     strokes: {},
     shapes: {},
     drawOrder: [],
+    text: '',
   };
+}
+
+export function applyTextToBoard(board: TeacherBoardState, text: string): TeacherBoardState {
+  return board.text === text ? board : { ...board, text };
+}
+
+export function applyInputModeToBoard(board: TeacherBoardState, inputMode: string | undefined): TeacherBoardState {
+  const mode: InputMode = inputMode === 'type' ? 'type' : 'draw';
+  return board.inputMode === mode ? board : { ...board, inputMode: mode };
 }
 
 export function updateStudentBoard(

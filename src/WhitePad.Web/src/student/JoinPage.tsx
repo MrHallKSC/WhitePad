@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pensDownFromJoin, type PensDownState } from '../shared/pensDown';
 import { HubConnection } from '@microsoft/signalr';
 import { JoinRoomResponse } from '../shared/types/messages';
 import { HubMethods } from '../shared/constants/hubContract';
@@ -31,6 +32,7 @@ interface JoinPageProps {
     studentSessionToken: string;
     displayName: string;
     isLocked: boolean;
+    pensDown?: PensDownState;
     currentQuestion: string | null;
     joinToken?: string | null;
   }) => void;
@@ -80,6 +82,7 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
         studentSessionToken: response.studentSessionToken!,
         displayName: response.displayName!,
         isLocked: response.isLocked ?? false,
+        pensDown: pensDownFromJoin(response),
         currentQuestion: response.currentQuestion ?? null,
         joinToken: response.joinToken,
       });

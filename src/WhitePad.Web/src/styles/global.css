@@ -778,6 +778,142 @@ body {
   }
 }
 
+/* Type mode: the typed answer fills the page, clear of the tool rail and the
+   top-corner buttons. Large text, on the student's paper colour. */
+.type-area {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  /* Room at the bottom so the last line never sits under the lock or pens-down note. */
+  padding: 84px 96px max(104px, env(safe-area-inset-bottom)) 112px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: white;
+  color: #1f2933;
+  font-family: inherit;
+  font-size: 28px;
+  line-height: 1.4;
+  caret-color: #2563eb;
+}
+
+.type-area.with-question {
+  padding-top: 128px;
+}
+
+.left-handed .type-area {
+  padding-left: 96px;
+  padding-right: 112px;
+}
+
+.type-area::placeholder {
+  color: rgba(31, 41, 51, 0.4);
+}
+
+.type-area[readonly] {
+  cursor: not-allowed;
+}
+
+/* "Pens down": stops all drawing and typing (the tools too) but leaves the
+   answer readable, so a student can explain it when the teacher asks them.
+   The message sits at the bottom, like the lock note, only bigger. */
+.frozen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 24px 24px max(28px, env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.frozen-message {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 26px;
+  border-radius: 22px;
+  background: #fff;
+  border: 2px solid #f59e0b;
+  color: #1f2937;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+}
+
+.frozen-message strong {
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.frozen-message span {
+  font-size: 18px;
+  color: #4b5563;
+}
+
+.frozen-message svg {
+  flex-shrink: 0;
+  color: #b45309;
+}
+
+/* Countdown before "Pens down": where the Pens down card will appear, but it
+   lets touches through so the student can keep writing until it ends. */
+.freeze-countdown {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2400;
+  display: flex;
+  justify-content: center;
+  padding: 24px 24px max(28px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.freeze-countdown-message {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 24px 10px 12px;
+  border-radius: 22px;
+  background: #fff;
+  border: 2px solid #f59e0b;
+  color: #1f2937;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+}
+
+.freeze-countdown-number {
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.freeze-countdown-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.freeze-countdown-text strong {
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.freeze-countdown-text span {
+  font-size: 16px;
+  color: #4b5563;
+}
+
 /* Connection status pill (student canvas and teacher dashboard) */
 .connection-banner {
   position: fixed;

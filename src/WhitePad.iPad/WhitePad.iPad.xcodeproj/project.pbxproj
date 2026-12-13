@@ -43,6 +43,7 @@
 		5A20001C2C0000000000001C /* StrokeGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A20001D2C0000000000001D /* StrokeGeometryTests.swift */; };
 		5A31082C0000000000000108 /* AppVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31092C0000000000000109 /* AppVersionTests.swift */; };
 		5A32072C0000000000000207 /* SchoolSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A32082C0000000000000208 /* SchoolSignInTests.swift */; };
+		5A32092C0000000000000209 /* StudentRoomSessionTypingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A320A2C000000000000020A /* StudentRoomSessionTypingTests.swift */; };
 		5A31042C0000000000000104 /* TouchArbiterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31052C0000000000000105 /* TouchArbiterTests.swift */; };
 		5A2000052C00000000000005 /* DrawingStrokeRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */; };
 		5A31102C0000000000000110 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31112C0000000000000111 /* DemoMode.swift */; };
@@ -100,6 +101,7 @@
 		5A20001D2C0000000000001D /* StrokeGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrokeGeometryTests.swift; sourceTree = "<group>"; };
 		5A31092C0000000000000109 /* AppVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionTests.swift; sourceTree = "<group>"; };
 		5A32082C0000000000000208 /* SchoolSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchoolSignInTests.swift; sourceTree = "<group>"; };
+		5A320A2C000000000000020A /* StudentRoomSessionTypingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentRoomSessionTypingTests.swift; sourceTree = "<group>"; };
 		5A31052C0000000000000105 /* TouchArbiterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchArbiterTests.swift; sourceTree = "<group>"; };
 		5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStrokeRecorderTests.swift; sourceTree = "<group>"; };
 		5A31112C0000000000000111 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 				5A20001D2C0000000000001D /* StrokeGeometryTests.swift */,
 				5A31092C0000000000000109 /* AppVersionTests.swift */,
 				5A32082C0000000000000208 /* SchoolSignInTests.swift */,
+				5A320A2C000000000000020A /* StudentRoomSessionTypingTests.swift */,
 				5A20001B2C0000000000001B /* StudentRoomSessionReconnectTests.swift */,
 				5A2000192C00000000000019 /* BoardReplayTests.swift */,
 				5A31152C0000000000000115 /* DemoModeTests.swift */,
@@ -399,6 +402,7 @@
 				5A20001C2C0000000000001C /* StrokeGeometryTests.swift in Sources */,
 				5A31082C0000000000000108 /* AppVersionTests.swift in Sources */,
 				5A32072C0000000000000207 /* SchoolSignInTests.swift in Sources */,
+				5A32092C0000000000000209 /* StudentRoomSessionTypingTests.swift in Sources */,
 				5A20001A2C0000000000001A /* StudentRoomSessionReconnectTests.swift in Sources */,
 				5A2000182C00000000000018 /* BoardReplayTests.swift in Sources */,
 			);
@@ -543,7 +547,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -568,7 +572,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -593,7 +597,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -619,7 +623,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

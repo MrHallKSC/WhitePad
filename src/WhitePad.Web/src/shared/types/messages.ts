@@ -31,6 +31,8 @@ export interface JoinRoomResponse {
   roomSettings?: RoomSettings;
   isLocked?: boolean;
   currentQuestion?: string | null;
+  /** Seconds left before Pens down takes effect (roomSettings.isFrozen is already true). */
+  freezeCountdownSeconds?: number;
   /** The room's current join token (changes when the teacher makes a new join code). */
   joinToken?: string | null;
   error?: string;
@@ -97,6 +99,29 @@ export interface StudentLocked {
 
 export interface QuestionChanged {
   question: string | null;
+}
+
+/** Drawing or typing the answer. */
+export type InputMode = 'draw' | 'type';
+
+/** Longest typed answer the server keeps (WhiteboardHub.MaxTextLength). */
+export const MAX_TEXT_LENGTH = 2000;
+
+export interface TextUpdate {
+  studentId: string;
+  text: string;
+}
+
+export interface StudentInputModeChanged {
+  studentId: string;
+  inputMode: InputMode;
+}
+
+/** "Pens down": the teacher froze (or unfroze) the room. */
+export interface RoomFrozen {
+  isFrozen: boolean;
+  /** Seconds students get to finish before pens go down (0: straight away). */
+  countdownSeconds?: number;
 }
 
 export interface AnsweredChanged {

@@ -1,13 +1,16 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { PENS_UP, pensDownFromMessage, usePensDownCountdown, type PensDownState } from '../shared/pensDown';
 import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
-import { StrokePoint, StrokeBatch, Shape, QuestionChanged, BackgroundType, PaperColor } from '../shared/types/messages';
+import {
+  StrokePoint, StrokeBatch, Shape, QuestionChanged, BackgroundType, PaperColor, InputMode, RoomFrozen, MAX_TEXT_LENGTH,
+} from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
 import { debugLog } from '../shared/utils/debugLog';
 import { HubEvents, HubMethods } from '../shared/constants/hubContract';
 import Toolbar, { ToolType } from './Toolbar';
-import { CheckIcon, LockIcon } from './icons';
+import { CheckIcon, HandIcon, LockIcon } from './icons';
 import { useStrokeHistory } from './hooks/useStrokeHistory';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
@@ -29,6 +32,8 @@ interface DrawingPageProps {
   displayName: string;
   connection: HubConnection;
   initialIsLocked?: boolean;
+  /** "Pens down" (and any countdown) when the session was (re)confirmed. */
+  initialPensDown?: PensDownState;
   initialQuestion?: string | null;
   // Bumped by StudentApp each time the server (re)confirms this session.
   sessionVersion?: number;
@@ -52,6 +57,8 @@ const REPLAY_CHUNK_POINTS = 200;
 const SAVE_DELAY_MS = 400;
 // How long after the pen lifts the dimmed tools come back.
 const INK_FADE_RESTORE_MS = 700;
+// A typed answer is sent this long after typing pauses.
+const TEXT_SEND_DELAY_MS = 300;
 
 /** The board kept in this browser for the room, ready to use as initial state. */
 function restoreSavedBoard(roomId: string, studentId: string, question: string | null) {
@@ -78,6 +85,8 @@ function restoreSavedBoard(roomId: string, studentId: string, question: string |
     confidence: saved?.confidence ?? 'none',
     // Only still answered if it's the same question.
     hasAnswered: !!saved?.answeredQuestion && saved.answeredQuestion === question,
+    inputMode: (saved?.inputMode === 'type' ? 'type' : 'draw') as InputMode,
+    text: typeof saved?.text === 'string' ? saved.text.slice(0, MAX_TEXT_LENGTH) : '',
   };
 }
 
@@ -86,6 +95,7 @@ function DrawingPage({
   connection,
   roomId,
   initialIsLocked = false,
+  initialPensDown = PENS_UP,
   initialQuestion = null,
   sessionVersion = 0,
 }: DrawingPageProps) {
@@ -121,6 +131,15 @@ function DrawingPage({
   const [confidenceLevel, setConfidenceLevel] = useState<'none' | 'red' | 'amber' | 'green'>(restored.confidence);
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(initialQuestion);
   const [hasAnswered, setHasAnswered] = useState(restored.hasAnswered);
+  // Drawing or typing the answer, and the typed answer.
+  const [inputMode, setInputMode] = useState<InputMode>(restored.inputMode);
+  const [text, setText] = useState(restored.text);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  // "Pens down": the whole room is frozen by the teacher, after a countdown
+  // if the teacher has one on (students keep working while it runs).
+  const [pensDown, setPensDown] = useState<PensDownState>(initialPensDown);
+  const countdownSeconds = usePensDownCountdown(pensDown);
+  const isFrozen = pensDown.isFrozen && countdownSeconds === 0;
 
   const {
     isLocked,
@@ -131,7 +150,8 @@ function DrawingPage({
     resetKey: sessionVersion,
   });
 
-  const isClassroomLocked = isLocked;
+  // Locked (this student or everyone) or pens down: no drawing or typing.
+  const isClassroomLocked = isLocked || isFrozen;
 
   // Undo/redo state
   const strokesRef = useRef<Map<string, StoredStroke>>(restored.strokes);
@@ -158,7 +178,11 @@ function DrawingPage({
   const currentToolRef = useLatest(currentTool);
   const currentBackgroundInputRef = useLatest(currentBackground);
   const currentPaperColorInputRef = useLatest(currentPaperColor);
-  const isLockedRef = useLatest(isLocked);
+  const isLockedRef = useLatest(isClassroomLocked);
+  const inputModeRef = useLatest(inputMode);
+  const textRef = useLatest(text);
+  // The text the teacher last got: the restored text is sent with the board replay.
+  const lastSentTextRef = useRef<string | null>(restored.text);
   const studentIdRef = useLatest(studentId);
   const connectionRef = useLatest(connection);
   const undoneStrokesRef = useLatest(undoneStrokes);
@@ -197,6 +221,8 @@ function DrawingPage({
       tool: currentToolRef.current,
       confidence: confidenceLevelRef.current,
       answeredQuestion: hasAnsweredRef.current ? currentQuestionRef.current : null,
+      inputMode: inputModeRef.current,
+      text: textRef.current,
     };
     saveBoard(roomId, board);
   }, [roomId]); // Uses refs only
@@ -208,6 +234,7 @@ function DrawingPage({
   }, [
     saveBoardNow, strokeHistory, undoneStrokes, currentBackground, currentPaperColor,
     currentColor, currentThickness, currentTool, confidenceLevel, hasAnswered, currentQuestion,
+    inputMode, text,
   ]);
 
   // And at once when the page is hidden or closed (an iPad switching apps,
@@ -268,6 +295,9 @@ function DrawingPage({
         shapesRef.current.clear();
         setStrokeHistory([]);
         setUndoneStrokes([]);
+        // The teacher's clear wipes the typed answer too (their copy is already blank).
+        setText('');
+        lastSentTextRef.current = '';
 
         // Clear canvas
         const canvas = canvasRef.current;
@@ -286,6 +316,49 @@ function DrawingPage({
       connection.off(HubEvents.BoardCleared, handleBoardCleared);
     };
   }, [connection, studentId]);
+
+  // "Pens down": follow the teacher, and re-apply the server's state when the
+  // session is re-confirmed (messages sent while offline were lost).
+  useEffect(() => {
+    setPensDown(initialPensDown);
+  }, [initialPensDown, sessionVersion]);
+
+  useEffect(() => {
+    const handleRoomFrozen = (message: RoomFrozen) => setPensDown(pensDownFromMessage(message));
+    connection.on(HubEvents.RoomFrozen, handleRoomFrozen);
+    return () => {
+      connection.off(HubEvents.RoomFrozen, handleRoomFrozen);
+    };
+  }, [connection]);
+
+  // Send the typed answer a moment after typing pauses (the whole text each time).
+  useEffect(() => {
+    if (text === lastSentTextRef.current) return;
+    const timer = window.setTimeout(() => {
+      const conn = connectionRef.current;
+      // Offline: the replay after reconnecting sends it.
+      if (conn.state !== HubConnectionState.Connected) return;
+      lastSentTextRef.current = text;
+      conn.invoke(HubMethods.SendText, text).catch(err => {
+        console.error('Failed to send typed answer:', err);
+        lastSentTextRef.current = null; // Try again on the next change.
+      });
+    }, TEXT_SEND_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text, connectionRef]);
+
+  const handleInputModeChange = useCallback((mode: InputMode) => {
+    if (isLockedRef.current || mode === inputModeRef.current) return;
+    setInputMode(mode);
+    connectionRef.current.invoke(HubMethods.SetInputMode, mode).catch(err => {
+      console.error('Failed to switch between drawing and typing:', err);
+    });
+  }, []); // Uses refs only
+
+  // Focus the answer box when switching to typing.
+  useEffect(() => {
+    if (inputMode === 'type' && !isClassroomLocked) textAreaRef.current?.focus();
+  }, [inputMode, isClassroomLocked]);
 
   // Re-apply the server's question whenever the session is re-confirmed, since
   // QuestionChanged messages sent while we were offline were lost.
@@ -354,6 +427,13 @@ function DrawingPage({
     }
     if (hasAnsweredRef.current) {
       conn.invoke(HubMethods.SetAnswered, true).catch(logError);
+    }
+
+    // Drawing or typing, and the typed answer (the clear above blanked the teacher's copy).
+    conn.invoke(HubMethods.SetInputMode, inputModeRef.current).catch(logError);
+    lastSentTextRef.current = textRef.current;
+    if (textRef.current) {
+      conn.invoke(HubMethods.SendText, textRef.current).catch(logError);
     }
   }, []); // Uses refs only
 
@@ -998,6 +1078,16 @@ function DrawingPage({
   const handleClear = useCallback(() => {
     if (isLockedRef.current) return;
 
+    // Typing: Clear empties the typed answer only.
+    if (inputModeRef.current === 'type') {
+      setText('');
+      lastSentTextRef.current = '';
+      connection.invoke(HubMethods.SendText, '').catch(err => {
+        console.error('Failed to clear typed answer:', err);
+      });
+      return;
+    }
+
     strokesRef.current.clear();
     shapesRef.current.clear();
     setStrokeHistory([]);
@@ -1011,10 +1101,17 @@ function DrawingPage({
       }
     }
 
-    // Notify server so teacher view updates
+    // Notify server so teacher view updates. The teacher's clear also blanks
+    // the typed answer, which is kept here, so send it again.
     connection.invoke(HubMethods.ClearBoard).catch(err => {
       console.error('Failed to send clear:', err);
     });
+    if (textRef.current) {
+      lastSentTextRef.current = textRef.current;
+      connection.invoke(HubMethods.SendText, textRef.current).catch(err => {
+        console.error('Failed to resend typed answer:', err);
+      });
+    }
   }, [connection]);
 
   const handleMouseEnter = useCallback(() => {
@@ -1037,7 +1134,8 @@ function DrawingPage({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isLockedRef.current) return;
+      // Typing has the text box's own undo.
+      if (isLockedRef.current || inputModeRef.current === 'type') return;
 
       if (e.ctrlKey || e.metaKey) {
         if (e.key === 'z' && !e.shiftKey) {
@@ -1084,6 +1182,9 @@ function DrawingPage({
         onClear={handleClear}
         canUndo={strokeHistory.length > 0}
         canRedo={undoneStrokes.length > 0}
+        inputMode={inputMode}
+        onInputModeChange={handleInputModeChange}
+        canClear={inputMode === 'type' ? text.length > 0 : strokeHistory.length > 0}
       />
       <div className="canvas-wrapper">
         {currentQuestion && currentQuestion.trim().length > 0 && (
@@ -1125,11 +1226,46 @@ function DrawingPage({
             }}
           />
         )}
-        {isClassroomLocked && (
+        {inputMode === 'type' && (
+          <textarea
+            ref={textAreaRef}
+            className={`type-area ${currentQuestion?.trim() ? 'with-question' : ''}`}
+            style={{ backgroundColor: paperFor(currentPaperColor).fill }}
+            value={text}
+            onChange={event => setText(event.target.value.slice(0, MAX_TEXT_LENGTH))}
+            readOnly={isClassroomLocked}
+            maxLength={MAX_TEXT_LENGTH}
+            placeholder="Type your answer"
+            aria-label="Your answer"
+            spellCheck
+          />
+        )}
+        {pensDown.isFrozen && countdownSeconds > 0 && (
+          <div className="freeze-countdown" role="status" aria-label={`Pens down in ${countdownSeconds} seconds`}>
+            <div className="freeze-countdown-message">
+              <span className="freeze-countdown-number" aria-hidden="true">{countdownSeconds}</span>
+              <span className="freeze-countdown-text">
+                <strong>Pens down soon</strong>
+                <span>Finish your answer</span>
+              </span>
+            </div>
+          </div>
+        )}
+        {isFrozen ? (
+          <div className="frozen-overlay" role="status">
+            <div className="frozen-message">
+              <HandIcon size={30} />
+              <strong>Pens down</strong>
+              <span>Eyes on your teacher</span>
+            </div>
+          </div>
+        ) : isLocked && (
           <div className="locked-overlay">
             <div className="locked-message">
               <LockIcon size={20} />
-              <span className="lock-text">Drawing is locked by your teacher</span>
+              <span className="lock-text">
+                {inputMode === 'type' ? 'Typing is locked by your teacher' : 'Drawing is locked by your teacher'}
+              </span>
             </div>
           </div>
         )}

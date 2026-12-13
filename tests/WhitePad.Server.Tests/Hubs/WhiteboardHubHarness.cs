@@ -147,6 +147,9 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
         public Task AnsweredChanged(AnsweredChanged message) => Record(nameof(AnsweredChanged), message);
         public Task Kicked() => Record(nameof(Kicked), null);
         public Task ResyncRequested() => Record(nameof(ResyncRequested), null);
+        public Task ReceiveText(TextUpdate update) => Record(nameof(ReceiveText), update);
+        public Task StudentInputModeChanged(StudentInputModeChanged message) => Record(nameof(StudentInputModeChanged), message);
+        public Task RoomFrozen(RoomFrozen message) => Record(nameof(RoomFrozen), message);
     }
 }
 

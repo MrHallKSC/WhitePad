@@ -60,9 +60,17 @@ teacher clear controls). Stage 4 has shipped:
   iPad: `Models/SchoolSignIn.swift`, `Features/Join/JoinScreenModel.swift`
 - IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1`,
   `tools/Publish-WhitePad.ps1`, `tools/New-EntraAppRegistration.ps1`, `docs/DEPLOY-IIS.md`
+- Stage 5 (server 0.16.0, iPad app 0.4.0): typed answers (`SetInputMode`, `SendText` →
+  `ReceiveText`; the text is replayed like the board, never stored; tiles draw it with
+  `boardRender.drawTypedAnswer`) and Pens down (`SetFreeze` → `RoomFrozen`, kept in
+  `RoomSettings.IsFrozen`, enforced on the student devices like lock). Answers stay
+  readable when locked or pens down (teachers cold-call students to explain them).
+  Optional 10-second countdown before Pens down (`countdownSeconds`; teacher's More menu
+  option, `dashboardPrefs`; counted on each device from the seconds sent:
+  `shared/pensDown.ts`, `StudentRoomSession.applyPensDown`)
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
-server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
+server); real-iPad test session; rest of Stage 5 (spotlight, rename tiles).
 
 ### Running the application
 
@@ -280,7 +288,7 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 ## Future Stages
 
 - **Stage 4**: iPad testing with Apple Pencil (code complete, device test pending)
-- **Stage 5**: Advanced classroom controls (freeze, spotlight, text mode)
+- **Stage 5**: Advanced classroom controls (text mode and Pens down done; spotlight, rename tiles to do)
 - **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
 - **Stage 7-8**: Deployment to the school server
 - **Stage 9**: School pilot (version 1.0.0)
@@ -294,7 +302,6 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 
 ## Current Limitations (By Design)
 
-- No text input mode (Stage 5)
 - No drawings stored on the server (boards live on student devices; see Architecture)
 - No user accounts unless school sign-in is switched on (`Auth:Mode`): anonymous join via
   link/QR, teacher identified by a room token

@@ -487,7 +487,9 @@ a.td-btn {
   top: 0;
   z-index: 100;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* The actions never shrink below their size (they would slide over the
+     Boards / Join switch); the room name gives way instead. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(auto, 1fr);
   align-items: center;
   gap: 16px;
   padding: 10px 20px;
@@ -596,6 +598,30 @@ a.td-btn {
 .td-question-answered {
   font-size: 14px;
   white-space: nowrap;
+}
+
+/* "Pens down" (room frozen) */
+.td-btn.td-btn-frozen {
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.td-frozen-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.td-frozen-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
 }
 
 /* ---------- boards ---------- */

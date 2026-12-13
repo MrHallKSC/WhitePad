@@ -25,6 +25,12 @@ enum DemoScene: String, CaseIterable, Sendable {
     case leftHanded = "left-handed"
     /// Pen on the page: tools faded.
     case inking
+    /// Typing the answer instead of drawing.
+    case typing
+    /// The teacher pressed Pens down with the countdown on.
+    case countdown
+    /// Pens down, while typing: the answer stays readable.
+    case pensDown = "pens-down"
 
     static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> DemoScene? {
         environment["WHITEPAD_DEMO"].flatMap(DemoScene.init(rawValue:))
@@ -33,6 +39,11 @@ enum DemoScene: String, CaseIterable, Sendable {
     var question: String? {
         self == .question ? "Sketch y = x² and mark where it crosses y = 4" : nil
     }
+
+    /// Scenes that show a typed answer.
+    var isTyping: Bool { self == .typing || self == .pensDown }
+
+    static let typedAnswer = "x² = 4, so x = 2 or x = −2.\nThe graph crosses y = 4 twice, once each side of the y-axis."
 
     var paperColor: PaperColor {
         switch self {
@@ -58,6 +69,7 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
+    var onRoomFrozen: ((RoomFrozen) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
@@ -76,6 +88,8 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     func sendShape(_ shape: WhiteboardShape) async throws {}
     func undoStroke(_ strokeId: String) async throws {}
     func clearBoard() async throws {}
+    func setInputMode(_ inputMode: String) async throws {}
+    func sendText(_ text: String) async throws {}
     func stop() {}
 }
 
@@ -84,6 +98,7 @@ enum DemoBoard {
 
     @MainActor
     static func session(for scene: DemoScene) -> StudentRoomSession {
+        let hubClient = DemoHubClient()
         let session = StudentRoomSession(
             studentId: studentId,
             displayName: "Ada",
@@ -95,10 +110,24 @@ enum DemoBoard {
             ),
             isLocked: scene == .locked,
             currentQuestion: scene.question,
-            hubClient: DemoHubClient()
+            hubClient: hubClient
         )
         if scene == .question || scene == .leftHanded {
             session.confidenceLevel = .green
+        }
+        Task { @MainActor in
+            if scene.isTyping {
+                await session.setInputMode(.type)
+                session.updateText(DemoScene.typedAnswer)
+            }
+            switch scene {
+            case .countdown:
+                hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true, countdownSeconds: 60))
+            case .pensDown:
+                hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true))
+            default:
+                break
+            }
         }
         return session
     }
