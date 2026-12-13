@@ -6,6 +6,11 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.2.1] - 2026-12-13
+
+### Changed
+- The paper fills the whole screen, under the status bar too.
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed
