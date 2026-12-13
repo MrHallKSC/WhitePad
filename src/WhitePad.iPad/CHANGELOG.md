@@ -6,6 +6,17 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.3.0] - 2026-12-13
+
+### Added
+- Sign in with school account (Microsoft), on servers that have school
+  sign-in switched on (server 0.15.0 or later). The join screen offers "Sign
+  in with school account", which opens the sign-in in Apple's sign-in sheet.
+  After that the iPad remembers the account (in the keychain, for 30 days)
+  and joins rooms straight away under the pupil's name, with nothing to type.
+  Sign out is on the join screen. With sign-in off, as on the test server,
+  joining is unchanged: type a name and join.
+
 ## [0.2.1] - 2026-12-13
 
 ### Changed

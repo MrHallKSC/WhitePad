@@ -706,8 +706,10 @@ self-contained ARR reverse proxy planned below. Not yet tried on the school serv
 see `docs/DEPLOY-IIS.md`): staff need the Entra "Teacher" app role to start a
 room, signed-in students join under their account name, anonymous joining stays
 on unless `Auth:AllowAnonymousStudents` is false. Development sign-in
-(`Auth:Mode=Dev`) for tests. Still to do: switch on at school once IT registers
-the app (`tools/New-EntraAppRegistration.ps1`), and Microsoft sign-in in the iPad app.
+(`Auth:Mode=Dev`) for tests. The iPad app signs in too (app 0.3.0, server
+0.15.0): the server's sign-in page in Apple's sign-in sheet, swapped for an app
+token (`Auth/AppSignIn.cs`). Still to do: switch on at school once IT registers
+the app (`tools/New-EntraAppRegistration.ps1`).
 
 **Goals**
 - Add optional sign-in for teachers first, then students

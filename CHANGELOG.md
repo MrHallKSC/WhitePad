@@ -7,6 +7,18 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.15.0] - 2026-12-13
+
+### Added
+- Sign-in for the iPad app (app 0.3.0), only when school sign-in is on
+  (`Auth:Mode`). The app opens `/auth/app/start` in Apple's sign-in sheet,
+  which goes through the usual sign-in and hands the app a one-time code;
+  the app swaps it at `/auth/app/token` (with PKCE) for an app token and sends
+  that as a bearer token to the hub. Signed-in pupils join under their account
+  name. Tokens last `Auth:AppTokenDays` (30 days) and are encrypted with the
+  same data-protection keys as the sign-in cookie. Nothing changes with
+  sign-in off, and there is nothing new to register in Entra.
+
 ## [0.14.0] - 2026-12-13
 
 ### Added

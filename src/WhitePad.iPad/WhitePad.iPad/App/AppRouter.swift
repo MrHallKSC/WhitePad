@@ -5,9 +5,23 @@ final class AppRouter: ObservableObject {
     @Published var phase: SessionPhase = .idle
 
     private let deepLinkRouter = DeepLinkRouter()
-    private var hubClient: WhiteboardHubClient?
+    private var hubClient: WhiteboardHubClientProtocol?
+    private let makeHubClient: @MainActor (URL, String?) -> WhiteboardHubClientProtocol
+    /// School sign-in accounts (keychain in the app) and the server calls for them.
+    let accounts: SchoolAccountStore
+    let schoolSignIn: SchoolSignIn
 
-    init() {
+    init(
+        accounts: SchoolAccountStore = InMemorySchoolAccountStore(),
+        schoolSignIn: SchoolSignIn? = nil,
+        makeHubClient: (@MainActor (URL, String?) -> WhiteboardHubClientProtocol)? = nil
+    ) {
+        self.accounts = accounts
+        self.schoolSignIn = schoolSignIn ?? SchoolSignIn()
+        self.makeHubClient = makeHubClient ?? { server, token in
+            WhiteboardHubClient(serverBaseURL: server, accessToken: token)
+        }
+
         // Screenshot runs in CI open straight onto a sample board (DemoMode.swift).
         if let scene = DemoScene.fromEnvironment() {
             phase = .joined(DemoBoard.session(for: scene))
@@ -38,27 +52,39 @@ final class AppRouter: ObservableObject {
         phase = .idle
     }
 
-    func join(joinLink: JoinLink, displayName: String) async throws {
-        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
+    /// Joins the room. With a school account the server uses the account's
+    /// name (whatever is typed), so no name is needed.
+    func join(joinLink: JoinLink, displayName: String, account: SchoolAccount? = nil) async throws {
+        var name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let account, name.isEmpty {
+            name = account.name
+        }
+        guard !name.isEmpty else {
             throw WhitePadError.joinRejected("Please enter your name.")
         }
 
-        guard trimmedName.count <= 50 else {
-            throw WhitePadError.joinRejected("Names must be 50 characters or fewer.")
+        if account == nil {
+            guard name.count <= 50 else {
+                throw WhitePadError.joinRejected("Names must be 50 characters or fewer.")
+            }
+        } else {
+            name = String(name.prefix(50))
         }
 
         hubClient?.stop()
 
-        let client = WhiteboardHubClient(serverBaseURL: joinLink.serverBaseURL)
+        let client = makeHubClient(joinLink.serverBaseURL, account?.token)
         hubClient = client
 
         do {
             let response = try await client.joinRoom(
                 roomId: joinLink.roomId,
                 joinToken: joinLink.joinToken,
-                displayName: trimmedName
+                displayName: name
             )
+            if response.signInRequired == true {
+                throw WhitePadError.signInRequired(response.error ?? "Sign in with your school account to join.")
+            }
 
             let roomSession = try StudentRoomSession.make(from: response, joinLink: joinLink, hubClient: client)
             client.startListening()

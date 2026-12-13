@@ -18,22 +18,25 @@ public static class AuthSetup
     // Marks a sign-in attempt that must not show Microsoft's sign-in page.
     private const string SilentItem = "whitepad.silent";
     private const string Placeholder = "FILL-IN";
+    // Picks the sign-in cookie or the iPad app's token for each request.
+    private const string SelectorScheme = "WhitePad";
 
     public static AuthSettings AddWhitePadAuth(this WebApplicationBuilder builder)
     {
         var settings = AuthSettings.From(builder.Configuration);
         AddDataProtectionKeys(builder);
 
+        AuthenticationBuilder? authentication = null;
         switch (settings.Mode)
         {
             case AuthMode.Entra:
-                AddEntra(builder);
+                authentication = AddEntra(builder);
                 break;
             case AuthMode.Dev:
                 if (!builder.Environment.IsDevelopment())
                     throw new InvalidOperationException(
                         "Auth:Mode Dev lets anyone sign in as anyone, so it only runs in Development. Use Entra or None.");
-                builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
+                authentication = builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
                 {
                     options.Cookie.Name = "WhitePad.Dev";
                     options.Cookie.SameSite = SameSiteMode.Lax;
@@ -43,8 +46,15 @@ public static class AuthSetup
                 break;
         }
 
-        if (settings.Enabled)
+        if (authentication != null)
+        {
+            // The iPad app signs in with a token (AppSignIn.cs); web pages with the cookie.
+            AppSignIn.AddServices(builder.Services, authentication);
+            authentication.AddPolicyScheme(SelectorScheme, "Cookie or app token", options =>
+                options.ForwardDefaultSelector = http => AppSignIn.SelectScheme(http, CookieScheme));
+            builder.Services.Configure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = SelectorScheme);
             builder.Services.AddAuthorization();
+        }
         return settings;
     }
 
@@ -66,7 +76,7 @@ public static class AuthSetup
             dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
     }
 
-    private static void AddEntra(WebApplicationBuilder builder)
+    private static AuthenticationBuilder AddEntra(WebApplicationBuilder builder)
     {
         var azureAd = builder.Configuration.GetSection("AzureAd");
         foreach (var key in new[] { "TenantId", "ClientId" })
@@ -78,7 +88,8 @@ public static class AuthSetup
         }
 
         // OpenID Connect with an ID token only: no client secret, nothing to rotate.
-        builder.Services.AddAuthentication(OidcScheme).AddMicrosoftIdentityWebApp(azureAd);
+        var authentication = builder.Services.AddAuthentication(OidcScheme);
+        authentication.AddMicrosoftIdentityWebApp(azureAd);
 
         builder.Services.Configure<CookieAuthenticationOptions>(CookieScheme, options =>
         {
@@ -115,6 +126,7 @@ public static class AuthSetup
                 return Task.CompletedTask;
             };
         });
+        return authentication;
     }
 
     public static void UseWhitePadAuth(this WebApplication app, AuthSettings settings)
@@ -171,6 +183,8 @@ public static class AuthSetup
         });
 
         app.MapGet("/auth/failed", () => Results.Content(FailedPage, "text/html; charset=utf-8"));
+
+        AppSignIn.MapEndpoints(app, settings);
 
         if (settings.Mode == AuthMode.Dev)
             MapDevSignIn(app, settings);

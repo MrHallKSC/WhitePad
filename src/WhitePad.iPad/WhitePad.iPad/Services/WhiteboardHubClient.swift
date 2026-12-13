@@ -33,6 +33,9 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     static let serverTimeout: TimeInterval = 30
 
     private let serverBaseURL: URL
+    /// A school sign-in token (SchoolSignIn.swift), sent as a bearer token on
+    /// every request so the server knows who this is. Nil when not signed in.
+    private let accessToken: String?
     private let session: URLSession
     private let decoder = JSONDecoder()
     private var webSocketTask: URLSessionWebSocketTask?
@@ -49,8 +52,9 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onResyncRequested: (() -> Void)?
     var onConnectionLost: (() -> Void)?
 
-    init(serverBaseURL: URL, session: URLSession = .shared) {
+    init(serverBaseURL: URL, accessToken: String? = nil, session: URLSession = .shared) {
         self.serverBaseURL = serverBaseURL
+        self.accessToken = accessToken
         self.session = session
     }
 
@@ -165,7 +169,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
 
         let negotiateResponse = try await negotiate()
         let webSocketURL = try makeWebSocketURL(connectionToken: negotiateResponse.connectionToken)
-        let task = session.webSocketTask(with: webSocketURL)
+        let task = session.webSocketTask(with: authorized(URLRequest(url: webSocketURL)))
         webSocketTask = task
         task.resume()
 
@@ -213,7 +217,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
 
     private func negotiate() async throws -> NegotiateResponse {
         let url = try makeNegotiateURL()
-        var request = URLRequest(url: url)
+        var request = authorized(URLRequest(url: url))
         request.httpMethod = "POST"
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.httpBody = Data()
@@ -225,6 +229,15 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         }
 
         return try decoder.decode(NegotiateResponse.self, from: data)
+    }
+
+    /// Adds the sign-in token, if there is one. A header, not the URL, so it
+    /// stays out of server and proxy logs.
+    func authorized(_ request: URLRequest) -> URLRequest {
+        guard let accessToken else { return request }
+        var request = request
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     private func sendHandshake() async throws {
