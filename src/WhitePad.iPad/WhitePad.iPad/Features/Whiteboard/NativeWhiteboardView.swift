@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct NativeWhiteboardView: View {
     @ObservedObject var session: StudentRoomSession
@@ -45,6 +44,8 @@ struct NativeWhiteboardView: View {
     var body: some View {
         ZStack {
             canvas
+                // The paper runs under the status bar; the controls stay clear of it.
+                .ignoresSafeArea()
 
             chrome
                 .opacity(isInking ? 0.12 : 1)
@@ -388,12 +389,6 @@ struct NativeWhiteboardView: View {
         leftHanded = scene == .leftHanded
         railCollapsed = scene == .collapsed
         fadeWhileDrawing = true
-
-        if let orientation = ProcessInfo.processInfo.environment["WHITEPAD_DEMO_ORIENTATION"],
-           let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-            let wanted: UIInterfaceOrientationMask = orientation == "landscape" ? .landscapeRight : .portrait
-            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: wanted)) { _ in }
-        }
 
         Task { @MainActor in
             // Panels open once the screen is on display.

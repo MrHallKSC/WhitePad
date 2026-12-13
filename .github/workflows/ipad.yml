@@ -90,21 +90,20 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
           shots="$RUNNER_TEMP/screenshots"
           mkdir -p "$shots"
-          shoot() { # scene orientation appearance
-            xcrun simctl ui "$UDID" appearance "$3"
-            SIMCTL_CHILD_WHITEPAD_DEMO="$1" SIMCTL_CHILD_WHITEPAD_DEMO_ORIENTATION="$2" \
+          # The simulator can't be rotated from the command line, so these are portrait.
+          shoot() { # scene appearance
+            xcrun simctl ui "$UDID" appearance "$2"
+            SIMCTL_CHILD_WHITEPAD_DEMO="$1" \
               xcrun simctl launch --terminate-running-process "$UDID" "$bundle" > /dev/null
             sleep 5
-            xcrun simctl io "$UDID" screenshot "$shots/$2-$3-$1.png" > /dev/null
-            echo "Saved $2-$3-$1.png"
+            xcrun simctl io "$UDID" screenshot "$shots/$2-$1.png" > /dev/null
+            echo "Saved $2-$1.png"
           }
           for scene in board ink page shapes confidence question locked collapsed left-handed inking; do
-            shoot "$scene" landscape light
+            shoot "$scene" light
           done
-          shoot board portrait light
-          shoot page portrait light
-          shoot board landscape dark
-          shoot page landscape dark
+          shoot board dark
+          shoot page dark
 
       - name: Upload screenshots
         if: always()
