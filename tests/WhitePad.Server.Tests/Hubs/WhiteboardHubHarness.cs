@@ -39,13 +39,14 @@ internal sealed class WhiteboardHubHarness
         HubContext = new RecordingHubContext(Clients, Groups);
     }
 
-    public WhiteboardHub CreateHub(string connectionId)
+    // user: who is signed in on this connection (school sign-in), if anyone.
+    public WhiteboardHub CreateHub(string connectionId, ClaimsPrincipal? user = null)
     {
         var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext, StaffCodes)
         {
             Clients = Clients,
             Groups = Groups,
-            Context = new FakeHubCallerContext(connectionId),
+            Context = new FakeHubCallerContext(connectionId, user),
         };
         return hub;
     }
@@ -151,11 +152,17 @@ internal sealed class RecordingHubCallerClients : IHubCallerClients<IWhiteboardC
 
 internal sealed class FakeHubCallerContext : HubCallerContext
 {
-    public FakeHubCallerContext(string connectionId) => ConnectionId = connectionId;
+    private readonly ClaimsPrincipal? _user;
+
+    public FakeHubCallerContext(string connectionId, ClaimsPrincipal? user = null)
+    {
+        ConnectionId = connectionId;
+        _user = user;
+    }
 
     public override string ConnectionId { get; }
     public override string? UserIdentifier => null;
-    public override ClaimsPrincipal? User => null;
+    public override ClaimsPrincipal? User => _user;
     public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
     public override IFeatureCollection Features { get; } = new FeatureCollection();
     public override CancellationToken ConnectionAborted => CancellationToken.None;

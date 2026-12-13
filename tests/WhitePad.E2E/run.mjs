@@ -11,6 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runReconnectSuite } from './reconnect.e2e.mjs';
+import { runSignInSuite } from './signin.e2e.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');
@@ -72,31 +73,51 @@ if (!fs.existsSync(serverDll) || !fs.existsSync(path.join(serverDir, 'wwwroot', 
 
 fs.mkdirSync(artifactsDir, { recursive: true });
 const serverLog = fs.openSync(path.join(artifactsDir, 'server.log'), 'w');
+const signInServerLog = fs.openSync(path.join(artifactsDir, 'server-signin.log'), 'w');
 const port = await freePort();
+const signInPort = await freePort();
 
 // Saved rooms (Room:StateFile), so the restart scenario can bring them back.
 const stateFile = path.join(artifactsDir, 'rooms.json');
 fs.rmSync(stateFile, { force: true });
+const signInStateFile = path.join(artifactsDir, 'rooms-signin.json');
+fs.rmSync(signInStateFile, { force: true });
 
 // Run the built dll directly (one process, simple to stop). The Development
 // profile pins Kestrel to https://localhost:5001, so override that endpoint.
-function startServer() {
+function spawnServer(serverPort, log, env) {
   return spawn(dotnet, [serverDll], {
     cwd: serverDir,
-    stdio: ['ignore', serverLog, serverLog],
+    stdio: ['ignore', log, log],
     env: {
       ...process.env,
       ASPNETCORE_ENVIRONMENT: 'Development',
-      Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${port}`,
-      Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
-      Room__StateFile: stateFile,
-      // Rooms need a staff code, as on a public server (the suite enters it).
-      Room__StaffCode: 'e2e-staff-code',
+      Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${serverPort}`,
       Logging__LogLevel__Default: 'Warning',
       'Logging__LogLevel__Microsoft.AspNetCore.SignalR': 'Warning',
       DOTNET_NOLOGO: '1',
       DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+      ...env,
     },
+  });
+}
+
+function startServer() {
+  return spawnServer(port, serverLog, {
+    Room__StudentDisconnectGraceSeconds: String(GRACE_SECONDS),
+    Room__StateFile: stateFile,
+    // Rooms need a staff code, as on a public server (the suite enters it).
+    Room__StaffCode: 'e2e-staff-code',
+  });
+}
+
+// A second server with school sign-in on (the development stand-in). It has a
+// staff code too, which sign-in replaces.
+function startSignInServer() {
+  return spawnServer(signInPort, signInServerLog, {
+    Auth__Mode: 'Dev',
+    Room__StateFile: signInStateFile,
+    Room__StaffCode: 'e2e-staff-code',
   });
 }
 
@@ -122,6 +143,17 @@ try {
   console.error(err);
 } finally {
   server.kill();
+}
+
+const signInServer = startSignInServer();
+try {
+  await waitForServer(`http://127.0.0.1:${signInPort}/teacher`, signInServer);
+  passed = (await runSignInSuite({ serverPort: signInPort, headed })) && passed;
+} catch (err) {
+  console.error(err);
+  passed = false;
+} finally {
+  signInServer.kill();
 }
 
 process.exit(passed ? 0 : 1);

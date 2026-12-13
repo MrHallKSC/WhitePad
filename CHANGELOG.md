@@ -7,6 +7,40 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.14.0] - 2026-12-13
+
+### Added
+- School sign-in with Microsoft (Entra ID), built in but **off** unless the
+  server sets `Auth:Mode` to `Entra`. Without it nothing changes: staff code
+  and typed names as before.
+  - Teachers are signed in when they open WhitePad (silently if already
+    signed in to Microsoft, otherwise with a "Sign in with school account"
+    button). Only accounts with the Teacher app role (`Auth:TeacherRole`) can
+    start rooms; the staff code isn't used. A room can only be reopened by the
+    account that started it. Signed in as / Sign out on the start page and in
+    the dashboard's More menu.
+  - Students on the web are signed in silently when possible and join under
+    their account name with nothing to type. Otherwise they type a name as
+    before or tap "Sign in with school account". `Auth:AllowAnonymousStudents`
+    (on by default) can require signing in; keep it on until the iPad app
+    signs in.
+  - `DataProtection:KeysPath` keeps sign-ins across restarts.
+  - `Auth:Mode` `Dev`: a development stand-in for Microsoft sign-in (pick a
+    name and whether you're a teacher), refused outside Development. The
+    browser tests use it.
+- IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1` (app
+  pool with no recycling, gMSA identity, WebSocket check, protected data
+  folder, server settings), `tools/Publish-WhitePad.ps1` (build, backup,
+  deploy, health check), `tools/New-EntraAppRegistration.ps1` (app with
+  Teacher and Student roles) and the guide `docs/DEPLOY-IIS.md`.
+
+### Changed
+- The teacher dashboard shows the server's reason when it can't open a room
+  (for example "Room not found") instead of a general message.
+- `/api/room-settings` also says whether school sign-in is on (`auth`) and
+  whether students may join without signing in (`anonymousStudents`); new
+  `/api/me` says who is signed in (always nobody with sign-in off).
+
 ## [0.13.0] - 2026-12-13
 
 ### Changed

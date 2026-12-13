@@ -13,4 +13,6 @@ public class JoinRoomResponse
     // join code: clients keep it for rejoining later.
     public string? JoinToken { get; set; }
     public string? Error { get; set; }
+    // True when the server needs students to sign in with their school account.
+    public bool SignInRequired { get; set; }
 }

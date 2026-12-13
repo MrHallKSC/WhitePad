@@ -10,7 +10,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 - **Backend**: ASP.NET Core 10 (.NET 10 LTS) with SignalR for real-time communication
 - **Frontend**: React 18 with TypeScript, built with Vite
 - **Native iPad app**: Swift/SwiftUI (`src/WhitePad.iPad/`) with a hand-written SignalR client
-- **Deployment**: Docker image (GHCR) on an Unraid server behind Cloudflare for testing (https://whiteboard.mrhall.dev); eventually a school server
+- **Deployment**: Docker image (GHCR) on an Unraid server behind Cloudflare for testing (https://whiteboard.mrhall.dev); at school, IIS on a Windows server (`docs/DEPLOY-IIS.md`)
 
 ---
 
@@ -46,10 +46,19 @@ teacher clear controls). Stage 4 has shipped:
   with sort and confidence filter, large view (← →), hide names, board downloads
   (PNG per student, zip of all, made in the browser: `teacher/boardDownloads.ts`,
   `shared/zip.ts`). Planned school features (Stage 11) show greyed out until
-  `SchoolData:Enabled` is on and they are built (`teacher/roomSettings.ts`)
+  `SchoolData:Enabled` is on and they are built (`shared/serverSettings.ts`)
+- School sign-in (Microsoft Entra ID, Stage 10) built but off: `Auth:Mode` None (default) /
+  Entra / Dev (development stand-in, refused outside Development). Teachers need the
+  `Auth:TeacherRole` app role to start rooms (staff code then unused) and to reopen their
+  room (`Room.OwnerId`); signed-in students join under their account name; anonymous
+  students allowed unless `Auth:AllowAnonymousStudents` is false (keep it on until the
+  iPad app signs in). Server: `Auth/`; web: `shared/account.ts`
+- IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1`,
+  `tools/Publish-WhitePad.ps1`, `tools/New-EntraAppRegistration.ps1`, `docs/DEPLOY-IIS.md`
 
-**Next**: Entra sign-in behind an off-by-default setting (Stage 10); school data, e.g. class picker and class lists (Stage 11,
-needs the school server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
+**Next**: deploy to the school server (IIS) and switch on Entra sign-in there; Microsoft sign-in
+in the iPad app; school data, e.g. class picker and class lists (Stage 11, needs the school
+server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
 
 ### Running the application
 
@@ -79,7 +88,8 @@ Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 
 ### Communication flow
 1. **Teacher creates room** (`CreateRoomWithCode`; needs the staff code if `Room:StaffCode`
-   is set, wrong codes limited per IP by `StaffCodeGuard`) → server generates roomId, joinToken and a teacher token
+   is set, wrong codes limited per IP by `StaffCodeGuard`; with `Auth:Mode` on, a signed-in
+   account with the teacher role instead) → server generates roomId, joinToken and a teacher token
    (kept by the dashboard; teacher-only hub methods require the active teacher connection)
 2. **Student joins** → validates join token, gets a private student session token,
    joins SignalR group `room:{roomId}:students`
@@ -124,7 +134,9 @@ for the status page (`Monitoring/MetricsHubFilter`, `ServerMetrics`).
 
 ```
 src/WhitePad.Server/          ASP.NET Core + SignalR
-  Program.cs                  setup (SignalR, CORS, forwarded headers, hosted services)
+  Program.cs                  setup (SignalR, CORS, forwarded headers, hosted services, sign-in)
+  Auth/                       school sign-in (off by default): AuthSettings (Auth:Mode), AuthSetup
+                              (Entra via Microsoft.Identity.Web, Dev stand-in, /api/me, /auth/*), SignedInUser
   Hubs/WhiteboardHub.cs       all hub methods (rooms, joining/resume, strokes, teacher controls)
   Hubs/IWhiteboardClient.cs   strongly-typed client events
   Services/                   InMemoryRoomStateManager, RoomPersistenceService + RoomStore,
@@ -140,7 +152,8 @@ src/WhitePad.Web/src/         React + TypeScript (Vite)
   status/                     /status page (server totals)
   check/                      /check connection check page (connectionChecks.ts holds the logic)
   shared/                     hubContract (method/event names), types, strokeRenderer,
-                              shapeRenderer, strokeBatching, ConnectionBanner, version
+                              shapeRenderer, strokeBatching, ConnectionBanner, version,
+                              serverSettings (/api/room-settings), account (/api/me, sign-in links)
   services/signalr.ts         connection factory (retries forever)
 src/WhitePad.iPad/            native iPad app (Xcode project + SwiftPM package for Linux tests)
   WhitePad.iPad/Models/       session, stroke recorder, StrokeGeometry, TouchArbiter, replay
@@ -148,6 +161,7 @@ src/WhitePad.iPad/            native iPad app (Xcode project + SwiftPM package f
   WhitePad.iPad/Features/     Join screens, NativeWhiteboardView, DrawingInputView (UIKit touches)
   docs/                       iPad app design notes
 tests/                        WhitePad.Server.Tests (xUnit), WhitePad.E2E (Playwright)
+tools/                        IIS site, publish and Entra registration scripts (docs/DEPLOY-IIS.md)
 ```
 
 When adding a Swift file to the iPad app, register it in `project.pbxproj` (unique IDs)
@@ -277,7 +291,8 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 
 - No text input mode (Stage 5)
 - No drawings stored on the server (boards live on student devices; see Architecture)
-- No user accounts: anonymous join via link/QR, teacher identified by a room token
+- No user accounts unless school sign-in is switched on (`Auth:Mode`): anonymous join via
+  link/QR, teacher identified by a room token
 
 ---
 

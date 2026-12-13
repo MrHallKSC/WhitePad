@@ -5,7 +5,16 @@ import { CreateRoomResponse } from '../shared/types/messages';
 import { HubMethods } from '../shared/constants/hubContract';
 import { storeTeacherToken } from './teacherTokenStore';
 import { CalendarIcon, ClassIcon, SchoolIcon } from './icons';
-import { DEFAULT_ROOM_SETTINGS, fetchRoomSettings, RoomSettings, schoolFeatureNote } from './roomSettings';
+import { DEFAULT_SERVER_SETTINGS, fetchServerSettings, ServerSettings, schoolFeatureNote } from '../shared/serverSettings';
+import {
+  autoSignIn,
+  clearSignInMarker,
+  currentReturnUrl,
+  signInUrl,
+  signOut,
+  silentSignInFailed,
+  useAccount,
+} from '../shared/account';
 import { hubErrorMessage, readRememberedStaffCode, rememberStaffCode } from './staffCode';
 
 interface RoomCreatePageProps {
@@ -19,13 +28,18 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
   const [staffCodeRequired, setStaffCodeRequired] = useState(false);
   const [staffCode, setStaffCode] = useState(readRememberedStaffCode);
   const [rememberCode, setRememberCode] = useState(true);
-  const [settings, setSettings] = useState<RoomSettings>(DEFAULT_ROOM_SETTINGS);
+  // Null until the server has said how rooms are created.
+  const [loadedSettings, setLoadedSettings] = useState<ServerSettings | null>(null);
+  const settings = loadedSettings ?? DEFAULT_SERVER_SETTINGS;
+  const signInOn = settings.auth !== 'none';
+  const account = useAccount(signInOn);
+  const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchRoomSettings().then(result => {
+    void fetchServerSettings().then(result => {
       if (cancelled) return;
-      setSettings(result);
+      setLoadedSettings(result);
       if (result.staffCodeRequired) setStaffCodeRequired(true);
     });
     return () => {
@@ -33,6 +47,17 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
     };
   }, []);
   const schoolNote = schoolFeatureNote(settings);
+
+  // School sign-in: try signing in without a sign-in page first (staff are
+  // usually signed in to Microsoft already); offer a button if that fails.
+  useEffect(() => {
+    if (!signInOn || !account || account.signedIn) return;
+    if (silentSignInFailed()) {
+      clearSignInMarker();
+      return;
+    }
+    setSigningIn(autoSignIn(currentReturnUrl(), true));
+  }, [account, signInOn]);
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +115,90 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
     }
   };
 
+  const accountLine = account?.signedIn ? (
+    <p className="td-account">
+      Signed in as <strong>{account.name}</strong>
+      <span aria-hidden="true"> · </span>
+      <button type="button" className="td-link" onClick={() => signOut('/teacher')}>Sign out</button>
+    </p>
+  ) : null;
+
+  let body: React.ReactNode;
+  if (!loadedSettings || (signInOn && (!account || signingIn))) {
+    body = <p className="td-muted td-start-checking">{signInOn ? 'Checking your sign-in…' : 'Loading…'}</p>;
+  } else if (signInOn && !account?.signedIn) {
+    body = (
+      <div className="td-start-signin">
+        <p>Sign in with your school account to start a room.</p>
+        <a className="td-btn primary large" href={signInUrl(currentReturnUrl())}>
+          <SchoolIcon size={18} />
+          <span>Sign in with school account</span>
+        </a>
+      </div>
+    );
+  } else if (signInOn && !account?.isTeacher) {
+    body = (
+      <div className="td-start-signin">
+        <p className="td-start-error" role="alert">Only staff can start rooms.</p>
+        <p className="td-muted">Students: scan the QR code on your teacher&apos;s screen instead.</p>
+      </div>
+    );
+  } else {
+    body = (
+      <form onSubmit={handleCreateRoom} className="td-start-form">
+        <div className="form-group">
+          <label htmlFor="roomName">Room name</label>
+          <input
+            id="roomName"
+            type="text"
+            value={roomName}
+            onChange={(e) => setRoomName(e.target.value)}
+            placeholder="e.g. 10X Maths, Period 3"
+            disabled={isCreating}
+            autoFocus
+            maxLength={100}
+          />
+          <p className="form-hint">Students see this name when they join.</p>
+        </div>
+
+        {staffCodeRequired && (
+          <div className="form-group">
+            <label htmlFor="staffCode">Staff code</label>
+            <input
+              id="staffCode"
+              type="password"
+              value={staffCode}
+              onChange={(e) => setStaffCode(e.target.value)}
+              disabled={isCreating}
+              autoComplete="off"
+              maxLength={200}
+            />
+            <label className="form-checkbox">
+              <input
+                type="checkbox"
+                checked={rememberCode}
+                onChange={(e) => setRememberCode(e.target.checked)}
+                disabled={isCreating}
+              />
+              Remember on this computer
+            </label>
+            <p className="form-hint">Ask your WhitePad administrator for the code.</p>
+          </div>
+        )}
+
+        {error && <p className="error-message" role="alert">{error}</p>}
+
+        <button
+          type="submit"
+          className="td-btn primary large"
+          disabled={isCreating || !roomName.trim() || (staffCodeRequired && !staffCode.trim())}
+        >
+          {isCreating ? 'Creating…' : 'Create room'}
+        </button>
+      </form>
+    );
+  }
+
   return (
     <div className="td-page td-centred td-start">
       <main className="td-card td-start-card">
@@ -97,84 +206,39 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
         <h1>Start a room</h1>
         <p className="td-muted">Students join with a QR code or a short code, and you see every board live.</p>
 
-        <form onSubmit={handleCreateRoom} className="td-start-form">
-          <div className="form-group">
-            <label htmlFor="roomName">Room name</label>
-            <input
-              id="roomName"
-              type="text"
-              value={roomName}
-              onChange={(e) => setRoomName(e.target.value)}
-              placeholder="e.g. 10X Maths, Period 3"
-              disabled={isCreating}
-              autoFocus
-              maxLength={100}
-            />
-            <p className="form-hint">Students see this name when they join.</p>
-          </div>
+        {accountLine}
+        {body}
 
-          {staffCodeRequired && (
-            <div className="form-group">
-              <label htmlFor="staffCode">Staff code</label>
-              <input
-                id="staffCode"
-                type="password"
-                value={staffCode}
-                onChange={(e) => setStaffCode(e.target.value)}
-                disabled={isCreating}
-                autoComplete="off"
-                maxLength={200}
-              />
-              <label className="form-checkbox">
-                <input
-                  type="checkbox"
-                  checked={rememberCode}
-                  onChange={(e) => setRememberCode(e.target.checked)}
-                  disabled={isCreating}
-                />
-                Remember on this computer
-              </label>
-              <p className="form-hint">Ask your WhitePad administrator for the code.</p>
+        {!(account?.signedIn && !account.isTeacher) && (
+          <section className="td-school" aria-label="Your classes">
+            <div className="td-school-head">
+              <h2>Your classes</h2>
+              {!signInOn && (
+                <button type="button" className="td-btn small" disabled title={schoolNote}>
+                  <SchoolIcon size={16} />
+                  <span>Sign in with school account</span>
+                </button>
+              )}
             </div>
-          )}
-
-          {error && <p className="error-message" role="alert">{error}</p>}
-
-          <button
-            type="submit"
-            className="td-btn primary large"
-            disabled={isCreating || !roomName.trim() || (staffCodeRequired && !staffCode.trim())}
-          >
-            {isCreating ? 'Creating…' : 'Create room'}
-          </button>
-        </form>
-
-        <section className="td-school" aria-label="Your classes">
-          <div className="td-school-head">
-            <h2>Your classes</h2>
-            <button type="button" className="td-btn small" disabled title={schoolNote}>
-              <SchoolIcon size={16} />
-              <span>Sign in with school account</span>
-            </button>
-          </div>
-          <div className="td-school-options">
-            <button type="button" className="td-school-option" disabled title={schoolNote}>
-              <CalendarIcon size={20} />
-              <span>
-                <strong>Start your current lesson</strong>
-                <small>The class on your timetable now</small>
-              </span>
-            </button>
-            <button type="button" className="td-school-option" disabled title={schoolNote}>
-              <ClassIcon size={20} />
-              <span>
-                <strong>Choose a class</strong>
-                <small>Your teaching groups and tutor group</small>
-              </span>
-            </button>
-          </div>
-          <p className="td-school-note">{schoolNote}.</p>
-        </section>
+            <div className="td-school-options">
+              <button type="button" className="td-school-option" disabled title={schoolNote}>
+                <CalendarIcon size={20} />
+                <span>
+                  <strong>Start your current lesson</strong>
+                  <small>The class on your timetable now</small>
+                </span>
+              </button>
+              <button type="button" className="td-school-option" disabled title={schoolNote}>
+                <ClassIcon size={20} />
+                <span>
+                  <strong>Choose a class</strong>
+                  <small>Your teaching groups and tutor group</small>
+                </span>
+              </button>
+            </div>
+            <p className="td-school-note">{schoolNote}.</p>
+          </section>
+        )}
       </main>
 
       <nav className="td-start-links" aria-label="Server tools">

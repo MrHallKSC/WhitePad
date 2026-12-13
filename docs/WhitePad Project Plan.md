@@ -597,6 +597,12 @@ Each stage includes: goals, deliverables, and "done" criteria.
 ---
 
 ### Stage 7 — IIS Deployment Preparation
+**Status (December 2026)**: deployment kit in the repo, matching the school's
+other ASP.NET Core apps: `tools/New-WhitePadSite.ps1`, `tools/Publish-WhitePad.ps1`
+and `docs/DEPLOY-IIS.md`. It hosts the app in-process with the ASP.NET Core
+Module (framework-dependent, Hosting Bundle on the server) rather than the
+self-contained ARR reverse proxy planned below. Not yet tried on the school server.
+
 **Goals**
 - Package the working local app for IIS hosting
 - Create deployment documentation for IT team
@@ -696,6 +702,13 @@ Each stage includes: goals, deliverables, and "done" criteria.
 ---
 
 ### Stage 10 — Authentication with Microsoft (Later Phase)
+**Status (December 2026)**: web sign-in built and off by default (`Auth:Mode`,
+see `docs/DEPLOY-IIS.md`): staff need the Entra "Teacher" app role to start a
+room, signed-in students join under their account name, anonymous joining stays
+on unless `Auth:AllowAnonymousStudents` is false. Development sign-in
+(`Auth:Mode=Dev`) for tests. Still to do: switch on at school once IT registers
+the app (`tools/New-EntraAppRegistration.ps1`), and Microsoft sign-in in the iPad app.
+
 **Goals**
 - Add optional sign-in for teachers first, then students
 - Move from anonymous to named tiles and rosters

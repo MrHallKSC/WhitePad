@@ -16,4 +16,10 @@
     <Content Remove="data/**" />
     <None Remove="data/**" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- School sign-in (Auth:Mode Entra); unused while sign-in is off. -->
+    <PackageReference Include="Microsoft.Identity.Web" Version="4.19.0" />
+    <!-- Brought in by Microsoft.Identity.Web; pinned past GHSA-jhxf-6qff-p2jg. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
 </Project>

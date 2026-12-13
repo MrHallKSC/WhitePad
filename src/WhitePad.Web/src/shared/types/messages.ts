@@ -34,6 +34,8 @@ export interface JoinRoomResponse {
   /** The room's current join token (changes when the teacher makes a new join code). */
   joinToken?: string | null;
   error?: string;
+  /** The server needs students to sign in with their school account. */
+  signInRequired?: boolean;
 }
 
 export interface NewJoinCodeResponse {

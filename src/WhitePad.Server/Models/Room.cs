@@ -45,6 +45,9 @@ public class Room
     public string JoinToken { get; set; } = string.Empty;
     public string TeacherToken { get; set; } = string.Empty;
     public string? TeacherSessionId { get; set; }
+    // The signed-in account that created the room (school sign-in only); null
+    // for rooms made with sign-in off.
+    public string? OwnerId { get; set; }
     public List<Student> Participants { get; set; } = new();
     public RoomSettings Settings { get; set; } = new();
     public DateTime CreatedAt { get; set; }
