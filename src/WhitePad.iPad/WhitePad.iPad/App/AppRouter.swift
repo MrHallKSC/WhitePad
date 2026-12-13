@@ -50,6 +50,18 @@ final class AppRouter: ObservableObject {
         }
     }
 
+    @Published var signOutWarning: String?
+
+    func signOut(server: URL) async {
+        guard let account = accounts.account(for: server) else { return }
+        accounts.remove(for: server)
+        if case .joined(let session) = phase, session.joinLink.serverBaseURL == server { reset() }
+        signOutWarning = nil
+        if !(await schoolSignIn.revoke(account, server: server)) {
+            signOutWarning = "Signed out on this iPad. The server could not confirm sign-out. Ask IT to revoke the session if needed."
+        }
+    }
+
     func reset() {
         if case .joined(let session) = phase {
             session.close()

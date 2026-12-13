@@ -112,7 +112,9 @@ For reliable app launch, consider adding a small join landing page that:
 
 ## Security Notes
 
-The join token is a bearer token. Anyone with the QR URL can join while the room exists.
+The join token is a bearer token. The School profile also requires a signed-in account. App 0.8.0
+checks both link formats against managed `AllowedServers`. See
+[the deployment guide](../../../docs/DEPLOY-IIS.md#managed-ipads-and-revocation).
 
 Keep:
 

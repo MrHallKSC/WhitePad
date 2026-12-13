@@ -52,11 +52,13 @@ teacher clear controls). Stage 4 has shipped:
   Entra / Dev (development stand-in, refused outside Development). Teachers need the
   `Auth:TeacherRole` app role to start rooms (staff code then unused) and to reopen their
   room (`Room.OwnerId`); signed-in students join under their account name; anonymous
-  students allowed unless `Auth:AllowAnonymousStudents` is false (keep it on until every
-  iPad has app 0.3.0+). Server: `Auth/`; web: `shared/account.ts`
+  students allowed only when configured on Standalone. School requires Entra. Server: `Auth/`; web: `shared/account.ts`
 - iPad app sign-in (app 0.3.0): the server's sign-in page in Apple's sign-in sheet
   (`/auth/app/start`, PKCE), swapped for a 30-day app token (`/auth/app/token`,
   `Auth/AppSignIn.cs`) kept in the keychain and sent as a bearer header to the hub.
+  App 0.8.0 requires approved HTTPS origins (managed AllowedServers or the
+  Unraid default). Server 0.22.0 limits app sessions to pupil access. Sign out
+  from More or join, or revoke via tools/Revoke-WhitePadSession.ps1.
   Only when the server has sign-in on; otherwise the typed-name join as before.
   iPad: `Models/SchoolSignIn.swift`, `Features/Join/JoinScreenModel.swift`
 - IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1`,

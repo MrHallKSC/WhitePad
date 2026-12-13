@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NativeWhiteboardView: View {
     @ObservedObject var session: StudentRoomSession
+    @EnvironmentObject private var appRouter: AppRouter
     let onLeave: () -> Void
     /// Set only when the app was opened as a demo board for screenshots.
     var demoScene: DemoScene?
@@ -279,6 +280,11 @@ struct NativeWhiteboardView: View {
                     onLeave()
                 } label: {
                     Label("Leave Room", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                if appRouter.accounts.account(for: session.joinLink.serverBaseURL) != nil {
+                    Button("Sign Out", role: .destructive) {
+                        Task { await appRouter.signOut(server: session.joinLink.serverBaseURL) }
+                    }
                 }
             }
 

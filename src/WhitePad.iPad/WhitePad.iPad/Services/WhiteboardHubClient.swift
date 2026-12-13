@@ -72,7 +72,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onConfidenceChanged: ((ConfidenceChanged) -> Void)?
     var onConnectionLost: (() -> Void)?
 
-    init(serverBaseURL: URL, accessToken: String? = nil, session: URLSession = .shared) {
+    init(serverBaseURL: URL, accessToken: String? = nil, session: URLSession = WhitePadNetwork.session) {
         self.serverBaseURL = serverBaseURL
         self.accessToken = accessToken
         self.session = session
@@ -259,6 +259,9 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         request.httpBody = Data()
 
         let (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 401 {
+            throw WhitePadError.signInRequired("Please sign in again to join this room.")
+        }
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {
             throw WhitePadError.connectionFailed("Could not reach the WhitePad server.")

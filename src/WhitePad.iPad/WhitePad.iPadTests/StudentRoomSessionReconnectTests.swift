@@ -126,6 +126,20 @@ final class StudentRoomSessionReconnectTests: XCTestCase {
         }
     }
 
+    func testRevocationEndsReconnectWithoutReplayingWork() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.reconnectErrors = [WhitePadError.signInRequired("Sign in again")]
+            let (session, _) = Self.makeSession(hubClient: hubClient)
+            await session.handleConnectionLost()
+            XCTAssertEqual(session.endedReason, "Sign in again")
+            XCTAssertTrue(session.needsSignIn)
+            XCTAssertEqual(hubClient.calls.filter { $0 == "reconnect" }.count, 1)
+            XCTAssertTrue(hubClient.didStop)
+            XCTAssertEqual(session.resyncRevision, 0)
+        }
+    }
+
     func testRoomGoneEndsSessionWithoutRedraw() async {
         await onMain {
             let hubClient = FakeHubClient()

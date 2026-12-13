@@ -249,18 +249,33 @@ final class SchoolSignInTests: XCTestCase {
 
     func testSignOut_ForgetsTheAccountOnThisIpad() async {
         await onMain {
-            let world = World(server: FakeServer(settings: Self.entraSettings(anonymous: true)))
+            let server = FakeServer(settings: Self.entraSettings(anonymous: true))
+            let world = World(server: server)
             world.accounts.save(Self.account, for: Self.server)
             world.hub.joinResponses = [.failure("Room not found")]
             let model = world.model()
             await model.load()
             XCTAssertEqual(model.account, Self.account)
 
-            model.signOut()
+            await model.signOut()
+            XCTAssertEqual(server.requests.last?.url?.path, "/auth/app/signout")
+            XCTAssertEqual(server.requests.last?.httpMethod, "POST")
+            XCTAssertEqual(server.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer APP-TOKEN")
+            XCTAssertNil(model.errorMessage)
 
             XCTAssertNil(model.account)
             XCTAssertNil(world.accounts.account(for: Self.server))
             XCTAssertTrue(model.canSignIn)
+        }
+    }
+
+    func testOfflineSignOutClearsLocalAccountAndReportsUnconfirmedRevocation() async {
+        await onMain {
+            let world = World(server: FakeServer(offline: true))
+            world.accounts.save(Self.account, for: Self.server)
+            await world.router.signOut(server: Self.server)
+            XCTAssertNil(world.accounts.account(for: Self.server))
+            XCTAssertNotNil(world.router.signOutWarning)
         }
     }
 
@@ -335,6 +350,8 @@ final class SchoolSignInTests: XCTestCase {
                 if meOffline { throw URLError(.timedOut) }
                 let isBearer = request.value(forHTTPHeaderField: "Authorization") == "Bearer APP-TOKEN"
                 return Self.reply(url, 200, #"{"signedIn":\#(isBearer && signedIn),"name":null,"username":null,"isTeacher":false}"#)
+            case "/auth/app/signout":
+                return Self.reply(url, 204, "")
             case "/auth/app/token":
                 return Self.reply(url, tokenStatus,
                     #"{"token":"NEW-TOKEN","expiresAt":"2030-01-01T00:00:00.1234567+00:00","name":"Ada Pupil","username":"ada@school.example","isTeacher":false}"#)

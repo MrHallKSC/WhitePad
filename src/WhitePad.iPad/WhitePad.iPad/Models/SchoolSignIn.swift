@@ -97,6 +97,22 @@ struct SchoolSignInAttempt: Equatable {
     }
 }
 
+// WhitePad API calls never need to follow redirects. Keep credentials on
+// the approved server and separate from browser cookies in the sign-in sheet.
+final class WhitePadNetwork: NSObject, URLSessionTaskDelegate {
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        return URLSession(configuration: config, delegate: WhitePadNetwork(), delegateQueue: nil)
+    }()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// Talks to the server's sign-in endpoints.
 @MainActor
 final class SchoolSignIn {
@@ -114,7 +130,7 @@ final class SchoolSignIn {
     }()
 
     init(load: Loader? = nil) {
-        self.load = load ?? { request in try await URLSession.shared.data(for: request) }
+        self.load = load ?? { request in try await WhitePadNetwork.session.data(for: request) }
     }
 
     /// Whether the server has sign-in on. Any failure (an older server, no
@@ -149,6 +165,16 @@ final class SchoolSignIn {
             throw WhitePadError.signInFailed("Sign-in didn't finish. Try again.")
         }
         return SchoolAccount(token: token.token, expiresAt: token.expiresAt, name: token.name, username: token.username)
+    }
+
+    func revoke(_ account: SchoolAccount, server: URL) async -> Bool {
+        var request = URLRequest(url: server.appendingPathComponent("auth/app/signout"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")
+        guard let (_, response) = try? await load(request),
+              let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 204 || http.statusCode == 401
     }
 
     /// Whether the server still accepts the account (nil if it can't be asked).
