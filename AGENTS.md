@@ -7,7 +7,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 **Primary Use Case**: Replace physical mini-whiteboards in classrooms with digital solution using school iPads.
 
 **Technology Stack**:
-- **Backend**: ASP.NET Core 8.0 with SignalR for real-time communication
+- **Backend**: ASP.NET Core 10 (.NET 10 LTS) with SignalR for real-time communication
 - **Frontend**: React 18 with TypeScript, built with Vite
 - **Deployment**: Kestrel (local dev/demo), eventually IIS on school Windows Server
 

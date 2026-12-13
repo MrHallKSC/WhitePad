@@ -13,7 +13,7 @@ RUN mkdir -p /src/WhitePad.Server
 RUN npm run build
 
 # Stage 2: Build .NET backend
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY src/WhitePad.Server/ ./WhitePad.Server/
 # The csproj reads ../../VERSION for the version /health and /api/status report.
@@ -23,7 +23,7 @@ WORKDIR /src/WhitePad.Server
 RUN dotnet publish WhitePad.Server.csproj -c Release -o /publish
 
 # Stage 3: Runtime image
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /publish .
 # Saved rooms (Room:StateFile = data/rooms.json), so a restart or update keeps

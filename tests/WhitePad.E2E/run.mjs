@@ -64,7 +64,7 @@ if (!skipBuild) {
   runOrThrow(dotnet, ['build', '--nologo', '-v', 'q', '-c', 'Debug'], serverDir);
 }
 
-const serverDll = path.join(serverDir, 'bin', 'Debug', 'net8.0', 'WhitePad.Server.dll');
+const serverDll = path.join(serverDir, 'bin', 'Debug', 'net10.0', 'WhitePad.Server.dll');
 if (!fs.existsSync(serverDll) || !fs.existsSync(path.join(serverDir, 'wwwroot', 'index.html'))) {
   console.error('Server build or frontend build (wwwroot) missing. Run without --skip-build.');
   process.exit(1);
