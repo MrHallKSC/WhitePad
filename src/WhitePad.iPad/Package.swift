@@ -17,6 +17,7 @@ import PackageDescription
 let appSources = [
     "WhitePad.iPad/App/AppRouter.swift",
     "WhitePad.iPad/App/DeepLinkRouter.swift",
+    "WhitePad.iPad/App/DemoMode.swift",
     "WhitePad.iPad/Features/Join/JoinLink.swift",
     "WhitePad.iPad/Models/BoardReplay.swift",
     "WhitePad.iPad/Models/DrawingStroke.swift",
@@ -68,6 +69,7 @@ let package = Package(
                 "WhitePad.iPad/Features/Join/ParsedJoinLinkView.swift",
                 "WhitePad.iPad/Features/Whiteboard/NativeWhiteboardView.swift",
                 "WhitePad.iPad/Features/Whiteboard/DrawingInputView.swift",
+                "WhitePad.iPad/Features/Whiteboard/WhiteboardChrome.swift",
                 "WhitePad.iPadTests",
                 "LinuxSupport/CoreGraphics",
                 "docs",

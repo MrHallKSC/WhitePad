@@ -100,6 +100,22 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 - Expected:
 1. All three checks pass; if WebSockets are blocked, "Copy results for IT" gives a report to send.
 
+### R1-6 Drawing Screen (tool rail, fading, paper colours)
+- Steps (Safari and the iPad app, landscape and portrait):
+1. Draw a long stroke that passes under the tool rail and the top-right buttons.
+2. Open each panel (shapes, colour and size, page) and the More menu; pick options.
+3. Choose each paper colour with Dots, Lines and Squares.
+4. Turn on Left-handed layout; fold the rail away and back.
+5. iPad app: double-tap the Pencil (with Settings > Apple Pencil on "Switch between current tool and eraser"); squeeze on a Pencil Pro.
+6. VoiceOver on: move through the rail and panels.
+- Expected:
+1. Controls fade while the Pencil is down and the stroke isn't interrupted; they come back about a second after lifting.
+2. Panels open beside their button, stay on screen and close when drawing starts.
+3. The teacher tile shows the same paper colour and pattern.
+4. Rail moves to the right; folding it leaves one small button; choices are kept after a refresh / relaunch.
+5. Double-tap swaps pen and eraser; squeeze shows or hides the tools.
+6. Every control is read out with its name and whether it is selected.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

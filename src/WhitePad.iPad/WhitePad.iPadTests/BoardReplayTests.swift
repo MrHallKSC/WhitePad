@@ -19,7 +19,7 @@ final class BoardReplayTests: XCTestCase {
                 studentId: "student-1",
                 strokeId: "student-1-background-bg",
                 points: [],
-                color: "#F3E7C9",
+                color: "#F4E4BC",
                 lineWidth: 0,
                 backgroundType: "squares",
                 paperColor: "buff",

@@ -19,9 +19,11 @@ struct JoinedRoomView: View {
     }
 
     private var classroomView: some View {
-        NativeWhiteboardView(session: session) {
-            appRouter.reset()
-        }
+        NativeWhiteboardView(
+            session: session,
+            onLeave: { appRouter.reset() },
+            demoScene: DemoScene.fromEnvironment()
+        )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .toolbar(.hidden, for: .navigationBar)

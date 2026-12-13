@@ -7,6 +7,27 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.12.0] - 2026-12-13
+
+### Changed
+- New student drawing screen: the page fills the screen and the tools sit in
+  a slim rail on the left (pen, eraser, shapes, colour and size, undo, redo,
+  page). Confidence and a More menu (clear board, settings, version) are in
+  the top-right corner. Each opens a small panel beside it.
+- The tools fade while the pen is on the page and come back a moment after it
+  lifts, so they don't distract or get tapped by accident. The rail can also be
+  folded away to one small button.
+
+### Added
+- More paper colours: yellow, blue, green, pink, lilac and grey (the tints used
+  as coloured overlays for visual stress) as well as white and buff. Teacher
+  tiles show them too.
+- Left-handed layout (tools on the right) and an option to stop the tools
+  fading, both in the More menu and remembered in the browser.
+- Screen-reader labels and selected states on every drawing control; follows
+  the system's reduce motion, reduce transparency and increased contrast
+  settings.
+
 ## [0.11.1] - 2026-12-13
 
 ### Changed

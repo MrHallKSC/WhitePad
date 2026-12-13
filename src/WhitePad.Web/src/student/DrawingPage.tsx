@@ -7,10 +7,12 @@ import { renderStroke } from '../shared/utils/strokeRenderer';
 import { debugLog } from '../shared/utils/debugLog';
 import { HubEvents, HubMethods } from '../shared/constants/hubContract';
 import Toolbar, { ToolType } from './Toolbar';
-import { CheckIcon } from './icons';
+import { CheckIcon, LockIcon } from './icons';
 import { useStrokeHistory } from './hooks/useStrokeHistory';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
+import { isPaperColor, paperFor } from '../shared/paper';
+import { useDrawingPrefs } from './drawingPrefs';
 import {
   clearSavedBoard,
   loadBoard,
@@ -45,14 +47,11 @@ const ERASER_COLOR_SENTINEL = '__WHITEPAD_ERASER__';
 // (well under SignalR's 32KB default message cap) rather than one per 50ms batch,
 // which keeps a full-board replay inside the per-minute rate limit.
 const REPLAY_CHUNK_POINTS = 200;
-const PAPER_COLORS: Record<PaperColor, string> = {
-  white: '#FFFFFF',
-  buff: '#F4E4BC',
-};
-
 // How long after a change the board is saved in the browser (also saved at once
 // when the page is hidden or closed).
 const SAVE_DELAY_MS = 400;
+// How long after the pen lifts the dimmed tools come back.
+const INK_FADE_RESTORE_MS = 700;
 
 /** The board kept in this browser for the room, ready to use as initial state. */
 function restoreSavedBoard(roomId: string, studentId: string, question: string | null) {
@@ -72,7 +71,7 @@ function restoreSavedBoard(roomId: string, studentId: string, question: string |
     history: (saved?.history ?? []).filter(known),
     undone: (saved?.undone ?? []).filter(known),
     background: saved?.background ?? 'none',
-    paperColor: saved?.paperColor ?? 'white',
+    paperColor: isPaperColor(saved?.paperColor) ? saved.paperColor : 'white',
     color: saved?.color ?? '#000000',
     thickness: saved?.thickness ?? 2,
     tool: (saved?.tool ?? 'pen') as ToolType,
@@ -82,14 +81,8 @@ function restoreSavedBoard(roomId: string, studentId: string, question: string |
   };
 }
 
-const BACKGROUND_MARK_COLORS: Record<PaperColor, { stroke: string; dot: string }> = {
-  white: { stroke: '#e5e5e5', dot: '#d0d0d0' },
-  buff: { stroke: '#c7a763', dot: '#b8944b' },
-};
-
 function DrawingPage({
   studentId,
-  displayName,
   connection,
   roomId,
   initialIsLocked = false,
@@ -110,6 +103,11 @@ function DrawingPage({
   const liveNextSegmentRef = useRef(0);
   const pointerDownInProgressRef = useRef(false); // Prevent re-entrancy
   const activePointerIdRef = useRef<number | null>(null);
+  // The floating tools dim while the pen is on the page (see showInk/hideInk).
+  const chromeRef = useRef<HTMLDivElement>(null);
+  const inkTimerRef = useRef<number | null>(null);
+  const [prefs, updatePrefs] = useDrawingPrefs();
+  const fadeWhileDrawingRef = useLatest(prefs.fadeWhileDrawing);
 
   // The board saved in this browser, if any (a refresh or reopened tab).
   const [restored] = useState(() => restoreSavedBoard(roomId, studentId, initialQuestion));
@@ -250,7 +248,7 @@ function DrawingPage({
       studentId,
       strokeId: `${studentId}-background-${Date.now()}`,
       points: [],
-      color: PAPER_COLORS[currentPaperColor],
+      color: paperFor(currentPaperColor).fill,
       lineWidth: 0,
       backgroundType: currentBackground,
       paperColor: currentPaperColor,
@@ -313,7 +311,7 @@ function DrawingPage({
       studentId: sid,
       strokeId: `${sid}-background-${Date.now()}`,
       points: [],
-      color: PAPER_COLORS[paperColor],
+      color: paperFor(paperColor).fill,
       lineWidth: 0,
       backgroundType: currentBackgroundRef.current,
       paperColor,
@@ -537,7 +535,7 @@ function DrawingPage({
   ) => {
     const pixelRatio = pixelRatioRef.current;
     ctx.save();
-    ctx.fillStyle = PAPER_COLORS[paperColor];
+    ctx.fillStyle = paperFor(paperColor).fill;
     ctx.fillRect(0, 0, width, height);
 
     if (backgroundType === 'none') {
@@ -545,7 +543,7 @@ function DrawingPage({
       return;
     }
 
-    const markColor = BACKGROUND_MARK_COLORS[paperColor];
+    const markColor = { stroke: paperFor(paperColor).line, dot: paperFor(paperColor).dot };
     ctx.strokeStyle = markColor.stroke;
     ctx.lineWidth = 0.5 * pixelRatio;
 
@@ -650,6 +648,25 @@ function DrawingPage({
     );
   };
 
+  // Dim the tools while drawing, so the page has the student's attention, and
+  // bring them back shortly after the pen lifts. Done on the DOM, not in React
+  // state, so starting a stroke doesn't re-render the page.
+  const inkDown = () => {
+    if (inkTimerRef.current !== null) {
+      window.clearTimeout(inkTimerRef.current);
+      inkTimerRef.current = null;
+    }
+    if (fadeWhileDrawingRef.current) chromeRef.current?.classList.add('inking');
+  };
+
+  const inkUp = () => {
+    if (inkTimerRef.current !== null) window.clearTimeout(inkTimerRef.current);
+    inkTimerRef.current = window.setTimeout(() => {
+      inkTimerRef.current = null;
+      chromeRef.current?.classList.remove('inking');
+    }, INK_FADE_RESTORE_MS);
+  };
+
   const isAllowedInputPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'pen') return true;
     if (e.pointerType === 'touch') return e.isPrimary;
@@ -691,6 +708,7 @@ function DrawingPage({
     activePointerIdRef.current = e.pointerId;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
+    inkDown();
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -879,6 +897,7 @@ function DrawingPage({
       activePointerIdRef.current = null;
       pointerDownInProgressRef.current = false;
       isDrawingRef.current = false;
+      inkUp();
       return;
     }
 
@@ -900,6 +919,7 @@ function DrawingPage({
     activePointerIdRef.current = null;
     pointerDownInProgressRef.current = false;
     isDrawingRef.current = false;
+    inkUp();
   }, [shapeInProgress, redrawCanvas]); // shapeInProgress and redrawCanvas as deps
 
   // Toolbar event handlers
@@ -1005,9 +1025,13 @@ function DrawingPage({
     setCursorPosition(null);
   }, []);
 
-  // Stable callback for toolbar resize that calls the ref function
-  const handleToolbarResize = useCallback(() => {
-    handleCanvasResize.current();
+  // Never leave the tools hidden: a lock mid-stroke or switching fading off.
+  useEffect(() => {
+    if (isClassroomLocked || !prefs.fadeWhileDrawing) chromeRef.current?.classList.remove('inking');
+  }, [isClassroomLocked, prefs.fadeWhileDrawing]);
+
+  useEffect(() => () => {
+    if (inkTimerRef.current !== null) window.clearTimeout(inkTimerRef.current);
   }, []);
 
   // Keyboard shortcuts
@@ -1036,9 +1060,13 @@ function DrawingPage({
   }, [isLocked]);
 
   return (
-    <div className={`drawing-container ${isClassroomLocked ? 'drawing-locked' : ''}`}>
+    <div
+      ref={chromeRef}
+      className={`drawing-container ${isClassroomLocked ? 'drawing-locked' : ''} ${prefs.leftHanded ? 'left-handed' : ''}`}
+    >
       <Toolbar
-        displayName={displayName}
+        prefs={prefs}
+        onPrefsChange={updatePrefs}
         currentColor={currentColor}
         currentThickness={currentThickness}
         currentTool={currentTool}
@@ -1054,7 +1082,6 @@ function DrawingPage({
         onUndo={handleUndo}
         onRedo={handleRedo}
         onClear={handleClear}
-        onToolbarResized={handleToolbarResize}
         canUndo={strokeHistory.length > 0}
         canRedo={undoneStrokes.length > 0}
       />
@@ -1101,7 +1128,7 @@ function DrawingPage({
         {isClassroomLocked && (
           <div className="locked-overlay">
             <div className="locked-message">
-              <span className="lock-icon">🔒</span>
+              <LockIcon size={20} />
               <span className="lock-text">Drawing is locked by your teacher</span>
             </div>
           </div>
