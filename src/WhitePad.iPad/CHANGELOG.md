@@ -6,6 +6,26 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.5.0] - 2026-12-13
+
+### Added
+- Show to class (server 0.17.0 or later): when the teacher shows a
+  classmate's board, it fills the screen, live, with "Look at this answer" (or
+  their name, if the teacher shows it). Drawing and typing wait until the
+  teacher stops showing it; your own board is untouched. If your board is the
+  one shown, a "Your board is on everyone's screen" card appears and you carry
+  on working.
+
+### Changed
+- New join screens. Paste the join link (with a Paste button) and Continue,
+  then type your name, or sign in with your school account when the school
+  has sign-in on, and Join, all on one card. The room id and join token are no
+  longer shown, only the server's name, and "Use a different link" goes back.
+- Board drawing code moved into `BoardDrawing.swift`, shared by the drawing
+  screen and the spotlight view.
+- CI screenshots now include the join screens (`join`, `join-name`) and the
+  spotlight view.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

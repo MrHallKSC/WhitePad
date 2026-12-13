@@ -23,6 +23,8 @@ export const HubMethods = {
   SetInputMode: 'SetInputMode',
   SendText: 'SendText',
   SetFreeze: 'SetFreeze',
+  SetSpotlight: 'SetSpotlight',
+  RequestSpotlightBoard: 'RequestSpotlightBoard',
 } as const;
 
 export const HubEvents = {
@@ -42,4 +44,5 @@ export const HubEvents = {
   ReceiveText: 'receiveText',
   StudentInputModeChanged: 'studentInputModeChanged',
   RoomFrozen: 'roomFrozen',
+  SpotlightChanged: 'spotlightChanged',
 } as const;

@@ -108,6 +108,14 @@ export const EyeIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const SpotlightIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8 20h8M12 16v4" />
+    <path d="M9.5 10l1.8 1.8L15 8" />
+  </Svg>
+);
+
 export const EyeOffIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.1" />

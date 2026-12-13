@@ -9,6 +9,10 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     var onResyncRequested: (() -> Void)? { get set }
     /// The teacher put pens down (or up) for the whole room (server 0.16.0+).
     var onRoomFrozen: ((RoomFrozen) -> Void)? { get set }
+    /// The teacher started or stopped showing a board to the class (server 0.17.0+).
+    var onSpotlightChanged: ((SpotlightChanged) -> Void)? { get set }
+    /// A classmate's board message, forwarded while their board is shown.
+    var onClassmateBoard: ((ClassmateBoardMessage) -> Void)? { get set }
     /// Called once when an open connection drops (not after stop()).
     var onConnectionLost: (() -> Void)? { get set }
 
@@ -27,6 +31,8 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     func setInputMode(_ inputMode: String) async throws
     /// The whole typed answer so far (server 0.16.0+).
     func sendText(_ text: String) async throws
+    /// Asks for the board on screen (after joining or coming back during a spotlight).
+    func requestSpotlightBoard() async throws
     func stop()
 }
 
@@ -57,6 +63,8 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
     var onRoomFrozen: ((RoomFrozen) -> Void)?
+    var onSpotlightChanged: ((SpotlightChanged) -> Void)?
+    var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     init(serverBaseURL: URL, accessToken: String? = nil, session: URLSession = .shared) {
@@ -177,6 +185,10 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
 
     func sendText(_ text: String) async throws {
         try await sendInvocation(target: "SendText", arguments: [JSONValue.string(text)])
+    }
+
+    func requestSpotlightBoard() async throws {
+        try await sendInvocation(target: "RequestSpotlightBoard")
     }
 
     private func connect() async throws {
@@ -429,6 +441,34 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         case "roomfrozen":
             if let payload = message.arguments.first {
                 onRoomFrozen?(try decoder.decode(RoomFrozen.self, from: payload))
+            }
+        case "spotlightchanged":
+            if let payload = message.arguments.first {
+                onSpotlightChanged?(try decoder.decode(SpotlightChanged.self, from: payload))
+            }
+        // A spotlighted classmate's board. Decoded leniently: a message this
+        // app doesn't understand is skipped, never a reason to drop the connection.
+        case "receivestrokebatch":
+            if let payload = message.arguments.first, let batch = try? decoder.decode(StrokeBatch.self, from: payload) {
+                onClassmateBoard?(ClassmateBoardMessage(studentId: batch.studentId, change: .stroke(batch)))
+            }
+        case "receiveshape":
+            if let payload = message.arguments.first, let shape = try? decoder.decode(WhiteboardShape.self, from: payload) {
+                onClassmateBoard?(ClassmateBoardMessage(studentId: shape.studentId, change: .shape(shape)))
+            }
+        case "strokeundone":
+            if let payload = message.arguments.first, let undone = try? decoder.decode(StrokeUndone.self, from: payload) {
+                onClassmateBoard?(ClassmateBoardMessage(studentId: undone.studentId, change: .undo(strokeId: undone.strokeId)))
+            }
+        case "receivetext":
+            if let payload = message.arguments.first, let update = try? decoder.decode(TextUpdate.self, from: payload) {
+                onClassmateBoard?(ClassmateBoardMessage(studentId: update.studentId, change: .text(update.text ?? "")))
+            }
+        case "studentinputmodechanged":
+            if let payload = message.arguments.first,
+               let changed = try? decoder.decode(StudentInputModeChanged.self, from: payload) {
+                let mode: InputMode = changed.inputMode == "type" ? .type : .draw
+                onClassmateBoard?(ClassmateBoardMessage(studentId: changed.studentId, change: .inputMode(mode)))
             }
         default:
             return

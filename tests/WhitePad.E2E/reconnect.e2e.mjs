@@ -486,6 +486,58 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await teacher.getByRole('menuitemcheckbox', { name: /Countdown before Pens down/ }).click();
     });
 
+    await step('Spotlight: the teacher shows Alice\'s board to the class, live, through a refresh; then stops', async () => {
+      await tile(teacher, 'Alice').click({ button: 'right' });
+      await teacher.locator('.td-menu').getByRole('menuitem', { name: /^Show to class/ }).click();
+
+      // Everyone else sees it, without her name; Alice is told hers is on screen.
+      for (const page of [bob, carol]) {
+        await page.locator('.spotlight-overlay').waitFor({ timeout: 5000 });
+        const title = await page.locator('.spotlight-title').textContent();
+        if (!title.includes('Look at this answer')) throw new Error(`Unexpected spotlight title: ${title}`);
+      }
+      await alice.locator('.spotlight-own').waitFor({ timeout: 5000 });
+      if (await alice.locator('.spotlight-overlay').count()) throw new Error('Alice is shown her own board as a spotlight');
+      await teacher.locator('.td-spotlight-banner').waitFor({ timeout: 5000 });
+
+      const spotlightInk = page => page.locator('.spotlight-board canvas').evaluate(canvas => {
+        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        let ink = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] > 128 && data[i] + data[i + 1] + data[i + 2] < 600) ink++;
+        }
+        return ink;
+      });
+
+      // Her existing drawing arrives (she replays it), then new strokes appear live.
+      await waitFor('Alice\'s board on Bob\'s screen', async () => (await spotlightInk(bob)) > 0);
+      const before = await spotlightInk(bob);
+      await drawStroke(alice);
+      await waitFor('Alice\'s new stroke on Bob\'s screen', async () => (await spotlightInk(bob)) > before);
+
+      // Watching blocks Carol's own typing.
+      if (!(await carol.locator('textarea.type-area').evaluate(el => el.readOnly))) {
+        throw new Error('Carol can type while watching the spotlight');
+      }
+
+      // Show the name.
+      await teacher.locator('.td-spotlight-banner').getByRole('button', { name: 'Show name' }).click();
+      await waitFor('name shown to students', async () =>
+        ((await bob.locator('.spotlight-title').textContent()) ?? '').includes('Alice\'s answer'));
+
+      // A refresh brings the spotlight back, with the whole board.
+      await bob.reload();
+      await bob.locator('.spotlight-overlay').waitFor({ timeout: 10000 });
+      await waitFor('Alice\'s board on Bob\'s screen after his refresh', async () => (await spotlightInk(bob)) > 0);
+
+      await teacher.locator('.td-spotlight-banner').getByRole('button', { name: 'Stop showing' }).click();
+      for (const page of [bob, carol]) {
+        await page.locator('.spotlight-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      }
+      await alice.locator('.spotlight-own').waitFor({ state: 'detached', timeout: 5000 });
+      await carol.locator('textarea.type-area').fill('x = 4');
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {

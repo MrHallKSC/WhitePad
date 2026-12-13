@@ -1,3 +1,5 @@
+<!-- A copy of CLAUDE.md for other coding agents (Codex and others read AGENTS.md). Keep the two the same. -->
+
 # WhitePad - Real-Time Collaborative Whiteboard
 
 ## Project Overview
@@ -9,260 +11,185 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 **Technology Stack**:
 - **Backend**: ASP.NET Core 10 (.NET 10 LTS) with SignalR for real-time communication
 - **Frontend**: React 18 with TypeScript, built with Vite
-- **Deployment**: Kestrel (local dev/demo), eventually IIS on school Windows Server
+- **Native iPad app**: Swift/SwiftUI (`src/WhitePad.iPad/`) with a hand-written SignalR client
+- **Deployment**: Docker image (GHCR) on an Unraid server behind Cloudflare for testing (https://whiteboard.mrhall.dev); at school, IIS on a Windows server (`docs/DEPLOY-IIS.md`)
 
 ---
 
-## Current Status: Stage 3 COMPLETE
+## Current Status: Stage 4 code complete, real-iPad testing pending
 
-**What's Working**:
-- ✅ Real-time drawing with <200ms latency
-- ✅ Teacher creates rooms at `/teacher`
-- ✅ Students join via URL at `/join?roomId=xxx&token=xxx` with custom names
-- ✅ Multiple students can draw simultaneously
-- ✅ Teacher dashboard shows live grid of student canvases (200x150px tiles)
-- ✅ Basic presence (connect/disconnect)
-- ✅ Stroke batching (50ms windows)
-- ✅ Normalized coordinates (0-1 range for screen independence)
-- ✅ 12-color palette with 5 thickness levels
-- ✅ Eraser tool with visual cursor preview
-- ✅ Unlimited undo/redo with keyboard shortcuts (Ctrl+Z/Y)
-- ✅ Clear board with confirmation dialog (student-initiated)
-- ✅ Confidence traffic light system (red/amber/green)
-- ✅ Confidence summary on teacher dashboard with counts and percentages
-- ✅ Lock/unlock individual students or all students
-- ✅ Kick students from room
-- ✅ Visual lock indicators and overlay on student canvas
-- ✅ **Shape tools**: Line, rectangle, circle, arrow with drag-to-draw interaction
-- ✅ **Axes tools**: L-shaped (bottom-left origin) and cross-shaped (center origin)
-- ✅ **Background patterns**: Dotted grid, ruled lines, square grid (notebook-style spacing ~35px)
-- ✅ **Dual-canvas architecture**: Backgrounds on separate layer, persist through eraser and clear operations
-- ✅ **Teacher clear controls**: Clear individual student board (context menu), Clear All Boards button
-- ✅ All shapes sync to teacher dashboard in real-time with color and thickness
+Stages 0–3 are complete (drawing tools, shapes, axes, backgrounds, colours and
+thicknesses, eraser, undo/redo, clear, confidence traffic lights, lock/kick,
+teacher clear controls). Stage 4 has shipped:
 
-**Running the Application**:
+- QR code / link join; students land straight on the canvas (no waiting room)
+- New join code (old QR/link stop working; students already in the room stay)
+- Classroom lock (all or per student); applies to late joiners and survives teacher refreshes
+- Question mode (teacher pushes a question; students mark answered)
+- Smooth strokes with Apple Pencil pressure, identical in web, iPad app and teacher tiles
+  (`shared/utils/strokeRenderer.ts` and `StrokeGeometry.swift` implement the same geometry)
+- Full-resolution canvas on Retina iPads
+- Palm rejection: single active pointer in Safari; in the iPad app one drawing touch,
+  the Pencil wins, fingers ignored once the Pencil is used (`TouchArbiter.swift`)
+- Reconnects: students resume as themselves after drops/refreshes; teacher refresh
+  restores every board; the iPad app reconnects and replays its board
+- Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`)
+- Web students keep their board through a refresh (saved in the browser, `student/boardStore.ts`)
+- Optional staff code to create rooms (`Room:StaffCode`)
+- Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
+- Version numbers on teacher screens, student page and iPad app
+- Server status page (`/status`, totals only) and Docker health check (`/health`)
+- Connection check page (`/check`): reachability, WebSockets, round-trip time, report for IT
+- Student drawing screen redesign (web and iPad): tool rail that fades while drawing,
+  eight paper colours (visual-stress tints), left-handed layout, Pencil double-tap/squeeze.
+  The iPad app's CI saves simulator screenshots of it (`ipad-screenshots` artifact,
+  `WHITEPAD_DEMO` in `App/DemoMode.swift`)
+- Teacher dashboard redesign: one top bar, Boards / Join switch, tiles in three sizes
+  with sort and confidence filter, large view (← →), hide names, board downloads
+  (PNG per student, zip of all, made in the browser: `teacher/boardDownloads.ts`,
+  `shared/zip.ts`). Planned school features (Stage 11) show greyed out until
+  `SchoolData:Enabled` is on and they are built (`shared/serverSettings.ts`)
+- School sign-in (Microsoft Entra ID, Stage 10) built but off: `Auth:Mode` None (default) /
+  Entra / Dev (development stand-in, refused outside Development). Teachers need the
+  `Auth:TeacherRole` app role to start rooms (staff code then unused) and to reopen their
+  room (`Room.OwnerId`); signed-in students join under their account name; anonymous
+  students allowed unless `Auth:AllowAnonymousStudents` is false (keep it on until every
+  iPad has app 0.3.0+). Server: `Auth/`; web: `shared/account.ts`
+- iPad app sign-in (app 0.3.0): the server's sign-in page in Apple's sign-in sheet
+  (`/auth/app/start`, PKCE), swapped for a 30-day app token (`/auth/app/token`,
+  `Auth/AppSignIn.cs`) kept in the keychain and sent as a bearer header to the hub.
+  Only when the server has sign-in on; otherwise the typed-name join as before.
+  iPad: `Models/SchoolSignIn.swift`, `Features/Join/JoinScreenModel.swift`
+- IIS deployment kit for the school server: `tools/New-WhitePadSite.ps1`,
+  `tools/Publish-WhitePad.ps1`, `tools/New-EntraAppRegistration.ps1`, `docs/DEPLOY-IIS.md`
+- Stage 5 (server 0.16.0, iPad app 0.4.0): typed answers (`SetInputMode`, `SendText` →
+  `ReceiveText`; the text is replayed like the board, never stored; tiles draw it with
+  `boardRender.drawTypedAnswer`) and Pens down (`SetFreeze` → `RoomFrozen`, kept in
+  `RoomSettings.IsFrozen`, enforced on the student devices like lock). Answers stay
+  readable when locked or pens down (teachers cold-call students to explain them).
+  Optional 10-second countdown before Pens down (`countdownSeconds`; teacher's More menu
+  option, `dashboardPrefs`; counted on each device from the seconds sent:
+  `shared/pensDown.ts`, `StudentRoomSession.applyPensDown`)
+- Show to class (server 0.17.0, iPad app 0.5.0): the teacher shows one student's board,
+  live, on every student's screen (`SetSpotlight` → `SpotlightChanged`, kept in
+  `Room.SpotlightStudentId`; name hidden unless the teacher shows it). No board on the
+  server: the shown student replays, and their board messages are also sent to the other
+  students while shown (`RequestSpotlightBoard` after a join/reconnect). Web:
+  `student/hooks/useSpotlight.ts`; iPad: `Models/SpotlightBoard.swift`,
+  `Features/Whiteboard/SpotlightView.swift` (boards drawn by `BoardDrawing.swift`)
+- iPad join screens redesigned (app 0.5.0): paste the link (Paste button), then name or
+  school sign-in on one card; demo scenes `join` / `join-name` for CI screenshots
+
+**Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
+server); real-iPad test session; rest of Stage 5 (rename tiles).
+
+### Running the application
+
 ```bash
 # Terminal 1 - Backend
 cd src/WhitePad.Server
-dotnet run
-# Runs at https://localhost:5001
+dotnet run                 # https://localhost:5001
 
 # Terminal 2 - Frontend (development)
 cd src/WhitePad.Web
 npm install
-npm run dev
-# Runs at http://localhost:5173 (proxies to backend)
+npm run dev                # http://localhost:5173 (proxies /hub to the backend)
 ```
 
-**Production Build** (serves frontend from backend):
-```bash
-cd src/WhitePad.Web
-npm run build
-# Outputs to ../WhitePad.Server/wwwroot/
+Production-like: `cd src/WhitePad.Web && npm run build` (outputs to
+`../WhitePad.Server/wwwroot/`), then `dotnet run` in `src/WhitePad.Server`.
 
-cd ../WhitePad.Server
-dotnet run
-# Access at https://localhost:5001
-```
-
----
-
-## Next Stage: Stage 4 - iPad Testing on Home Wi-Fi (In Progress)
-
-**Status (February 10, 2026)**:
-- Waiting-room join flow and classroom lock overlay shipped
-- iPad single-pointer/palm rejection improvements shipped
-- iOS toolbar picker overlay fix shipped
-- Regression matrix added + initial waiting-room/lock tests
-
-**Goal**: Validate Apple Pencil input and all drawing tools on real iPads before school deployment.
-
-**Features to Implement**:
-- ⏳ **QR code generation**: Generate QR codes on teacher page for easy student access
-- ⏳ **Network configuration**: Configure Kestrel to bind to local network IP (192.168.1.x)
-- ⏳ **Mobile UI optimization**: Landscape orientation lock, responsive canvas sizing
-- ⏳ **Perfect Freehand integration**: Smooth stroke rendering with pressure sensitivity
-- ⏳ **Apple Pencil support**: Pressure sensitivity affects thickness, palm rejection
-- ⏳ **Touch-optimized toolbar**: Larger buttons, touch-friendly spacing
-- ⏳ **Connection status**: Visual indicator for connected/reconnecting/disconnected states
-- ⏳ **Reconnection handling**: Auto-reconnect on brief network drops
-
-**Testing Goals**:
-- Validate all drawing tools work smoothly with Apple Pencil (colors, shapes, eraser, undo)
-- Confirm pressure sensitivity affects stroke thickness appropriately
-- Test latency on home Wi-Fi (<500ms acceptable)
-- Verify touch UI is usable on iPad screen (not just mouse/trackpad)
-- Test with multiple iPads simultaneously (5-10 devices)
-- Handle self-signed certificate warnings gracefully
-
-**Setup Steps**:
-1. Find PC's local IP address: `ipconfig` (e.g., 192.168.1.100)
-2. Update `appsettings.json` Kestrel configuration to bind to `0.0.0.0:5001`
-3. Add Windows Firewall inbound rule for TCP port 5001
-4. Generate QR codes pointing to `https://[PC_IP]:5001/join?roomId=xxx&token=xxx`
-5. iPads scan QR and manually accept certificate warning (one-time per device)
-
-**Success Criteria**:
-- All drawing tools (pen, shapes, eraser, undo) work smoothly on iPad with Apple Pencil
-- Shape tools (line, rectangle, circle, axes) are precise and usable with touch
-- Latency remains acceptable on Wi-Fi (<500ms)
-- Multiple iPads can draw simultaneously without performance issues
-- Toolbar is touch-friendly and doesn't obstruct canvas
-
-**Shape Drawing Flow**:
-- **Line**: Click start point → move mouse → click end point → draw line
-- **Rectangle**: Click corner → drag to opposite corner → release to draw
-- **Triangle**: Click point 1 → click point 2 → click point 3 → draw triangle
-- **Circle**: Click center → drag to set radius → release to draw
-- **Axes**: Single click to place centered axes (configurable size)
-- **Grid**: Toggle button to show/hide grid overlay
+Docker: `docker build -t whitepad .` then
+`docker run -p 8080:8080 -e PublicHostname=<host> -e Room__StaffCode=<code> -v <dir>:/app/data whitepad`.
+`PublicHostname` goes into join links/QR codes; `Room__StaffCode` (optional) is needed to
+create rooms; `/app/data` holds saved rooms.
+Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 
 ---
 
 ## Architecture Summary
 
-### Communication Flow
-1. **Teacher creates room** → Server generates roomId + joinToken
-2. **Student joins** → Validates token, adds to room, joins SignalR group `room:{roomId}:students`
-3. **Student draws** → Points batched every 50ms → Sent to server via `SendStrokeBatch`
-4. **Server broadcasts** → To SignalR group `room:{roomId}:teacher` only
-5. **Teacher receives** → Updates corresponding student tile canvas
+### Communication flow
+1. **Teacher creates room** (`CreateRoomWithCode`; needs the staff code if `Room:StaffCode`
+   is set, wrong codes limited per IP by `StaffCodeGuard`; with `Auth:Mode` on, a signed-in
+   account with the teacher role instead) → server generates roomId, joinToken and a teacher token
+   (kept by the dashboard; teacher-only hub methods require the active teacher connection)
+2. **Student joins** → validates join token, gets a private student session token,
+   joins SignalR group `room:{roomId}:students`
+3. **Student draws** → points batched every 50ms → `SendStrokeBatch` / `SendShape`
+4. **Server broadcasts** → to `room:{roomId}:teacher` only (students never see each other)
+5. **Teacher receives** → updates that student's board state and redraws the tile
 
-### Key Patterns
+### Key patterns
 
-**Normalized Coordinates**:
-- All stroke points stored as `{x: 0-1, y: 0-1, pressure: 0-1}`
-- Converted to pixels when rendering: `x * canvas.width`, `y * canvas.height`
-- Ensures strokes render correctly on different screen sizes
+**No board state on the server**: boards live on student devices. When the teacher
+(re)joins, the server sends `ResyncRequested` and every student replays their board;
+a resuming student replays too. Don't add server-side stroke storage casually: the
+resync design depends on students being the source of truth. The web student page
+also keeps its board in localStorage (`student/boardStore.ts`, one per room, a day at
+most), so a refresh restores it before replaying.
 
-**SignalR Groups**:
-- `room:{roomId}:teacher` - Teacher dashboard connection
-- `room:{roomId}:students` - All students in room
-- Allows targeted broadcasting (students → teacher only, not peer-to-peer)
+**Resume tokens**: students keep their session token (browser storage / iPad app) and
+call `ResumeStudentSession` after a drop or refresh (the session token alone proves who
+they are, so a new join code doesn't lock them out); a dropped student keeps their
+place for `Room:StudentDisconnectGraceSeconds` (60s), then is removed (and rejoins
+automatically if they come back).
 
-**Stroke Batching**:
-- Client accumulates points for 50ms before sending
-- Reduces message frequency from ~60/sec to ~20/sec
-- See `src/WhitePad.Web/src/shared/utils/strokeBatching.ts`
+**Persistence**: `RoomPersistenceService` saves rooms (tokens, students, lock state,
+question) a couple of seconds after changes and on shutdown, and restores them before
+the server takes connections. Restored students start offline; ones who don't return
+within `Room:RestoreGraceSeconds` (300s) are removed. The file holds tokens: owner-only,
+never published or copied into images.
 
-**Thread Safety**:
-- Backend uses `ConcurrentDictionary<string, Room>` for room storage
-- Student counter: `var studentNumber = ++room.StudentCounter;` (atomic)
-- All room operations are thread-safe
+**Normalised coordinates**: points are `{x: 0-1, y: 0-1, pressure: 0-1}`, converted to
+pixels when rendering, so boards render correctly at any size.
+
+**Thread safety**: rooms in a `ConcurrentDictionary`; a room's `Participants` list is only
+changed under `room.SyncRoot` and read via `SnapshotParticipants()` / `FindParticipant()`.
+
+**Rooms expire** after `Room:ExpirationHours` (12h) without activity (`RoomExpirationService`).
+Hub calls are rate limited per connection (`RateLimitingHubFilter`), then counted
+for the status page (`Monitoring/MetricsHubFilter`, `ServerMetrics`).
 
 ---
 
 ## Project Structure
 
-### Backend (`src/WhitePad.Server/`)
 ```
-WhitePad.Server/
-├── Program.cs                    # Entry point, Kestrel + SignalR setup
-├── appsettings.json              # Configuration
-├── Auth/                         # School sign-in, off by default (Auth:Mode; docs/DEPLOY-IIS.md);
-│                                 #   AppSignIn.cs: iPad app sign-in and its tokens
-├── Models/
-│   ├── Room.cs                   # Room state with participants
-│   ├── Student.cs                # Student participant info
-│   ├── StrokePoint.cs            # Point with x, y, pressure (normalized 0-1)
-│   ├── StrokeBatch.cs            # Batch of points for one stroke
-│   ├── RoomSettings.cs           # isLocked, isFrozen, maxStudents
-│   └── Messages/
-│       ├── JoinRoomRequest.cs
-│       ├── JoinRoomResponse.cs
-│       ├── CreateRoomResponse.cs
-│       ├── ParticipantJoined.cs
-│       └── ParticipantLeft.cs
-├── Services/
-│   ├── ITokenGenerator.cs
-│   ├── TokenGenerator.cs         # Generates room IDs and join tokens
-│   ├── IRoomStateManager.cs
-│   └── InMemoryRoomStateManager.cs # Thread-safe in-memory room storage
-└── Hubs/
-    ├── IWhiteboardClient.cs      # Strongly-typed client interface
-    └── WhiteboardHub.cs          # SignalR hub (CreateRoom, JoinRoom, SendStrokeBatch)
-```
-
-### Frontend (`src/WhitePad.Web/`)
-```
-WhitePad.Web/
-├── package.json                  # React 18, SignalR client, React Router
-├── vite.config.ts                # Build to wwwroot/, proxy /hub to backend
-├── tsconfig.json
-├── index.html
-├── src/
-│   ├── main.tsx                  # Entry point (React.StrictMode removed)
-│   ├── App.tsx                   # Router (/teacher, /join)
-│   ├── teacher/
-│   │   ├── TeacherApp.tsx        # Teacher root component
-│   │   ├── RoomCreatePage.tsx    # Start page: room name (+ staff code)
-│   │   ├── RoomDashboard.tsx     # Top bar, board grid, question banner
-│   │   ├── JoinView.tsx          # QR code and join code for the projector
-│   │   ├── FocusView.tsx         # One board large, ← → through the class
-│   │   ├── StudentTile.tsx       # One student's board, name and labels
-│   │   ├── BoardCanvas.tsx       # Draws a board at any size (boardRender.ts)
-│   │   └── boardDownloads.ts     # PNG / zip downloads (shared/zip.ts)
-│   ├── student/
-│   │   ├── StudentApp.tsx        # Student root component
-│   │   ├── JoinPage.tsx          # Loading state while joining
-│   │   └── DrawingPage.tsx       # Canvas with pointer events
-│   ├── services/
-│   │   └── signalr.ts            # SignalR connection factory
-│   ├── shared/
-│   │   ├── serverSettings.ts     # /api/room-settings (staff code, sign-in, school data)
-│   │   ├── account.ts            # /api/me, sign-in and sign-out links
-│   │   ├── types/
-│   │   │   └── messages.ts       # TypeScript interfaces for SignalR messages
-│   │   └── utils/
-│   │       ├── strokeBatching.ts # Batches points every 50ms
-│   │       └── coordinates.ts    # Normalized coordinate conversion
-│   └── styles/
-│       └── global.css            # Basic styling
+src/WhitePad.Server/          ASP.NET Core + SignalR
+  Program.cs                  setup (SignalR, CORS, forwarded headers, hosted services, sign-in)
+  Auth/                       school sign-in (off by default): AuthSettings (Auth:Mode), AuthSetup
+                              (Entra via Microsoft.Identity.Web, Dev stand-in, /api/me, /auth/*), SignedInUser,
+                              AppSignIn (iPad app tokens)
+  Hubs/WhiteboardHub.cs       all hub methods (rooms, joining/resume, strokes, teacher controls)
+  Hubs/IWhiteboardClient.cs   strongly-typed client events
+  Services/                   InMemoryRoomStateManager, RoomPersistenceService + RoomStore,
+                              RoomExpirationService, TokenGenerator, rate limiting
+  Monitoring/                 /health, /api/status (ServerStatus), ServerMetrics, Docker health check
+  Models/                     Room, Student, StrokeBatch, Shape, Messages/*
+src/WhitePad.Web/src/         React + TypeScript (Vite)
+  teacher/                    RoomCreatePage, RoomDashboard (top bar, boards, JoinView, FocusView),
+                              StudentTile, BoardCanvas + boardRender (draws a board at any size),
+                              boardDownloads, dashboardPrefs, Menu,
+                              hooks/useTeacherRoomConnection (board state, reconnect), teacherTokenStore
+  student/                    StudentApp (join/resume), JoinPage, DrawingPage, Toolbar, hooks/
+  status/                     /status page (server totals)
+  check/                      /check connection check page (connectionChecks.ts holds the logic)
+  shared/                     hubContract (method/event names), types, strokeRenderer,
+                              shapeRenderer, strokeBatching, ConnectionBanner, version,
+                              serverSettings (/api/room-settings), account (/api/me, sign-in links)
+  services/signalr.ts         connection factory (retries forever)
+src/WhitePad.iPad/            native iPad app (Xcode project + SwiftPM package for Linux tests)
+  WhitePad.iPad/Models/       session, stroke recorder, StrokeGeometry, TouchArbiter, replay
+  WhitePad.iPad/Services/     WhiteboardHubClient (SignalR over WebSocket)
+  WhitePad.iPad/Features/     Join screens, NativeWhiteboardView, DrawingInputView (UIKit touches)
+  docs/                       iPad app design notes
+tests/                        WhitePad.Server.Tests (xUnit), WhitePad.E2E (Playwright)
+tools/                        IIS site, publish and Entra registration scripts (docs/DEPLOY-IIS.md)
 ```
 
----
-
-## Key Files to Understand
-
-### Backend
-
-**`WhiteboardHub.cs`** - Core SignalR logic:
-- `CreateRoom()` - Generates room ID and join token
-- `JoinRoomAsTeacher(roomId)` - Teacher joins, adds to teacher group
-- `JoinRoomAsStudent(roomId, joinToken)` - Validates token, adds student, broadcasts `ParticipantJoined`
-- `SendStrokeBatch(batch)` - Receives stroke from student, sets StudentId server-side, broadcasts to teacher
-- `OnDisconnectedAsync()` - Cleanup on disconnect
-
-**`InMemoryRoomStateManager.cs`** - Thread-safe room state:
-- `ConcurrentDictionary<string, Room>` for room storage
-- Auto-increment student counter: `var studentNumber = ++room.StudentCounter;`
-- `GetAllRoomsAsync()` returns all rooms for student lookup
-
-### Frontend
-
-**`DrawingPage.tsx`** - Student drawing canvas:
-- Uses Pointer Events API (`onPointerDown`, `onPointerMove`, `onPointerUp`)
-- Accumulates points in local state
-- Uses `StrokeBatcher` to send batches every 50ms
-- Converts pixel coordinates to normalized 0-1 range
-
-**`StudentTile.tsx`** - Teacher view of one student:
-- Listens to `ReceiveStrokeBatch` SignalR event
-- Accumulates stroke batches in `strokesRef` Map
-- **Critical**: Calculate `startIndex` BEFORE modifying existing batch
-- **Critical**: Always call `beginPath()` before drawing
-- For first batch: `moveTo(point[0])`, then `lineTo` from index 1
-- For continuation: `moveTo(lastDrawnPoint)`, then `lineTo` new points
-
-**`StudentApp.tsx`** - Student connection management:
-- **Critical**: Use `useCallback` for `onJoined` to prevent infinite loops
-- **Critical**: Use `useRef` for connection cleanup to avoid stale closures
-- Proper cleanup in useEffect return function
-
-**`JoinPage.tsx`** - Student join flow:
-- **Critical**: Use `hasJoinedRef` to prevent duplicate join attempts
-- Invokes `JoinRoomAsStudent` SignalR method
-- Handles join errors
+When adding a Swift file to the iPad app, register it in `project.pbxproj` (unique IDs)
+and, if it has no UI, in `Package.swift`'s `appSources`.
 
 ---
 
@@ -302,202 +229,63 @@ hasJoinedRef.current = true;
 // ... perform action
 ```
 
-4. **Calculate Before Mutate**:
-```typescript
-// CORRECT: Calculate index before pushing
-const startIndex = existingBatch ? existingBatch.points.length : 0;
-existingBatch.points.push(...newPoints);
-
-// WRONG: startIndex will be wrong
-existingBatch.points.push(...newPoints);
-const startIndex = existingBatch.points.length;
-```
 
 ### ❌ DON'T
 
 1. **Don't use React.StrictMode in development** - Causes intentional double-renders that break connection logic
 2. **Don't trust closure variables for cleanup** - Use refs to avoid stale closures
 3. **Don't forget beginPath()** - Canvas paths need fresh start for each batch
-4. **Don't calculate indices after mutation** - Race conditions and wrong values
-
----
-
-## Important Configuration
-
-### Backend (`appsettings.Development.json`)
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.AspNetCore": "Warning",
-      "Microsoft.AspNetCore.SignalR": "Debug"
-    }
-  }
-}
-```
-
-### Frontend (`vite.config.ts`)
-```typescript
-export default defineConfig({
-  plugins: [react()],
-  build: {
-    outDir: '../WhitePad.Server/wwwroot'
-  },
-  server: {
-    proxy: {
-      '/hub': {
-        target: 'https://localhost:5001',
-        changeOrigin: true,
-        secure: false,
-        ws: true
-      }
-    }
-  }
-});
-```
-
----
-
-## Known Issues Fixed in Stage 1
-
-1. **Multiple students appearing** - Fixed by removing React.StrictMode and using useCallback/useRef
-2. **Incomplete stroke rendering** - Fixed by calculating startIndex before mutation and always calling beginPath()
-3. **Student not found errors** - Fixed by implementing GetAllRoomsAsync() properly
-4. **Thread safety** - Fixed by using `++room.StudentCounter` instead of `Interlocked.Increment`
-
----
-
-## Stage 2 Implementation Guide
-
-### 1. Update Backend Models
-
-**Add to `StrokeBatch.cs`**:
-```csharp
-public string Color { get; set; } = "#000000"; // Hex color
-public double LineWidth { get; set; } = 2.0; // Thickness
-```
-
-**Add to `Student.cs`**:
-```csharp
-public string ConfidenceLevel { get; set; } = "none"; // "none", "red", "amber", "green"
-```
-
-**Create new message: `ConfidenceChanged.cs`**:
-```csharp
-public class ConfidenceChanged
-{
-    public string StudentId { get; set; } = string.Empty;
-    public string ConfidenceLevel { get; set; } = "none"; // "red", "amber", "green"
-}
-```
-
-### 2. Create Toolbar Component
-
-**New file: `src/WhitePad.Web/src/student/Toolbar.tsx`**:
-```typescript
-interface ToolbarProps {
-  currentColor: string;
-  currentThickness: number;
-  onColorChange: (color: string) => void;
-  onThicknessChange: (thickness: number) => void;
-  onErase: () => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onClear: () => void;
-}
-```
-
-### 3. Update DrawingPage State
-
-Add state for:
-- `currentColor: string`
-- `currentThickness: number`
-- `isErasing: boolean`
-- `strokeHistory: string[]` (stroke IDs)
-- `undoneStrokes: string[]`
-
-### 4. Update StrokeBatch Messages
-
-Pass `color` and `lineWidth` when creating batches:
-```typescript
-const batch: StrokeBatch = {
-  strokeId,
-  studentId,
-  points: batchedPoints,
-  isComplete: false,
-  color: currentColor,
-  lineWidth: currentThickness
-};
-```
-
-### 5. Update StudentTile Rendering
-
-Use `batch.color` and `batch.lineWidth` when rendering:
-```typescript
-ctx.strokeStyle = batch.color;
-ctx.lineWidth = batch.lineWidth;
-```
-
-### 6. Add Confidence Traffic Light Feature
-
-**Update Toolbar component**:
-- Add confidence level selector with 3 buttons (red, amber, green)
-- Add `currentConfidence` state and `onConfidenceChange` callback prop
-
-**Update DrawingPage**:
-- Add `confidenceLevel` state (default: "none")
-- Send confidence changes via SignalR: `connection.invoke('SetConfidence', confidenceLevel)`
-
-**Update StudentTile**:
-- Add confidence indicator (small colored circle) in bottom-right corner
-- Use student.confidenceLevel to determine circle color
-
-**Create ConfidenceSummary component** for teacher dashboard:
-- Display at top of RoomDashboard
-- Show count for each level: 🔴 Red: X, 🟡 Amber: Y, 🟢 Green: Z
-- Calculate from students array
-
-**Update WhiteboardHub**:
-- Add `SetConfidence(string confidenceLevel)` method
-- Update student's confidence level in room state
-- Broadcast `ConfidenceChanged` message to teacher
-
----
-
-## Stage 3 Testing Checklist
-
-Before moving to next stage:
-- [ ] Line tool draws straight lines between two points
-- [ ] Rectangle tool draws rectangles with click-and-drag
-- [ ] Triangle tool draws triangles from three points
-- [ ] Circle tool draws circles from center and radius
-- [ ] Axes tool places X/Y axes on canvas
-- [ ] Grid overlay toggles on/off
-- [ ] Toolbar displays as vertical left sidebar
-- [ ] Toolbar is collapsible to maximize canvas space
-- [ ] Shape preview shows while drawing
-- [ ] All shapes sync to teacher dashboard
-- [ ] Shapes render with correct color and line width
-- [ ] Undo/redo works with shapes
-- [ ] Multiple students can draw shapes simultaneously
-- [ ] No console errors
-- [ ] Performance remains smooth (<200ms latency)
 
 ---
 
 ## Documentation
 
-- **Full Project Plan**: `docs/WhitePad Project Plan.md`
-- **Stage 1 Completion**: `docs/stage1-completion.md`
-- **Stage 2 Completion**: `docs/stage2-completion.md`
-- **Architecture**: `docs/stage0-architecture.md`
-- **Message Contracts**: `docs/stage0-message-contracts.md`
-- **Wireframes**: `docs/stage0-wireframes.md`
-- **Repo Structure**: `docs/stage0-repo-structure.md`
-- **Confidence Feature**: `docs/confidence-traffic-light-feature.md`
+- `AGENTS.md`: a copy of this file for other coding agents; keep the two the same
+- `README.md`: status, setup, tests
+- `docs/WhitePad Project Plan.md`: full plan and staged roadmap
+- `docs/stage0-architecture.md`, `docs/stage0-message-contracts.md`: architecture and SignalR contracts
+- `docs/stage4-regression-test-matrix.md`, `docs/TESTING-README.md`: manual and automated testing
+- `src/WhitePad.iPad/docs/`: iPad app design
+- `CHANGELOG.md`, `src/WhitePad.iPad/CHANGELOG.md`: what changed in each version
 
 ---
+
+## Tests
+
+- Backend: `dotnet test tests/WhitePad.Server.Tests/WhitePad.Server.Tests.csproj`
+- Frontend: `cd src/WhitePad.Web && npm test`
+- Browser end-to-end (reconnects, refreshes, grace period): `cd tests/WhitePad.E2E && npm test`
+  (see `tests/WhitePad.E2E/README.md`; runs nightly in CI, not on every push)
+- iPad app (non-UI code): `cd src/WhitePad.iPad && swift test` (Swift 6.1+, works on Linux);
+  CI also runs the Xcode tests on an iPad simulator (`.github/workflows/ipad.yml`)
+- iPad hub client against a real server with simulated Wi-Fi drops:
+  `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; on Linux needs a
+  libcurl with WebSocket support, so it normally runs in CI only)
+- Load test (simulated classrooms drawing at once; latency, CPU, memory):
+  `cd tests/WhitePad.Load && npm test` (see its README for results; nightly in CI)
+- Windows: `scripts/run-tests.ps1` (add `-E2E` for browser tests)
+
+## Versioning
+
+Two version numbers (semantic versioning, MAJOR.MINOR.PATCH), not kept in sync:
+
+| App | Version lives in | Changelog | Shown on |
+|-----|------------------|-----------|----------|
+| Server + web app (`src/` except the iPad app, `Dockerfile`) | `VERSION` | `CHANGELOG.md` | Teacher screens (with build commit), student More (⋯) menu and join screen |
+| iPad app (`src/WhitePad.iPad/`) | `MARKETING_VERSION` in `WhitePad.iPad.xcodeproj` (every build configuration) | `src/WhitePad.iPad/CHANGELOG.md` | More (⋯) menu and join screen |
+
+Every PR that changes an app must bump that app's version and add a
+`## [x.y.z]` section to its changelog; a PR touching both bumps both. CI
+checks this (`scripts/check-version.sh`). Changes only to the iPad app's tests,
+`IntegrationTests/` or `docs/` don't count as changing the app.
+
+- **PATCH** (0.5.0 → 0.5.1): bug fixes and small tweaks, nothing new to learn.
+- **MINOR** (0.5.1 → 0.6.0): new features or noticeable behaviour changes.
+- **MAJOR** (0.x → 1.0.0): reserved for the school pilot release; after that,
+  changes that break existing rooms, clients or the hub protocol (e.g. the
+  iPad app must be updated to keep working).
+
+Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.7.0`).
 
 ## Development Tips
 
@@ -511,11 +299,11 @@ Before moving to next stage:
 
 ## Future Stages
 
-- **Stage 4**: iPad testing with Apple Pencil, QR codes (in progress)
-- **Stage 5**: Advanced classroom controls (freeze, spotlight, text mode)
-- **Stage 6**: Scale testing (28 students, 10 rooms)
-- **Stage 7-8**: IIS deployment to school server
-- **Stage 9**: School pilot
+- **Stage 4**: iPad testing with Apple Pencil (code complete, device test pending)
+- **Stage 5**: Advanced classroom controls (text mode, Pens down and Show to class done; rename tiles to do)
+- **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
+- **Stage 7-8**: Deployment to the school server
+- **Stage 9**: School pilot (version 1.0.0)
 - **Stage 10**: Microsoft (Entra) sign-in for staff and students, behind an off-by-default setting
 - **Stage 11**: School data from iSAMS (the copy KSC Insights reads): class picker and
   current lesson, class lists on the dashboard, real names, staff-only rooms, class-only
@@ -526,11 +314,9 @@ Before moving to next stage:
 
 ## Current Limitations (By Design)
 
-- No QR codes yet (Stage 4)
-- No Perfect Freehand smoothing yet (Stage 4)
-- No text input mode (Stage 5)
-- No persistence (rooms lost on restart)
-- No authentication (anonymous join only)
+- No drawings stored on the server (boards live on student devices; see Architecture)
+- No user accounts unless school sign-in is switched on (`Auth:Mode`): anonymous join via
+  link/QR, teacher identified by a room token
 
 ---
 

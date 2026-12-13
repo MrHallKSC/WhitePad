@@ -68,9 +68,18 @@ teacher clear controls). Stage 4 has shipped:
   Optional 10-second countdown before Pens down (`countdownSeconds`; teacher's More menu
   option, `dashboardPrefs`; counted on each device from the seconds sent:
   `shared/pensDown.ts`, `StudentRoomSession.applyPensDown`)
+- Show to class (server 0.17.0, iPad app 0.5.0): the teacher shows one student's board,
+  live, on every student's screen (`SetSpotlight` → `SpotlightChanged`, kept in
+  `Room.SpotlightStudentId`; name hidden unless the teacher shows it). No board on the
+  server: the shown student replays, and their board messages are also sent to the other
+  students while shown (`RequestSpotlightBoard` after a join/reconnect). Web:
+  `student/hooks/useSpotlight.ts`; iPad: `Models/SpotlightBoard.swift`,
+  `Features/Whiteboard/SpotlightView.swift` (boards drawn by `BoardDrawing.swift`)
+- iPad join screens redesigned (app 0.5.0): paste the link (Paste button), then name or
+  school sign-in on one card; demo scenes `join` / `join-name` for CI screenshots
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
-server); real-iPad test session; rest of Stage 5 (spotlight, rename tiles).
+server); real-iPad test session; rest of Stage 5 (rename tiles).
 
 ### Running the application
 
@@ -229,6 +238,7 @@ hasJoinedRef.current = true;
 
 ## Documentation
 
+- `AGENTS.md`: a copy of this file for other coding agents; keep the two the same
 - `README.md`: status, setup, tests
 - `docs/WhitePad Project Plan.md`: full plan and staged roadmap
 - `docs/stage0-architecture.md`, `docs/stage0-message-contracts.md`: architecture and SignalR contracts
@@ -288,7 +298,7 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 ## Future Stages
 
 - **Stage 4**: iPad testing with Apple Pencil (code complete, device test pending)
-- **Stage 5**: Advanced classroom controls (text mode and Pens down done; spotlight, rename tiles to do)
+- **Stage 5**: Advanced classroom controls (text mode, Pens down and Show to class done; rename tiles to do)
 - **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
 - **Stage 7-8**: Deployment to the school server
 - **Stage 9**: School pilot (version 1.0.0)

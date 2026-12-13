@@ -18,6 +18,7 @@ import {
   EyeOffIcon,
   GridIcon,
   HandIcon,
+  SpotlightIcon,
   TimerIcon,
   LeaveIcon,
   LockIcon,
@@ -65,7 +66,8 @@ function RoomDashboard({
   onLeaveRoom,
   onJoinCodeChanged,
 }: RoomDashboardProps) {
-  const { connection, students, boards, error, status, currentQuestion, pensDown } = useTeacherRoomConnection(roomId);
+  const { connection, students, boards, error, status, currentQuestion, pensDown, spotlight } = useTeacherRoomConnection(roomId);
+  const spotlightId = spotlight?.studentId ?? null;
   const isFrozen = pensDown.isFrozen;
   // Pens down with a countdown: students are still finishing.
   const countdownSeconds = usePensDownCountdown(pensDown);
@@ -129,6 +131,13 @@ function RoomDashboard({
     switch (action) {
       case 'focus':
         setFocusedId(studentId);
+        return;
+      case 'spotlight':
+        // Names stay off students' screens unless the teacher chooses to show them.
+        void run(`show ${name}'s board to the class`, () => invoke(HubMethods.SetSpotlight, roomId, studentId, false));
+        return;
+      case 'unspotlight':
+        void run("take the board off students' screens", () => invoke(HubMethods.SetSpotlight, roomId, null, false));
         return;
       case 'lock':
         void run(`lock ${name}`, () => invoke(HubMethods.LockStudent, roomId, studentId));
@@ -217,6 +226,18 @@ function RoomDashboard({
 
   const sendQuestion = async (question: string | null) => {
     await invoke(HubMethods.SetQuestion, roomId, question);
+  };
+
+  // Spotlight: one student's board on every student's screen.
+  const spotlightStudent = spotlightId ? students.find(s => s.studentId === spotlightId) : undefined;
+  const spotlightName = spotlightStudent ? names.get(spotlightStudent.studentId) ?? spotlightStudent.displayName : '';
+  const toggleSpotlightName = () => {
+    if (!spotlightId) return;
+    void run(spotlight?.showName ? 'hide the name' : 'show the name',
+      () => invoke(HubMethods.SetSpotlight, roomId, spotlightId, !spotlight?.showName));
+  };
+  const stopSpotlight = () => {
+    void run("take the board off students' screens", () => invoke(HubMethods.SetSpotlight, roomId, null, false));
   };
 
   const clearQuestion = () => {
@@ -380,6 +401,21 @@ function RoomDashboard({
         </div>
       )}
 
+      {spotlightStudent && (
+        <div className="td-spotlight-banner" role="status">
+          <SpotlightIcon size={18} />
+          <p className="td-spotlight-text">
+            {spotlight?.showName
+              ? <>Showing {spotlightName}'s board on every student's screen, with their name.</>
+              : <>Showing {spotlightName}'s board on every student's screen. Students don't see the name.</>}
+          </p>
+          <button type="button" className="td-btn small" onClick={toggleSpotlightName}>
+            {spotlight?.showName ? 'Hide name' : 'Show name'}
+          </button>
+          <button type="button" className="td-btn small primary" onClick={stopSpotlight}>Stop showing</button>
+        </div>
+      )}
+
       {hasQuestion && (
         <div className="td-question-banner" role="status">
           <QuestionIcon size={18} />
@@ -465,6 +501,7 @@ function RoomDashboard({
                   board={boards[student.studentId]}
                   name={names.get(student.studentId) ?? student.displayName}
                   showAnswered={hasQuestion}
+                  isSpotlighted={student.studentId === spotlightId}
                   onAction={handleStudentAction}
                 />
               ))}
@@ -481,6 +518,7 @@ function RoomDashboard({
           index={Math.max(0, focusIndex)}
           count={shown.length}
           showAnswered={hasQuestion}
+          isSpotlighted={focused.studentId === spotlightId}
           onStep={stepFocus}
           onClose={closeFocus}
           onAction={handleStudentAction}

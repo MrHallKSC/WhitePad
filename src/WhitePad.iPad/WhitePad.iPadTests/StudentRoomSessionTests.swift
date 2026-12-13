@@ -262,6 +262,9 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
     var onRoomFrozen: ((RoomFrozen) -> Void)?
+    var onSpotlightChanged: ((SpotlightChanged) -> Void)?
+    var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
+    var requestSpotlightBoardCount = 0
     var onConnectionLost: (() -> Void)?
 
     /// Scripted results for the reconnect flow, consumed in order. A nil
@@ -360,6 +363,10 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     func setInputMode(_ inputMode: String) async throws {
         setInputModeCalls.append(inputMode)
         log.append("mode:\(inputMode)")
+    }
+
+    func requestSpotlightBoard() async throws {
+        requestSpotlightBoardCount += 1
     }
 
     func sendText(_ text: String) async throws {

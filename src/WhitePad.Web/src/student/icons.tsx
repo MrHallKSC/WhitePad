@@ -218,6 +218,14 @@ export const KeyboardIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const SpotlightIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8 20h8M12 16v4" />
+    <path d="M9.5 10l1.8 1.8L15 8" />
+  </Svg>
+);
+
 export const HandIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M18 11V6a2 2 0 0 0-4 0v5" />

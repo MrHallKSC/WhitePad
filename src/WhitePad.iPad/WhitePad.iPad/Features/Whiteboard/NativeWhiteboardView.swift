@@ -65,7 +65,13 @@ struct NativeWhiteboardView: View {
             } else if session.isLocked {
                 lockedOverlay
             }
+
+            if session.isWatchingSpotlight, let spotlight = session.spotlight {
+                SpotlightView(spotlight: spotlight, board: session.spotlightBoard)
+                    .transition(.opacity)
+            }
         }
+        .animation(chromeAnimation, value: session.spotlight)
         .pencilShortcuts(
             onSwitchEraser: { toggleEraser() },
             onSwitchPrevious: { swapToPreviousTool() },
@@ -296,6 +302,11 @@ struct NativeWhiteboardView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
+            if session.isOwnBoardSpotlighted {
+                ownSpotlightBanner
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             if let currentQuestion = session.currentQuestion, !currentQuestion.isEmpty {
                 questionBanner(currentQuestion)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -309,6 +320,19 @@ struct NativeWhiteboardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(chromeAnimation, value: session.currentQuestion)
         .animation(chromeAnimation, value: session.isReconnecting)
+        .animation(chromeAnimation, value: session.isOwnBoardSpotlighted)
+    }
+
+    /// This student's board is the one on everyone's screen.
+    private var ownSpotlightBanner: some View {
+        Label("Your board is on everyone's screen", systemImage: "rectangle.inset.filled.and.person.filled")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(red: 0.22, green: 0.19, blue: 0.64))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Capsule().fill(Color(red: 0.93, green: 0.95, blue: 1)))
+            .overlay(Capsule().stroke(Color(red: 0.39, green: 0.4, blue: 0.95), lineWidth: 2))
+            .allowsHitTesting(false)
     }
 
     private var reconnectingBanner: some View {
@@ -885,144 +909,15 @@ struct NativeWhiteboardView: View {
     }
 
     private func drawBackground(in context: inout GraphicsContext, size: CGSize) {
-        let paperRect = CGRect(origin: .zero, size: size)
-        context.fill(Path(paperRect), with: .color(Color(hex: currentPaperColor.hex)))
-
-        guard currentBackground != .none else { return }
-
-        var path = Path()
-        let spacing = 35.0
-
-        switch currentBackground {
-        case .none:
-            return
-        case .dotted:
-            var x = spacing
-            while x < size.width {
-                var y = spacing
-                while y < size.height {
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)),
-                        with: .color(Color(hex: currentPaperColor.dotHex))
-                    )
-                    y += spacing
-                }
-                x += spacing
-            }
-        case .lined:
-            var y = spacing
-            while y < size.height {
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
-                y += spacing
-            }
-        case .squares:
-            var x = spacing
-            while x < size.width {
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-                x += spacing
-            }
-            var y = spacing
-            while y < size.height {
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
-                y += spacing
-            }
-        }
-
-        context.stroke(path, with: .color(Color(hex: currentPaperColor.lineHex)), lineWidth: 0.7)
+        BoardDrawing.drawPaper(in: &context, size: size, background: currentBackground, paperColor: currentPaperColor)
     }
 
     private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize) {
-        // Same smoothing and pressure widths as the web renderer (StrokeGeometry).
-        let shading = GraphicsContext.Shading.color(
-            stroke.isEraser ? Color(hex: stroke.paperColor.hex) : Color(hex: stroke.color)
-        )
-        let baseWidth = abs(stroke.lineWidth)
-
-        for segment in StrokeGeometry.segments(stroke.points) {
-            let width = stroke.isEraser ? baseWidth : baseWidth * segment.widthFactor
-            let start = denormalize(segment.start, size: size)
-
-            if segment.isDot {
-                let dot = CGRect(x: start.x - width / 2, y: start.y - width / 2, width: width, height: width)
-                context.fill(Path(ellipseIn: dot), with: shading)
-                continue
-            }
-
-            var path = Path()
-            path.move(to: start)
-            path.addQuadCurve(to: denormalize(segment.end, size: size), control: denormalize(segment.control, size: size))
-            context.stroke(path, with: shading, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-        }
+        BoardDrawing.draw(stroke: stroke, in: &context, size: size)
     }
 
     private func draw(shape: WhiteboardShape, in context: inout GraphicsContext, size: CGSize, isPreview: Bool = false) {
-        guard shape.points.count >= 2 else { return }
-
-        var path = Path()
-        let start = denormalize(shape.points[0], size: size)
-        let end = denormalize(shape.points[1], size: size)
-
-        switch shape.type {
-        case .line:
-            path.move(to: start)
-            path.addLine(to: end)
-        case .rectangle:
-            path.addRect(CGRect(
-                x: min(start.x, end.x),
-                y: min(start.y, end.y),
-                width: abs(end.x - start.x),
-                height: abs(end.y - start.y)
-            ))
-        case .circle:
-            let radius = hypot(end.x - start.x, end.y - start.y)
-            path.addEllipse(in: CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2))
-        case .arrow:
-            path.move(to: start)
-            path.addLine(to: end)
-            let headLength = max(15, shape.lineWidth * 4)
-            let angle = atan2(end.y - start.y, end.x - start.x)
-            path.move(to: end)
-            path.addLine(to: CGPoint(
-                x: end.x - headLength * cos(angle - .pi / 6),
-                y: end.y - headLength * sin(angle - .pi / 6)
-            ))
-            path.move(to: end)
-            path.addLine(to: CGPoint(
-                x: end.x - headLength * cos(angle + .pi / 6),
-                y: end.y - headLength * sin(angle + .pi / 6)
-            ))
-        case .axesL:
-            path.move(to: start)
-            path.addLine(to: CGPoint(x: end.x, y: start.y))
-            path.move(to: start)
-            path.addLine(to: CGPoint(x: start.x, y: end.y))
-        case .axesCross:
-            let dx = abs(end.x - start.x)
-            let dy = abs(end.y - start.y)
-            path.move(to: CGPoint(x: start.x - dx, y: start.y))
-            path.addLine(to: CGPoint(x: start.x + dx, y: start.y))
-            path.move(to: CGPoint(x: start.x, y: start.y - dy))
-            path.addLine(to: CGPoint(x: start.x, y: start.y + dy))
-        case .pen, .eraser:
-            return
-        }
-
-        context.stroke(
-            path,
-            with: .color(Color(hex: shape.color).opacity(isPreview ? 0.55 : 1)),
-            style: StrokeStyle(lineWidth: shape.lineWidth, lineCap: .round, lineJoin: .round, dash: isPreview ? [6, 6] : [])
-        )
-    }
-
-    private func denormalize(_ point: StrokePoint, size: CGSize) -> CGPoint {
-        CGPoint(x: point.x * size.width, y: point.y * size.height)
-    }
-
-    private func denormalize(_ point: StrokeGeometry.Point, size: CGSize) -> CGPoint {
-        CGPoint(x: point.x * size.width, y: point.y * size.height)
+        BoardDrawing.draw(shape: shape, in: &context, size: size, isPreview: isPreview)
     }
 }
 

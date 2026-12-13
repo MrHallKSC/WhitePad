@@ -7,6 +7,7 @@ final class DemoModeTests: XCTestCase {
         XCTAssertNil(DemoScene.fromEnvironment(["WHITEPAD_DEMO": "nonsense"]))
         XCTAssertEqual(DemoScene.fromEnvironment(["WHITEPAD_DEMO": "left-handed"]), .leftHanded)
         XCTAssertEqual(DemoScene.fromEnvironment(["WHITEPAD_DEMO": "board"]), .board)
+        XCTAssertEqual(DemoScene.fromEnvironment(["WHITEPAD_DEMO": "join-name"]), .joinName)
     }
 
     func testDemoSessionNeedsNoServer() {
@@ -16,6 +17,20 @@ final class DemoModeTests: XCTestCase {
             XCTAssertNotNil(session.currentQuestion)
             XCTAssertFalse(session.isLocked)
             XCTAssertTrue(DemoBoard.session(for: .locked).isLocked)
+        }
+    }
+
+    func testJoinScenesOpenTheJoinScreens() {
+        onMainSync {
+            guard case .idle = AppRouter(demoScene: nil).phase else { return XCTFail("No scene: the first join screen") }
+            guard case .idle = AppRouter(demoScene: .join).phase else { return XCTFail("join: the first join screen") }
+            guard case .resolvingJoinLink(let link) = AppRouter(demoScene: .joinName).phase else {
+                return XCTFail("join-name: the name screen")
+            }
+            XCTAssertEqual(link, DemoScene.joinLink)
+            guard case .joined = AppRouter(demoScene: .board).phase else {
+                return XCTFail("The board scene should open a board")
+            }
         }
     }
 
