@@ -32,8 +32,8 @@ const build = spawnSync(dotnet, ['build', '--nologo', '-v', 'q', '-c', 'Debug'],
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 const serverPort = await freePort();
-const server = spawn(dotnet, [path.join(serverDir, 'bin/Debug/net8.0/WhitePad.Server.dll')], {
-  cwd: path.join(serverDir, 'bin/Debug/net8.0'),
+const server = spawn(dotnet, [path.join(serverDir, 'bin/Debug/net10.0/WhitePad.Server.dll')], {
+  cwd: path.join(serverDir, 'bin/Debug/net10.0'),
   env: {
     ...process.env,
     ASPNETCORE_ENVIRONMENT: 'Production',

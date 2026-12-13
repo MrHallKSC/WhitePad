@@ -45,7 +45,7 @@ Deployment and housekeeping
 
 ## Stack
 
-- Backend: ASP.NET Core 8 + SignalR
+- Backend: ASP.NET Core 10 + SignalR
 - Frontend: React 18 + TypeScript + Vite
 - Native iPad: Swift / SwiftUI with a UIKit touch layer for Apple Pencil input
 - Drawing: normalised 0–1 coordinates with per-point pressure; dual-canvas (background layer + ink layer)
@@ -69,7 +69,7 @@ Deployment and housekeeping
 
 ### Prerequisites
 
-- .NET 8 SDK
+- .NET 10 SDK
 - Node.js 20+
 
 ### Dev run (fast iteration)

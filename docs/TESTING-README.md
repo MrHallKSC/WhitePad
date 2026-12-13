@@ -97,7 +97,7 @@ npm run test
 ## 4. Troubleshooting
 
 ### Backend tests fail to restore
-- Ensure the .NET 8 SDK is installed.
+- Ensure the .NET 10 SDK is installed.
 - Run `dotnet --info` to verify.
 
 ### Frontend tests fail to install or run

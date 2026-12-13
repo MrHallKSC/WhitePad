@@ -206,7 +206,7 @@ if (!serverUrl) {
     const build = spawnSync(dotnet, ['build', '--nologo', '-v', 'q', '-c', 'Release'], { cwd: serverDir, stdio: 'inherit' });
     if (build.status !== 0) process.exit(1);
   }
-  const dll = path.join(serverDir, 'bin', 'Release', 'net8.0', 'WhitePad.Server.dll');
+  const dll = path.join(serverDir, 'bin', 'Release', 'net10.0', 'WhitePad.Server.dll');
   fs.mkdirSync(artifactsDir, { recursive: true });
   const port = await freePort();
   const log = fs.openSync(path.join(artifactsDir, 'server.log'), 'w');

@@ -81,7 +81,11 @@ if [[ "$distinct" -ne 1 ]]; then
   failed=1
 fi
 
+# Tests, the integration harness and design notes don't ship in the app.
 check "iPad app" ipad_version "$pbxproj" src/WhitePad.iPad/CHANGELOG.md \
-  src/WhitePad.iPad
+  src/WhitePad.iPad \
+  ':(exclude)src/WhitePad.iPad/WhitePad.iPadTests' \
+  ':(exclude)src/WhitePad.iPad/IntegrationTests' \
+  ':(exclude)src/WhitePad.iPad/docs'
 
 exit "$failed"
