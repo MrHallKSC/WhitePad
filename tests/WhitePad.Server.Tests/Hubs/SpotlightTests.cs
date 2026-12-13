@@ -72,7 +72,7 @@ public class SpotlightTests
         c.Harness.Clients.Invocations.Clear();
 
         await c.Alice.SendStrokeBatch(new StrokeBatch { StrokeId = "s1", Points = [new StrokePoint { X = 0.1, Y = 0.1 }] });
-        await c.Alice.SendShape(new Shape { ShapeId = "sh1", Type = "line" });
+        await c.Alice.SendShape(new Shape { ShapeId = "sh1", Type = "line", Points = [new(), new()] });
         await c.Alice.UndoStroke("s1");
         await c.Alice.SetInputMode("type");
         await c.Alice.SendText("x = 4");

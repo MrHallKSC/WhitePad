@@ -210,13 +210,13 @@ if (!serverUrl) {
   fs.mkdirSync(artifactsDir, { recursive: true });
   const port = await freePort();
   const log = fs.openSync(path.join(artifactsDir, 'server.log'), 'w');
-  // Production settings (quiet logging, rooms saved to disk) as deployed.
+  // Local HTTP settings (quiet logging, rooms saved to disk) as deployed.
   server = spawn(dotnet, [dll], {
     cwd: serverDir,
     stdio: ['ignore', log, log],
     env: {
       ...process.env,
-      ASPNETCORE_ENVIRONMENT: 'Production',
+      ASPNETCORE_ENVIRONMENT: 'Testing',
       ASPNETCORE_URLS: `http://127.0.0.1:${port}`,
       AllowedOrigins__0: `http://127.0.0.1:${port}`,
       Room__StateFile: path.join(artifactsDir, 'rooms.json'),
@@ -225,7 +225,7 @@ if (!serverUrl) {
   });
   serverUrl = `http://127.0.0.1:${port}`;
   await waitForServer(serverUrl, server);
-  console.log(`Local server (Release, Production settings) on ${serverUrl}`);
+  console.log(`Local server (Release, Local HTTP settings) on ${serverUrl}`);
 }
 
 let allPassed = true;

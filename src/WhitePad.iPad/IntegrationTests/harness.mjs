@@ -36,7 +36,7 @@ const server = spawn(dotnet, [path.join(serverDir, 'bin/Debug/net10.0/WhitePad.S
   cwd: path.join(serverDir, 'bin/Debug/net10.0'),
   env: {
     ...process.env,
-    ASPNETCORE_ENVIRONMENT: 'Production',
+    ASPNETCORE_ENVIRONMENT: 'Testing',
     Kestrel__Endpoints__Https__Url: `http://127.0.0.1:${serverPort}`,
     Room__StudentDisconnectGraceSeconds: '60',
   },

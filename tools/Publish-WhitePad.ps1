@@ -56,6 +56,13 @@ Write-Host "Deploying WhitePad v$version to $dest"
 if (-not (Test-Path "$dest\appsettings.Production.json")) {
     throw "No appsettings.Production.json in $dest. Run tools\New-WhitePadSite.ps1 on the server first."
 }
+$config = Get-Content "$dest\appsettings.Production.json" -Raw | ConvertFrom-Json
+if ($config.Deployment -cne 'School' -or $config.Auth.Mode -ne 'Entra' -or
+    $false -ne $config.Auth.AllowAnonymousStudents -or $null -eq $config.Auth.AllowAnonymousStudents -or
+    -not ($config.AzureAd.TenantId -as [guid]) -or -not ($config.AzureAd.ClientId -as [guid])) {
+    throw "Configure the School profile and Entra before publishing. See docs/DEPLOY-IIS.md."
+}
+
 if (Test-Path "$dest\WhitePad.Server.dll") {
     $deployed = (Get-Item "$dest\WhitePad.Server.dll").VersionInfo.ProductVersion
     Write-Host "Currently deployed: v$deployed"

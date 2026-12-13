@@ -110,11 +110,13 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
     private async Task<CreateRoomResponse> CreateRoomCoreAsync(string roomName, string? ownerId = null)
     {
+        if (string.IsNullOrWhiteSpace(roomName) || roomName.Length > 100 || roomName.Any(char.IsControl))
+            throw new HubException("Use a room name of up to 100 characters.");
         var room = await _roomStateManager.CreateRoomAsync();
         room.RoomName = roomName;
         room.OwnerId = ownerId;
 
-        _logger.LogInformation("Room created: {RoomId} - {RoomName}", room.RoomId, roomName);
+        _logger.LogInformation("Room created: {RoomId}", room.RoomId);
 
         var joinUrl = BuildJoinUrl(room.RoomId, room.JoinToken);
         _logger.LogInformation("Join URL generated for room {RoomId}", room.RoomId);
@@ -237,7 +239,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     // Student joins room
     public async Task<JoinRoomResponse> JoinRoomAsStudent(string roomId, string joinToken, string? displayName = null)
     {
-        _logger.LogInformation("Student attempting to join room: {RoomId} with name: {DisplayName}", roomId, displayName ?? "auto-generated");
+        _logger.LogInformation("Student attempting to join room: {RoomId}", roomId);
 
         // Validate room and token
         var room = await _roomStateManager.GetRoomAsync(roomId);
@@ -269,6 +271,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             }
         }
 
+        if (displayName is { Length: > 100 } || displayName?.Any(char.IsControl) == true)
+            return new JoinRoomResponse { Success = false, Error = "Invalid display name." };
+
         // AddStudentAsync checks capacity under the room lock, so two students
         // racing for the last place can't both get in. It throws when the room
         // is full (or was removed in the meantime).
@@ -283,7 +288,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         }
         await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
 
-        _logger.LogInformation("Student joined: {StudentId} ({DisplayName}) in room {RoomId}", student.StudentId, student.DisplayName, roomId);
+        _logger.LogInformation("Student joined: {StudentId} in room {RoomId}", student.StudentId, roomId);
 
         // A student joining while the class is locked ("Lock all") starts locked,
         // including one rejoining after their disconnect grace period ran out.
@@ -333,7 +338,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
 
-        _logger.LogInformation("Student resumed: {StudentId} ({DisplayName}) in room {RoomId}", student.StudentId, student.DisplayName, roomId);
+        _logger.LogInformation("Student resumed: {StudentId} in room {RoomId}", student.StudentId, roomId);
 
         await Clients.Group(TeacherGroup(roomId)).ParticipantJoined(ToParticipantJoined(student));
 
@@ -363,6 +368,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return;
         }
 
+        if (!BoardInput.Valid(batch)) throw new HubException("Invalid stroke.");
         // Set student ID on batch (security - don't trust client)
         batch.StudentId = student.StudentId;
         batch.IsEraser = batch.IsEraser ||
@@ -394,6 +400,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return;
         }
 
+        if (!BoardInput.Valid(shape)) throw new HubException("Invalid shape.");
         // Set student ID on shape (security - don't trust client)
         shape.StudentId = student.StudentId;
 
@@ -534,7 +541,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         if (student == null) return;
 
-        _logger.LogInformation("Student {StudentId} undid stroke {StrokeId}", student.StudentId, strokeId);
+        if (!BoardInput.ValidId(strokeId)) throw new HubException("Invalid stroke ID.");
 
         // Notify teacher
         var message = new StrokeUndone
@@ -1012,7 +1019,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return;
         }
 
-        _logger.LogInformation("Found student {StudentId} ({DisplayName}) for disconnection", student.StudentId, student.DisplayName);
+        _logger.LogInformation("Found student {StudentId} for disconnection", student.StudentId);
 
         // Keep the teacher's copy of the board: the student usually comes back
         // within seconds and replays it anyway. Just mark the tile as offline.

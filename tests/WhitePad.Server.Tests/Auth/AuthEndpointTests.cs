@@ -27,7 +27,49 @@ public class AuthEndpointTests
         });
 
     private static HttpClient Client(WebApplicationFactory<Program> server) =>
-        server.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+        server.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+
+    [Fact]
+    public void School_FailsClosedWithoutRegistration()
+    {
+        using var server = Server("Production", ("Deployment", "School"));
+        Assert.Contains("School", Assert.Throws<InvalidOperationException>(() => Client(server)).Message);
+    }
+
+    [Fact]
+    public async Task Production_RequiresHttpsAndChecksHubOrigin()
+    {
+        using var server = Server("Production", ("PublicHostname", "board.example"));
+        using var client = Client(server);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("http://localhost/api/me")).StatusCode);
+        Assert.True((await client.GetAsync("http://localhost/health")).IsSuccessStatusCode);
+        var me = await client.GetAsync("/api/me");
+        Assert.True(me.Headers.CacheControl!.NoStore);
+        Assert.True(me.Headers.Contains("Strict-Transport-Security"));
+        Assert.True(me.Headers.Contains("Content-Security-Policy"));
+        const string path = "/hub/whiteboard/negotiate?negotiateVersion=1";
+        Assert.True((await client.PostAsync(path, null)).IsSuccessStatusCode);
+        client.DefaultRequestHeaders.Add("Origin", "https://board.example");
+        Assert.True((await client.PostAsync(path, null)).IsSuccessStatusCode);
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://other.example");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(path, null)).StatusCode);
+    }
+
+    [Fact]
+    public void BoardInputs_BoundGeometryAndStyle()
+    {
+        var stroke = new WhitePad.Server.Models.StrokeBatch { StrokeId = "s-1", Points = [new() { X = 1.1 }] };
+        Assert.True(WhitePad.Server.Hubs.BoardInput.Valid(stroke));
+        Assert.Equal(1, stroke.Points[0].X);
+        stroke.Color = "unknown";
+        Assert.False(WhitePad.Server.Hubs.BoardInput.Valid(stroke));
+        stroke.Color = "#abcdef";
+        stroke.Points[0].X = double.NaN;
+        Assert.False(WhitePad.Server.Hubs.BoardInput.Valid(stroke));
+        stroke.Points = Enumerable.Repeat(new WhitePad.Server.Models.StrokePoint(), 257).ToList();
+        Assert.False(WhitePad.Server.Hubs.BoardInput.Valid(stroke));
+    }
 
     [Fact]
     public async Task SignInOff_NobodyIsSignedIn_AndPagesAreTold()
