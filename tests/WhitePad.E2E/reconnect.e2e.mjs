@@ -140,7 +140,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       results.push({ name, ok: true });
     } catch (err) {
       failed = true;
-      console.log(`  FAIL  ${name}\n        ${String(err?.message ?? err).split('\n')[0]}`);
+      console.log(`  FAIL  ${name}\n        ${String(err?.message ?? err).split('\n').slice(0, 6).join('\n        ')}`);
       results.push({ name, ok: false });
     }
   }
@@ -395,6 +395,97 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Carol shown unlocked on teacher', async () => !(await isLockedOnTeacher(teacher, 'Carol')));
     });
 
+    // ---- typed answers (Stage 5) ----
+    await step('Type mode: Carol types an answer; the teacher sees it through a teacher refresh and her refresh', async () => {
+      const typedOnTeacher = async text =>
+        ((await tile(teacher, 'Carol').locator('.td-tile-open').getAttribute('aria-label')) ?? '').includes(text);
+      await carol.getByRole('button', { name: 'Type your answer' }).click();
+      await waitFor('Carol shown typing on teacher', async () =>
+        (await tile(teacher, 'Carol').getAttribute('data-input-mode')) === 'type');
+      await carol.locator('textarea.type-area').fill('x = 4 because 2x = 8');
+      await waitFor('typed answer reaches teacher', () => typedOnTeacher('x = 4 because 2x = 8'));
+
+      await teacher.reload();
+      await teacher.locator('.td-boards').waitFor({ timeout: 10000 });
+      await waitFor('typed answer back after teacher refresh', () => typedOnTeacher('x = 4 because 2x = 8'));
+
+      await carol.reload();
+      await waitFor('Carol still typing after her refresh', async () =>
+        (await carol.locator('textarea.type-area').inputValue()) === 'x = 4 because 2x = 8');
+      await waitFor('typed answer kept on teacher after her refresh', () => typedOnTeacher('x = 4 because 2x = 8'));
+    });
+
+    await step('Pens down: every student sees it and cannot type; Pens up lets them carry on', async () => {
+      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.frozen-overlay').waitFor({ timeout: 5000 });
+      }
+      if (!(await carol.locator('textarea.type-area').evaluate(el => el.readOnly))) {
+        throw new Error('Carol can still type while pens are down');
+      }
+      await teacher.locator('.td-frozen-banner').waitFor({ timeout: 5000 });
+
+      // A teacher refresh keeps it on.
+      await teacher.reload();
+      await teacher.locator('.td-frozen-banner').waitFor({ timeout: 10000 });
+
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens up' }).click();
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      }
+      await carol.locator('textarea.type-area').fill('x = 4');
+      await waitFor('Carol types again', async () =>
+        ((await tile(teacher, 'Carol').locator('.td-tile-open').getAttribute('aria-label')) ?? '').endsWith(': x = 4'));
+    });
+
+    await step('Pens down with the countdown: students see it and keep typing, then pens go down', async () => {
+      await teacher.getByRole('button', { name: 'More', exact: true }).click();
+      await teacher.getByRole('menuitemcheckbox', { name: /Countdown before Pens down/ }).click();
+
+      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.freeze-countdown').waitFor({ timeout: 5000 });
+      }
+      await teacher.locator('.td-frozen-banner', { hasText: 'Pens down in' }).waitFor({ timeout: 5000 });
+      // Still writing during the countdown.
+      if (await carol.locator('textarea.type-area').evaluate(el => el.readOnly)) {
+        throw new Error('Carol could not type during the countdown');
+      }
+      if (await carol.locator('.frozen-overlay').count()) throw new Error('Pens went down before the countdown ended');
+
+      // A student who refreshes mid-countdown picks up the time left.
+      await bob.reload();
+      await bob.locator('.freeze-countdown').waitFor({ timeout: 10000 });
+
+      // The countdown ends by itself.
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.frozen-overlay').waitFor({ timeout: 15000 });
+      }
+      await teacher.locator('.td-frozen-banner', { hasText: 'Pens down:' }).waitFor({ timeout: 5000 });
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens up' }).click();
+      for (const page of [alice, bob, carol]) {
+        await page.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      }
+
+      // Cancelling a countdown, and "Pens down now".
+      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      await carol.locator('.freeze-countdown').waitFor({ timeout: 5000 });
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Cancel' }).click();
+      await carol.locator('.freeze-countdown').waitFor({ state: 'detached', timeout: 5000 });
+      if (await carol.locator('.frozen-overlay').count()) throw new Error('Pens went down after the countdown was cancelled');
+
+      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      await carol.locator('.freeze-countdown').waitFor({ timeout: 5000 });
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens down now' }).click();
+      await carol.locator('.frozen-overlay').waitFor({ timeout: 5000 });
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens up' }).click();
+      await carol.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
+
+      // Turn the option off again for the rest of the run.
+      await teacher.getByRole('button', { name: 'More', exact: true }).click();
+      await teacher.getByRole('menuitemcheckbox', { name: /Countdown before Pens down/ }).click();
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {
@@ -425,6 +516,8 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Alice drawing replayed after restart', async () =>
         (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
       await waitFor('Alice still shown locked on teacher', () => isLockedOnTeacher(teacher, 'Alice'));
+      await waitFor("Carol's typed answer replayed after restart", async () =>
+        ((await tile(teacher, 'Carol').locator('.td-tile-open').getAttribute('aria-label')) ?? '').endsWith(': x = 4'));
       await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
 
       // The teacher is still in charge of the room after the restart.

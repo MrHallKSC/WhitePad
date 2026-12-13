@@ -261,6 +261,7 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var onBoardCleared: ((BoardCleared) -> Void)?
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
+    var onRoomFrozen: ((RoomFrozen) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     /// Scripted results for the reconnect flow, consumed in order. A nil
@@ -275,6 +276,11 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var startListeningCount = 0
     var setAnsweredCalls: [Bool] = []
     var setConfidenceCalls: [String] = []
+    var setInputModeCalls: [String] = []
+    var sendTextCalls: [String] = []
+    var sendTextError: Error?
+    /// Every board, mode and text message, in order, e.g. "clear", "mode:type", "text:x = 4".
+    var log: [String] = []
 
     /// Board messages that were sent successfully, in order.
     var sent: [BoardReplayCommand] = []
@@ -348,6 +354,20 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
             throw clearBoardError
         }
         sent.append(.clearBoard)
+        log.append("clear")
+    }
+
+    func setInputMode(_ inputMode: String) async throws {
+        setInputModeCalls.append(inputMode)
+        log.append("mode:\(inputMode)")
+    }
+
+    func sendText(_ text: String) async throws {
+        if let sendTextError {
+            throw sendTextError
+        }
+        sendTextCalls.append(text)
+        log.append("text:\(text)")
     }
 
     func stop() {

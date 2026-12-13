@@ -16,6 +16,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     private readonly IHubContext<WhiteboardHub, IWhiteboardClient> _hubContext;
     private readonly StaffCodeGuard _staffCodeGuard;
     private const int MaxQuestionLength = 280;
+    // Longest typed answer kept (a few paragraphs; well inside SignalR's message limit).
+    internal const int MaxTextLength = 2000;
+    internal const int MaxFreezeCountdownSeconds = 60;
     private const string EraserStrokeMarker = "-eraser-";
     private const string EraserColorSentinel = "__WHITEPAD_ERASER__";
     // How long a dropped student keeps their place (and teacher tile) before
@@ -214,6 +217,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             Question = room.CurrentQuestion
         });
 
+        await Clients.Caller.RoomFrozen(new RoomFrozen
+        {
+            IsFrozen = room.Settings.IsFrozen,
+            CountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow)
+        });
+
         // The server keeps no board state, so a fresh or reconnected teacher
         // dashboard has nothing to show. Ask every student to replay their board.
         await Clients.Group(StudentsGroup(roomId)).ResyncRequested();
@@ -286,6 +295,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
+            FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
             JoinToken = room.JoinToken
         };
     }
@@ -328,6 +338,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
+            FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
             JoinToken = room.JoinToken
         };
     }
@@ -387,6 +398,45 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         // Send to teacher only
         await Clients.Group(TeacherGroup(room.RoomId)).ReceiveShape(shapeDrawn);
+    }
+
+    // Student switches between drawing and typing their answer.
+    public async Task SetInputMode(string inputMode)
+    {
+        if (inputMode is not ("draw" or "type"))
+        {
+            _logger.LogWarning("Invalid input mode: {InputMode}", inputMode);
+            return;
+        }
+
+        var (room, student) = await GetRoomAndStudentByConnectionIdAsync(Context.ConnectionId);
+        if (room == null || student == null) return;
+
+        student.InputMode = inputMode;
+        await Clients.Group(TeacherGroup(room.RoomId)).StudentInputModeChanged(new StudentInputModeChanged
+        {
+            StudentId = student.StudentId,
+            InputMode = inputMode
+        });
+    }
+
+    // Student's typed answer (the whole text). Not kept on the server: like the
+    // drawing, it lives on the student's device and is resent on a resync.
+    public async Task SendText(string? text)
+    {
+        var (room, student) = await GetRoomAndStudentByConnectionIdAsync(Context.ConnectionId);
+        if (room == null || student == null) return;
+
+        text ??= string.Empty;
+        if (text.Length > MaxTextLength)
+            text = text[..MaxTextLength];
+
+        room.LastActivityAt = DateTime.UtcNow;
+        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveText(new TextUpdate
+        {
+            StudentId = student.StudentId,
+            Text = text
+        });
     }
 
     // Student sets confidence level
@@ -545,6 +595,25 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         {
             await SetStudentLockStateAndNotifyAsync(roomId, student, isLocked: false);
         }
+    }
+
+    // Teacher freezes the room ("Pens down") or unfreezes it. Remembered for
+    // students who join or reconnect while it is on.
+    // countdownSeconds (0 to MaxFreezeCountdownSeconds) gives students that
+    // long to finish, with a countdown on their screens, before pens go down.
+    public async Task SetFreeze(string roomId, bool isFrozen, int countdownSeconds)
+    {
+        _logger.LogInformation("Teacher {Action} room {RoomId}", isFrozen ? "freezing" : "unfreezing", roomId);
+
+        var room = await GetAuthorizedTeacherRoomAsync(roomId);
+        if (room == null) return;
+
+        var countdown = isFrozen ? Math.Clamp(countdownSeconds, 0, MaxFreezeCountdownSeconds) : 0;
+        room.Settings.IsFrozen = isFrozen;
+        room.Settings.FreezeCountdownEndsAt = countdown > 0 ? DateTime.UtcNow.AddSeconds(countdown) : null;
+        var message = new RoomFrozen { IsFrozen = isFrozen, CountdownSeconds = countdown };
+        await Clients.Group(TeacherGroup(roomId)).RoomFrozen(message);
+        await Clients.Group(StudentsGroup(roomId)).RoomFrozen(message);
     }
 
     // Teacher kicks a student (disconnects them, sends them back to name input)

@@ -134,6 +134,22 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 6. Tiles say Student 1, 2…; the zip has one image per student, named after them.
 7. Every student's board is locked/unlocked/cleared; all icons draw properly (no boxes).
 
+### R1-8 Typed Answers and Pens Down (web and iPad app)
+- Steps (iPads in Safari and the app, plus a laptop):
+1. Students tap "Type your answer" and type (iPad keyboard, and Scribble with the Pencil); one switches back to drawing and then to typing again.
+2. A student clears while typing; another clears while drawing.
+3. Teacher refreshes the dashboard; a student refreshes (Safari) or loses Wi-Fi briefly (app).
+4. Teacher presses Pens down; asks a student to read their answer out.
+5. Pens up; More → Countdown before Pens down; Pens down; then Cancel; then Pens down and Pens down now.
+6. Lock all while students are typing.
+- Expected:
+1. Tiles show the typed answers large and readable, within a second of typing; switching back shows the drawing, and the typed answer is still there.
+2. Clear while typing empties only the typed answer; clear while drawing leaves the typed answer.
+3. Typed answers come back on the tiles.
+4. Nobody can draw, type or tap the tools; every answer stays clear to read with "Pens down · Eyes on your teacher" at the bottom; the iPad keyboard goes away.
+5. Students see a 10-second countdown and can keep writing; Cancel removes it; Pens down now puts pens down straight away.
+6. Typing stops ("Typing is locked by your teacher"); answers stay readable.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

@@ -76,6 +76,10 @@ struct ToolRail: View {
     let leftHanded: Bool
     let canUndo: Bool
     let canRedo: Bool
+    /// Typing the answer instead of drawing: only the pen (back to drawing),
+    /// the type button and the page stay on the rail.
+    var isTyping = false
+    var onInputModeChange: (InputMode) -> Void = { _ in }
     let onUndo: () -> Void
     let onRedo: () -> Void
     let onCollapse: () -> Void
@@ -86,24 +90,32 @@ struct ToolRail: View {
         VStack(spacing: 4) {
             Group {
                 toolButton(.pen)
-                toolButton(.eraser)
-                shapesButton
+                if !isTyping {
+                    toolButton(.eraser)
+                    shapesButton
+                }
+                RailButton(label: "Type your answer", systemImage: "keyboard", isSelected: isTyping) {
+                    openPanel = nil
+                    onInputModeChange(isTyping ? .draw : .type)
+                }
             }
 
             railDivider
 
-            inkButton
+            if !isTyping {
+                inkButton
 
-            railDivider
+                railDivider
 
-            Group {
-                RailButton(label: "Undo", systemImage: "arrow.uturn.backward", action: onUndo)
-                    .disabled(!canUndo)
-                RailButton(label: "Redo", systemImage: "arrow.uturn.forward", action: onRedo)
-                    .disabled(!canRedo)
+                Group {
+                    RailButton(label: "Undo", systemImage: "arrow.uturn.backward", action: onUndo)
+                        .disabled(!canUndo)
+                    RailButton(label: "Redo", systemImage: "arrow.uturn.forward", action: onRedo)
+                        .disabled(!canRedo)
+                }
+
+                railDivider
             }
-
-            railDivider
 
             pageButton
 
@@ -179,9 +191,10 @@ struct ToolRail: View {
     }
 
     private func toolButton(_ tool: DrawingTool) -> some View {
-        RailButton(label: tool.label, systemImage: tool.symbol, isSelected: currentTool == tool) {
+        RailButton(label: tool.label, systemImage: tool.symbol, isSelected: !isTyping && currentTool == tool) {
             currentTool = tool
             openPanel = nil
+            if isTyping { onInputModeChange(.draw) }
         }
     }
 
@@ -216,18 +229,21 @@ struct CollapsedRail: View {
     let currentTool: DrawingTool
     let currentColor: String
     let leftHanded: Bool
+    var isTyping = false
     let onExpand: () -> Void
 
     var body: some View {
         Button(action: onExpand) {
             HStack(spacing: 10) {
                 if leftHanded { chevron }
-                Image(systemName: currentTool.symbol)
+                Image(systemName: isTyping ? "keyboard" : currentTool.symbol)
                     .font(.system(size: 20, weight: .semibold))
-                Circle()
-                    .fill(Color(hex: currentColor))
-                    .frame(width: 14, height: 14)
-                    .overlay(Circle().stroke(.white, lineWidth: 2))
+                if !isTyping {
+                    Circle()
+                        .fill(Color(hex: currentColor))
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                }
                 if !leftHanded { chevron }
             }
             .foregroundStyle(.primary)
@@ -238,7 +254,7 @@ struct CollapsedRail: View {
         .buttonStyle(.plain)
         .floatingGlassSurface(cornerRadius: 27, interactive: true)
         .accessibilityLabel("Show tools")
-        .accessibilityValue("\(currentTool.label), \(InkColor.named(currentColor))")
+        .accessibilityValue(isTyping ? "Typing" : "\(currentTool.label), \(InkColor.named(currentColor))")
     }
 
     private var chevron: some View {

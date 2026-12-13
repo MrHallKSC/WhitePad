@@ -6,6 +6,20 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.4.0] - 2026-12-13
+
+### Added
+- Typed answers: a "Type your answer" (keyboard) button on the tool rail
+  switches between drawing and typing (Scribble with the Pencil works too).
+  The answer goes to the teacher's tile as you type. It is kept when you
+  switch back to drawing, and resent after reconnects. Clear empties it while
+  typing.
+- Pens down (server 0.16.0 or later): when the teacher puts pens down, nothing
+  can be drawn, typed or tapped. The answer stays readable, with a "Pens down
+  · Eyes on your teacher" card at the bottom. If the teacher has the countdown
+  on, a "Pens down soon" card counts down first and you can keep working.
+- Demo scenes for the CI screenshots: `typing`, `countdown`, `pens-down`.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

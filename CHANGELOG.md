@@ -7,6 +7,34 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.16.0] - 2026-12-13
+
+### Added
+- Typed answers. Students can switch between drawing and typing with the
+  "Type your answer" button on the tool rail. The teacher's tile shows the
+  typed answer in large text, sized to fit. The answer is kept when switching
+  back to drawing, comes back after refreshes and reconnects (it is replayed
+  with the board, never stored on the server), and Clear empties it while
+  typing. The teacher's Clear clears it too.
+- Pens down. A top-bar button stops all drawing and typing in the room at once
+  and asks students to look up ("Eyes on your teacher"). Students can still
+  read their answer, so they can explain it when called on. It applies to
+  students who join later, survives teacher refreshes and server restarts, and
+  "Pens up" lifts it.
+- Optional countdown before Pens down: "Countdown before Pens down" in the
+  More (⋯) menu (remembered in that browser). With it on, students see a
+  10-second countdown and can finish their answer. The teacher can cancel it or
+  choose "Pens down now". Students who join or refresh during it see the time
+  left.
+- Hub: `SetInputMode`, `SendText`, `SetFreeze(roomId, isFrozen,
+  countdownSeconds)`; events `ReceiveText`, `StudentInputModeChanged` and
+  `RoomFrozen` (with `countdownSeconds`). Join responses carry
+  `freezeCountdownSeconds`.
+
+### Changed
+- While a student is typing, the lock note says "Typing is locked by your
+  teacher". Locked answers stay readable, as before.
+
 ## [0.15.0] - 2026-12-13
 
 ### Added

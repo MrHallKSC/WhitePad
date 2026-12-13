@@ -8,6 +8,9 @@ struct JoinRoomResponse: Codable, Equatable {
     let roomSettings: RoomSettings?
     let isLocked: Bool?
     let currentQuestion: String?
+    /// Server 0.16.0+: seconds left before Pens down takes effect
+    /// (roomSettings.isFrozen is already true while it runs).
+    var freezeCountdownSeconds: Int? = nil
     /// The room's current join token (server 0.9.0+); changes when the teacher makes a new join code.
     let joinToken: String?
     let error: String?

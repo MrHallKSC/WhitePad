@@ -35,6 +35,7 @@ public class Room
         {
             IsLocked = Settings.IsLocked,
             IsFrozen = Settings.IsFrozen,
+            FreezeCountdownEndsAt = Settings.FreezeCountdownEndsAt,
             MaxStudents = Settings.MaxStudents
         };
         return copy;

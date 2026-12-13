@@ -11,10 +11,29 @@ final class StudentRoomSession: ObservableObject {
     private let hubClient: WhiteboardHubClientProtocol
     private var studentSessionToken: String?
     private let sleep: @MainActor (TimeInterval) async throws -> Void
+    /// Timers for the typed answer and the Pens down countdown (separate from
+    /// `sleep`, the reconnect back-off, so tests can drive each on its own).
+    private let wait: @MainActor (TimeInterval) async throws -> Void
     private var reconnectTask: Task<Void, Never>?
+    private var textSendTask: Task<Void, Never>?
+    private var countdownTask: Task<Void, Never>?
+    /// The typed answer as the teacher has it (nil: not known, send it again).
+    private var lastSentText: String?
+
+    /// Typed answers are sent a moment after typing pauses, whole each time.
+    nonisolated static let textSendDelay: TimeInterval = 0.3
+    nonisolated static let maxTextLength = 2000
     private var isClosed = false
 
     @Published var isLocked: Bool
+    /// "Pens down" for the whole room is in force (after any countdown).
+    @Published private(set) var isPensDown = false
+    /// While a Pens down countdown runs: when it ends, on this iPad's clock.
+    @Published private(set) var pensDownCountdownEndsAt: Date?
+    /// Drawing on the board or typing the answer.
+    @Published private(set) var inputMode: InputMode = .draw
+    /// The typed answer (kept when switching back to drawing).
+    @Published private(set) var text = ""
     @Published var currentQuestion: String?
     @Published var hasAnswered = false
     @Published var confidenceLevel: ConfidenceLevel = .none
@@ -37,7 +56,12 @@ final class StudentRoomSession: ObservableObject {
         currentQuestion: String?,
         hubClient: WhiteboardHubClientProtocol,
         studentSessionToken: String? = nil,
+        isFrozen: Bool = false,
+        freezeCountdownSeconds: Int = 0,
         sleep: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        },
+        wait: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
@@ -45,13 +69,18 @@ final class StudentRoomSession: ObservableObject {
         self.displayName = displayName
         self.studentSessionToken = studentSessionToken
         self.sleep = sleep
+        self.wait = wait
         self.joinLink = joinLink
         self.isLocked = isLocked
         self.currentQuestion = currentQuestion
         self.hubClient = hubClient
 
         wireHubEvents()
+        applyPensDown(isFrozen: isFrozen, countdownSeconds: freezeCountdownSeconds)
     }
+
+    /// Locked (this student or everyone) or pens down: no drawing or typing.
+    var isInputBlocked: Bool { isLocked || isPensDown }
 
     /// Builds the session from a successful join response.
     static func make(
@@ -75,7 +104,9 @@ final class StudentRoomSession: ObservableObject {
             isLocked: response.isLocked ?? false,
             currentQuestion: response.currentQuestion,
             hubClient: hubClient,
-            studentSessionToken: response.studentSessionToken
+            studentSessionToken: response.studentSessionToken,
+            isFrozen: response.roomSettings?.isFrozen ?? false,
+            freezeCountdownSeconds: response.freezeCountdownSeconds ?? 0
         )
     }
 
@@ -133,6 +164,10 @@ final class StudentRoomSession: ObservableObject {
             displayName = newDisplayName
             studentSessionToken = response.studentSessionToken
             isLocked = response.isLocked ?? false
+            applyPensDown(
+                isFrozen: response.roomSettings?.isFrozen ?? false,
+                countdownSeconds: response.freezeCountdownSeconds ?? 0
+            )
             if response.currentQuestion != currentQuestion {
                 currentQuestion = response.currentQuestion
                 hasAnswered = false
@@ -155,6 +190,8 @@ final class StudentRoomSession: ObservableObject {
         isClosed = true
         reconnectTask?.cancel()
         reconnectTask = nil
+        textSendTask?.cancel()
+        countdownTask?.cancel()
         hubClient.stop()
     }
 
@@ -223,7 +260,8 @@ final class StudentRoomSession: ObservableObject {
     }
 
     /// Sends the replay in order, stopping at the first failure so the
-    /// teacher never sees half a board drawn out of order.
+    /// teacher never sees half a board drawn out of order. Then drawing or
+    /// typing, and the typed answer (the replay's clear blanked the teacher's copy).
     func replayBoard(_ commands: [BoardReplayCommand]) async {
         do {
             for command in commands {
@@ -236,16 +274,119 @@ final class StudentRoomSession: ObservableObject {
                     try await hubClient.sendShape(shape)
                 }
             }
+            try await hubClient.setInputMode(inputMode.rawValue)
+            lastSentText = text
+            if !text.isEmpty {
+                try await hubClient.sendText(text)
+            }
         } catch {
+            lastSentText = nil
             statusMessage = "Could not resend your board to the teacher."
         }
     }
 
+    /// Clears the drawing on the teacher's side. Their clear also blanks the
+    /// typed answer, which the student keeps, so it is sent again.
     func clearBoard() async {
         do {
             try await hubClient.clearBoard()
+            if !text.isEmpty {
+                lastSentText = text
+                try await hubClient.sendText(text)
+            }
         } catch {
             statusMessage = "Could not clear the teacher view."
+        }
+    }
+
+    // MARK: - Typing
+
+    func setInputMode(_ mode: InputMode) async {
+        guard !isInputBlocked, mode != inputMode else { return }
+        inputMode = mode
+        do {
+            try await hubClient.setInputMode(mode.rawValue)
+        } catch {
+            statusMessage = "Could not switch between drawing and typing."
+        }
+    }
+
+    /// The student edited the typed answer: keep it, and send it once typing pauses.
+    func updateText(_ newText: String) {
+        guard !isInputBlocked else { return }
+        let limited = String(newText.prefix(Self.maxTextLength))
+        guard limited != text else { return }
+        text = limited
+        textSendTask?.cancel()
+        textSendTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.wait(Self.textSendDelay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self.textSendTask = nil
+            await self.sendPendingText()
+        }
+    }
+
+    /// Clear while typing: empties the typed answer only.
+    func clearText() async {
+        guard !isInputBlocked else { return }
+        textSendTask?.cancel()
+        textSendTask = nil
+        text = ""
+        lastSentText = ""
+        do {
+            try await hubClient.sendText("")
+        } catch {
+            lastSentText = nil
+            statusMessage = "Could not clear the teacher view."
+        }
+    }
+
+    private func sendPendingText() async {
+        // Offline: the replay after reconnecting sends it.
+        guard text != lastSentText, !isReconnecting else { return }
+        let sending = text
+        lastSentText = sending
+        do {
+            try await hubClient.sendText(sending)
+        } catch {
+            lastSentText = nil // Try again on the next change.
+        }
+    }
+
+    // MARK: - Pens down
+
+    /// Follows the teacher's Pens down. With a countdown the student can carry
+    /// on until it ends; it is counted on this iPad from the seconds the server
+    /// sent, so a clock that disagrees with the server's doesn't matter.
+    private func applyPensDown(isFrozen: Bool, countdownSeconds: Int) {
+        countdownTask?.cancel()
+        countdownTask = nil
+
+        guard isFrozen, countdownSeconds > 0 else {
+            pensDownCountdownEndsAt = nil
+            isPensDown = isFrozen
+            return
+        }
+
+        isPensDown = false
+        let seconds = TimeInterval(countdownSeconds)
+        pensDownCountdownEndsAt = Date().addingTimeInterval(seconds)
+        countdownTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.wait(seconds)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self.countdownTask = nil
+            self.pensDownCountdownEndsAt = nil
+            self.isPensDown = true
         }
     }
 
@@ -261,7 +402,16 @@ final class StudentRoomSession: ObservableObject {
 
         hubClient.onBoardCleared = { [weak self] message in
             guard let self, message.studentId == self.studentId else { return }
+            // The teacher cleared this board: the drawing and the typed answer.
+            self.textSendTask?.cancel()
+            self.textSendTask = nil
+            self.text = ""
+            self.lastSentText = ""
             self.boardClearRevision += 1
+        }
+
+        hubClient.onRoomFrozen = { [weak self] message in
+            self?.applyPensDown(isFrozen: message.isFrozen, countdownSeconds: message.countdownSeconds ?? 0)
         }
 
         hubClient.onResyncRequested = { [weak self] in

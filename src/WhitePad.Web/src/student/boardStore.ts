@@ -43,6 +43,10 @@ export interface SavedBoard {
   confidence: ConfidenceLevel;
   /** The question the student marked as answered, if any. */
   answeredQuestion: string | null;
+  /** Drawing or typing (missing in boards saved before type mode: drawing). */
+  inputMode?: 'draw' | 'type';
+  /** The typed answer. */
+  text?: string;
 }
 
 /** Boards untouched for longer than this are removed (rooms expire after 12 hours idle). */

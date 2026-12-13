@@ -177,7 +177,7 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 
 1. **Real-iPad test session** over Wi-Fi against the live server: QR join, all tools with the Pencil, pressure, palm rejection, Wi-Fi drops, backgrounding, lock, teacher refresh (Safari and the iPad app).
 2. Fix whatever that session finds, then touch-friendly toolbar and landscape layout tweaks.
-3. Stage 5: advanced classroom controls (freeze, spotlight, text mode).
+3. Rest of Stage 5: spotlight a student's board, rename tiles (typed answers and Pens down are done).
 
 ## Documentation
 

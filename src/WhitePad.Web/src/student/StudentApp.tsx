@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { PENS_UP, pensDownFromJoin, type PensDownState } from '../shared/pensDown';
 import { useSearchParams } from 'react-router-dom';
 import { HubConnection } from '@microsoft/signalr';
 import { JoinRoomResponse } from '../shared/types/messages';
@@ -14,6 +15,8 @@ type StudentSession = {
   studentSessionToken: string;
   displayName: string;
   isLocked: boolean;
+  /** "Pens down" for the room, with any countdown. */
+  pensDown?: PensDownState;
   currentQuestion: string | null;
   /** The room's current join token, if the server sent it. */
   joinToken?: string | null;
@@ -81,6 +84,7 @@ function StudentApp() {
   const [studentId, setStudentId] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [initialIsLocked, setInitialIsLocked] = useState(false);
+  const [initialPensDown, setInitialPensDown] = useState<PensDownState>(PENS_UP);
   const [initialQuestion, setInitialQuestion] = useState<string | null>(null);
   const [showKickedModal, setShowKickedModal] = useState(false);
   const [hasAttemptedResume, setHasAttemptedResume] = useState(false);
@@ -105,6 +109,7 @@ function StudentApp() {
     setStudentId(session.studentId);
     setDisplayName(session.displayName);
     setInitialIsLocked(session.isLocked);
+    setInitialPensDown(session.pensDown ?? PENS_UP);
     setInitialQuestion(session.currentQuestion);
     setSessionVersion(v => v + 1);
     studentSessionTokenRef.current = session.studentSessionToken;
@@ -186,6 +191,7 @@ function StudentApp() {
         studentSessionToken: response.studentSessionToken,
         displayName: response.displayName,
         isLocked: response.isLocked ?? false,
+        pensDown: pensDownFromJoin(response),
         currentQuestion: response.currentQuestion ?? null,
         joinToken: response.joinToken,
       });
@@ -244,6 +250,7 @@ function StudentApp() {
           studentSessionToken: response.studentSessionToken,
           displayName: response.displayName,
           isLocked: response.isLocked ?? false,
+        pensDown: pensDownFromJoin(response),
           currentQuestion: response.currentQuestion ?? null,
           joinToken: response.joinToken,
         });
@@ -318,6 +325,7 @@ function StudentApp() {
         displayName={displayName}
         connection={connection}
         initialIsLocked={initialIsLocked}
+        initialPensDown={initialPensDown}
         initialQuestion={initialQuestion}
         sessionVersion={sessionVersion}
       />

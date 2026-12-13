@@ -46,6 +46,25 @@ final class WhiteboardHubClientCommandTests: XCTestCase {
         }
     }
 
+    func testEncodesTypingInvocations() throws {
+        try onMainSync {
+            let client = Self.makeClient()
+
+            let mode = try Self.decodeInvocation(
+                client.makeInvocationRecord(target: "SetInputMode", arguments: ["type"])
+            )
+            XCTAssertEqual(mode.target, "SetInputMode")
+            XCTAssertNil(mode.invocationId)
+            XCTAssertEqual(mode.rawArguments.first as? String, "type")
+
+            let text = try Self.decodeInvocation(
+                client.makeInvocationRecord(target: "SendText", arguments: ["x = 4\n\"done\""])
+            )
+            XCTAssertEqual(text.target, "SendText")
+            XCTAssertEqual(text.rawArguments.first as? String, "x = 4\n\"done\"")
+        }
+    }
+
     func testEncodesUndoStrokeInvocation() throws {
         try onMainSync {
             let client = Self.makeClient()

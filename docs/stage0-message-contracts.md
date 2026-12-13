@@ -291,46 +291,32 @@ connection.on('ClearBoard', () => {
 
 ## 3. Text Input Events (Type Mode)
 
-### TextUpdate (Student â†’ Server â†’ Teacher)
+### SendText / ReceiveText (Student -> Server -> Teacher) (built in 0.16.0)
 
-**Student sends text content (debounced every 500ms while typing).**
+**Student sends the whole typed answer, 300 ms after typing pauses.**
 
-```typescript
-interface TextUpdate {
-  studentId: string;    // Included by server (not sent by client)
-  text: string;         // Current text content (full content, not delta)
-  charCount: number;    // Optional: character count
-  updatedAt: string;    // ISO 8601 timestamp
-}
-```
-
-**C# Equivalent:**
+**Hub Method (Student -> Server):**
 ```csharp
-public class TextUpdate
-{
-    public string StudentId { get; set; }
-    public string Text { get; set; }
-    public int CharCount { get; set; }
-    public DateTime UpdatedAt { get; set; }
-}
-```
-
-**Hub Method (Student â†’ Server):**
-```csharp
-public async Task SendTextUpdate(TextUpdate update)
+public async Task SendText(string? text)   // at most 2000 characters (longer is cut)
 ```
 
 **Client Handler (Teacher):**
 ```typescript
-connection.on('ReceiveTextUpdate', (update: TextUpdate) => {
-  // Render text in the student's tile (replace canvas with text preview)
+interface TextUpdate {
+  studentId: string;    // added by the server
+  text: string;         // the whole answer, not a change
+}
+connection.on('ReceiveText', (update: TextUpdate) => {
+  // Draw the answer in the student's tile instead of the drawing (type mode)
 });
 ```
 
 **Notes:**
-- Text is **debounced** (sent max every 500ms) to reduce message frequency.
-- Text is **full content**, not incremental (easier to handle reconnections).
-- Teacher sees the text rendered in the student's tile (not editable, just display).
+- Text is the **full content**, not incremental (easier to handle reconnections).
+- The server does not store it: like the board, students replay their mode and
+  text after `ResyncRequested` and after resuming.
+- A board clear (`BoardCleared`) clears the teacher's copy of the text too, so a
+  student who clears only their drawing sends their text again.
 
 ---
 
@@ -369,37 +355,33 @@ connection.on('RoomLocked', (isLocked: boolean) => {
 
 ---
 
-### SetFreeze (Teacher â†’ Server â†’ Students)
+### SetFreeze / RoomFrozen ("Pens down") (built in 0.16.0)
 
-**Freeze or unfreeze room (stops streaming AND input).**
+**Freeze or unfreeze the whole room: no drawing or typing, answers stay readable.**
 
+**Hub Method (Teacher -> Server):**
+```csharp
+// countdownSeconds 0-60: students see a countdown and can carry on until it ends.
+public async Task SetFreeze(string roomId, bool isFrozen, int countdownSeconds)
+```
+
+**Client Handler (Students and Teacher):**
 ```typescript
-interface SetFreeze {
+interface RoomFrozen {
   isFrozen: boolean;
+  countdownSeconds: number;   // 0 = straight away
 }
-```
-
-**C# Equivalent:**
-```csharp
-public class SetFreeze
-{
-    public bool IsFrozen { get; set; }
-}
-```
-
-**Hub Method (Teacher â†’ Server):**
-```csharp
-public async Task SetFreeze(bool isFrozen)
-```
-
-**Client Handler (Student):**
-```typescript
-connection.on('RoomFrozen', (isFrozen: boolean) => {
-  // Stop sending strokes/text updates
-  // Disable input
-  // Show "Frozen" overlay if true
+connection.on('RoomFrozen', (message: RoomFrozen) => {
+  // Count down on this device from countdownSeconds, then block input and
+  // show "Pens down - Eyes on your teacher" (the answer stays visible)
 });
 ```
+
+**Notes:**
+- Kept in `RoomSettings.IsFrozen` (saved with the room). Join and resume
+  responses carry `roomSettings.isFrozen` and `freezeCountdownSeconds` (time
+  left); a teacher (re)joining is sent `RoomFrozen`.
+- Enforced on the student devices, like lock.
 
 ---
 
@@ -684,36 +666,23 @@ connection.on('ReceiveBoardState', (snapshot: BoardStateSnapshot) => {
 
 ## 7. Input Mode Toggle (Student Only)
 
-### SetInputMode (Student â†’ Server â†’ Teacher)
+### SetInputMode / StudentInputModeChanged (Student -> Server -> Teacher) (built in 0.16.0)
 
-**Student switches between draw and type modes.**
+**Student switches between drawing and typing.**
 
-```typescript
-interface SetInputMode {
-  inputMode: 'draw' | 'type';
-}
-```
-
-**C# Equivalent:**
+**Hub Method (Student -> Server):**
 ```csharp
-public class SetInputMode
-{
-    public string InputMode { get; set; } // "draw" or "type"
-}
-```
-
-**Hub Method (Student â†’ Server):**
-```csharp
-public async Task SetInputMode(string inputMode)
+public async Task SetInputMode(string inputMode)   // "draw" or "type"; anything else is ignored
 ```
 
 **Client Handler (Teacher):**
 ```typescript
 connection.on('StudentInputModeChanged', (data: { studentId: string, inputMode: 'draw' | 'type' }) => {
-  // Update tile UI to show âœï¸ or âŒ¨ï¸ icon
-  // Clear previous content (strokes or text)
+  // Show the typed answer (type) or the drawing (draw) in the tile; both are kept
 });
 ```
+
+The server remembers the mode (`Student.InputMode`, sent in `ParticipantJoined`).
 
 ---
 
@@ -884,17 +853,17 @@ connection.onclose((error) => {
 | `ParticipantJoined` | Server â†’ Client | Server | Teacher | Notify new student |
 | `ParticipantLeft` | Server â†’ Client | Server | Teacher | Notify student left |
 | `StrokeBatch` | Client â†’ Server â†’ Client | Student | Teacher | Stream drawing strokes |
-| `TextUpdate` | Client â†’ Server â†’ Client | Student | Teacher | Stream typed text |
+| `SendText` / `ReceiveText` | Client â†’ Server â†’ Client | Student | Teacher | Stream typed text |
 | `ClearBoard` | Server â†’ Client | Server | Student(s) | Clear board command |
 | `SetLock` | Client â†’ Server â†’ Client | Teacher | Students | Lock/unlock input |
-| `SetFreeze` | Client â†’ Server â†’ Client | Teacher | Students | Freeze/unfreeze room |
+| `SetFreeze` / `RoomFrozen` | Client â†’ Server â†’ Client | Teacher | Students | Pens down (optional countdown) |
 | `KickParticipant` | Client â†’ Server â†’ Client | Teacher | Student | Disconnect student |
 | `RotateJoinToken` | Client â†’ Server | Teacher | Server | Generate new token |
 | `CreateRoom` | Client â†’ Server | Teacher | Server | Create new room |
 | `EndRoom` | Client â†’ Server â†’ Client | Teacher | Students | End room |
 | `RequestBoardState` | Server â†’ Client | Server | Student | Request current state |
 | `BoardStateSnapshot` | Client â†’ Server â†’ Client | Student | Teacher | Send current state |
-| `SetInputMode` | Client â†’ Server â†’ Client | Student | Teacher | Toggle draw/type mode |
+| `SetInputMode` / `StudentInputModeChanged` | Client â†’ Server â†’ Client | Student | Teacher | Toggle draw/type mode |
 | `Error` | Server â†’ Client | Server | Student/Teacher | Error notification |
 
 ---

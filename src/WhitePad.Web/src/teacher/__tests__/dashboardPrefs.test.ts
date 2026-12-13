@@ -24,9 +24,13 @@ describe('dashboard prefs', () => {
     const items = new Map<string, string>();
     const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
     expect(loadDashboardPrefs(storage)).toEqual(DEFAULT_DASHBOARD_PREFS);
-    saveDashboardPrefs({ tileSize: 'l', sort: 'name', hideNames: true }, storage);
-    expect(loadDashboardPrefs(storage)).toEqual({ tileSize: 'l', sort: 'name', hideNames: true });
-    items.set('whitepad.dashboardPrefs', '{"tileSize":"xl","sort":7,"hideNames":"yes"}');
+    expect(DEFAULT_DASHBOARD_PREFS.pensDownCountdown).toBe(false);
+    saveDashboardPrefs({ tileSize: 'l', sort: 'name', hideNames: true, pensDownCountdown: true }, storage);
+    expect(loadDashboardPrefs(storage)).toEqual({ tileSize: 'l', sort: 'name', hideNames: true, pensDownCountdown: true });
+    // Saved before the countdown option existed: it starts off.
+    items.set('whitepad.dashboardPrefs', '{"tileSize":"s","sort":"name","hideNames":false}');
+    expect(loadDashboardPrefs(storage)).toEqual({ tileSize: 's', sort: 'name', hideNames: false, pensDownCountdown: false });
+    items.set('whitepad.dashboardPrefs', '{"tileSize":"xl","sort":7,"hideNames":"yes","pensDownCountdown":1}');
     expect(loadDashboardPrefs(storage)).toEqual(DEFAULT_DASHBOARD_PREFS);
     items.set('whitepad.dashboardPrefs', 'not json');
     expect(loadDashboardPrefs(storage)).toEqual(DEFAULT_DASHBOARD_PREFS);

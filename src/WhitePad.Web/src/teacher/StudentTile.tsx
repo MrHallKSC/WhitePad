@@ -70,6 +70,11 @@ function StudentTile({ student, board, name, showAnswered, onAction }: StudentTi
   const act = (action: StudentAction) => onAction(action, student.studentId);
   const items = studentMenuItems(student, act, true);
   const confidence = confidenceOf(student);
+  const typing = board?.inputMode === 'type';
+  // Screen readers get the typed answer itself (it is drawn on the canvas).
+  const openLabel = typing
+    ? `Show ${name}'s typed answer large: ${board?.text.trim() || 'nothing yet'}`
+    : `Show ${name}'s board large`;
 
   const classes = [
     'td-tile',
@@ -82,6 +87,7 @@ function StudentTile({ student, board, name, showAnswered, onAction }: StudentTi
     <div
       className={classes}
       data-student-id={student.studentId}
+      data-input-mode={typing ? 'type' : 'draw'}
       onContextMenu={event => {
         event.preventDefault();
         setMenuAt({ x: event.clientX, y: event.clientY });
@@ -91,7 +97,7 @@ function StudentTile({ student, board, name, showAnswered, onAction }: StudentTi
         type="button"
         className="td-tile-open"
         onClick={() => act('focus')}
-        aria-label={`Show ${name}'s board large`}
+        aria-label={openLabel}
       >
         <BoardCanvas board={board} />
       </button>

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, memo, type ComponentType, type ReactNode } from 'react';
-import type { BackgroundType, PaperColor } from '../shared/types/messages';
+import type { BackgroundType, InputMode, PaperColor } from '../shared/types/messages';
 import { PAPER_OPTIONS, paperFor } from '../shared/paper';
 import { formatVersion } from '../shared/version';
 import type { DrawingPrefs } from './drawingPrefs';
@@ -7,7 +7,7 @@ import {
   PenIcon, EraserIcon, LineIcon, RectangleIcon, CircleIcon, ArrowIcon,
   AxesLIcon, AxesCrossIcon, UndoIcon, RedoIcon, TrashIcon, CheckIcon, QuestionIcon,
   BgNoneIcon, BgDottedIcon, BgLinedIcon, BgSquaresIcon, ShapesIcon, PageIcon, MoreIcon,
-  ChevronLeftIcon, ChevronRightIcon,
+  ChevronLeftIcon, ChevronRightIcon, KeyboardIcon,
 } from './icons';
 
 export type ToolType = 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle' | 'arrow' | 'axesL' | 'axesCross';
@@ -34,6 +34,11 @@ interface ToolbarProps {
   onClear: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** Drawing or typing the answer. */
+  inputMode: InputMode;
+  onInputModeChange: (mode: InputMode) => void;
+  /** Something to clear (the drawing, or the typed answer when typing). */
+  canClear: boolean;
 }
 
 type IconComponent = ComponentType<{ size?: number }>;
@@ -110,7 +115,11 @@ function Toolbar({
   onClear,
   canUndo,
   canRedo,
+  inputMode,
+  onInputModeChange,
+  canClear,
 }: ToolbarProps) {
+  const typing = inputMode === 'type';
   const [openPanel, setOpenPanel] = useState<{ panel: Panel; top: number } | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [lastShape, setLastShape] = useState<ToolType>(isShapeTool(currentTool) ? currentTool : 'line');
@@ -159,12 +168,18 @@ function Toolbar({
   const paper = paperFor(currentPaperColor);
   const CollapseIcon = prefs.leftHanded ? ChevronRightIcon : ChevronLeftIcon;
   const ExpandIcon = prefs.leftHanded ? ChevronLeftIcon : ChevronRightIcon;
-  const activeToolLabel =
-    currentTool === 'pen' ? 'Pen' : currentTool === 'eraser' ? 'Eraser'
+  const activeToolLabel = typing ? 'Typing'
+    : currentTool === 'pen' ? 'Pen' : currentTool === 'eraser' ? 'Eraser'
       : SHAPE_OPTIONS.find(option => option.tool === currentTool)?.label ?? 'Pen';
-  const ActiveIcon =
-    currentTool === 'pen' ? PenIcon : currentTool === 'eraser' ? EraserIcon
+  const ActiveIcon = typing ? KeyboardIcon
+    : currentTool === 'pen' ? PenIcon : currentTool === 'eraser' ? EraserIcon
       : SHAPE_OPTIONS.find(option => option.tool === currentTool)?.Icon ?? PenIcon;
+  // Picking a drawing tool while typing goes back to drawing.
+  const pickTool = (tool: ToolType) => {
+    if (typing) onInputModeChange('draw');
+    onToolChange(tool);
+    closePanel();
+  };
 
   const confidenceLabel = CONFIDENCE_OPTIONS.find(option => option.value === currentConfidence)?.label ?? 'Not set';
 
@@ -183,44 +198,59 @@ function Toolbar({
             aria-label={`Show tools (${activeToolLabel}, ${ink?.name ?? 'colour'})`}
           >
             <ActiveIcon size={22} />
-            <span className="wp-rail-collapsed-ink" style={{ backgroundColor: currentColor }} />
+            {!typing && <span className="wp-rail-collapsed-ink" style={{ backgroundColor: currentColor }} />}
             <ExpandIcon size={16} />
           </button>
         ) : (
           <nav className="wp-glass wp-rail" aria-label="Drawing tools">
-            <RailButton label="Pen" pressed={currentTool === 'pen'} onClick={() => { onToolChange('pen'); closePanel(); }}>
+            <RailButton label="Pen" pressed={!typing && currentTool === 'pen'} onClick={() => pickTool('pen')}>
               <PenIcon size={22} />
             </RailButton>
-            <RailButton label="Eraser" pressed={currentTool === 'eraser'} onClick={() => { onToolChange('eraser'); closePanel(); }}>
-              <EraserIcon size={22} />
-            </RailButton>
+            {!typing && (
+              <>
+                <RailButton label="Eraser" pressed={currentTool === 'eraser'} onClick={() => pickTool('eraser')}>
+                  <EraserIcon size={22} />
+                </RailButton>
+                <RailButton
+                  label="Shapes"
+                  pressed={isShapeTool(currentTool)}
+                  {...panelTrigger('shapes')}
+                >
+                  <ShapeIcon size={22} />
+                </RailButton>
+              </>
+            )}
             <RailButton
-              label="Shapes"
-              pressed={isShapeTool(currentTool)}
-              {...panelTrigger('shapes')}
+              label="Type your answer"
+              pressed={typing}
+              onClick={() => { onInputModeChange('type'); closePanel(); }}
             >
-              <ShapeIcon size={22} />
+              <KeyboardIcon size={22} />
             </RailButton>
 
             <span className="wp-rail-divider" aria-hidden="true" />
 
-            <RailButton label={`Colour and size: ${ink?.name ?? 'custom'}`} {...panelTrigger('ink')}>
-              <span
-                className="wp-ink-preview"
-                style={{ backgroundColor: currentColor, width: 12 + currentThickness * 1.2, height: 12 + currentThickness * 1.2 }}
-              />
-            </RailButton>
+            {!typing && (
+              <>
+                <RailButton label={`Colour and size: ${ink?.name ?? 'custom'}`} {...panelTrigger('ink')}>
+                  <span
+                    className="wp-ink-preview"
+                    style={{ backgroundColor: currentColor, width: 12 + currentThickness * 1.2, height: 12 + currentThickness * 1.2 }}
+                  />
+                </RailButton>
 
-            <span className="wp-rail-divider" aria-hidden="true" />
+                <span className="wp-rail-divider" aria-hidden="true" />
 
-            <RailButton label="Undo" onClick={onUndo} disabled={!canUndo}>
-              <UndoIcon size={22} />
-            </RailButton>
-            <RailButton label="Redo" onClick={onRedo} disabled={!canRedo}>
-              <RedoIcon size={22} />
-            </RailButton>
+                <RailButton label="Undo" onClick={onUndo} disabled={!canUndo}>
+                  <UndoIcon size={22} />
+                </RailButton>
+                <RailButton label="Redo" onClick={onRedo} disabled={!canRedo}>
+                  <RedoIcon size={22} />
+                </RailButton>
 
-            <span className="wp-rail-divider" aria-hidden="true" />
+                <span className="wp-rail-divider" aria-hidden="true" />
+              </>
+            )}
 
             <RailButton label={`Page: ${paper.label}`} {...panelTrigger('page')}>
               <span className="wp-page-preview" style={{ backgroundColor: paper.fill }}>
@@ -242,7 +272,7 @@ function Toolbar({
                   key={tool}
                   className={`wp-option-tile ${currentTool === tool ? 'active' : ''}`}
                   aria-pressed={currentTool === tool}
-                  onClick={() => { onToolChange(tool); closePanel(); }}
+                  onClick={() => pickTool(tool)}
                 >
                   <Icon size={24} />
                   <span>{label}</span>
@@ -371,11 +401,11 @@ function Toolbar({
             <button
               type="button"
               className="wp-menu-row danger"
-              disabled={!canUndo}
+              disabled={!canClear}
               onClick={() => { closePanel(); setShowClearConfirm(true); }}
             >
               <TrashIcon size={18} />
-              <span className="wp-menu-text">Clear board</span>
+              <span className="wp-menu-text">{typing ? 'Clear typing' : 'Clear board'}</span>
             </button>
             <span className="wp-menu-divider" aria-hidden="true" />
             <Toggle
@@ -397,8 +427,12 @@ function Toolbar({
       {showClearConfirm && (
         <div className="modal-overlay">
           <div className="modal" role="alertdialog" aria-labelledby="clear-board-title">
-            <h3 id="clear-board-title">Clear your board?</h3>
-            <p>This removes your drawing here and on your teacher's screen.</p>
+            <h3 id="clear-board-title">{typing ? 'Clear your typing?' : 'Clear your board?'}</h3>
+            <p>
+              {typing
+                ? "This removes what you typed here and on your teacher's screen."
+                : "This removes your drawing here and on your teacher's screen."}
+            </p>
             <div className="modal-buttons">
               <button className="button danger" onClick={() => { onClear(); setShowClearConfirm(false); }}>
                 Clear

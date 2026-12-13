@@ -20,6 +20,9 @@ export const HubMethods = {
   SetAnswered: 'SetAnswered',
   Ping: 'Ping',
   NewJoinCode: 'NewJoinCode',
+  SetInputMode: 'SetInputMode',
+  SendText: 'SendText',
+  SetFreeze: 'SetFreeze',
 } as const;
 
 export const HubEvents = {
@@ -36,4 +39,7 @@ export const HubEvents = {
   QuestionChanged: 'questionChanged',
   AnsweredChanged: 'answeredChanged',
   ResyncRequested: 'resyncRequested',
+  ReceiveText: 'receiveText',
+  StudentInputModeChanged: 'studentInputModeChanged',
+  RoomFrozen: 'roomFrozen',
 } as const;

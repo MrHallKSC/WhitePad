@@ -82,6 +82,33 @@ final class WhiteboardHubClientMessageTests: XCTestCase {
         }
     }
 
+    func testDecodesRoomFrozenMessage_WithAndWithoutACountdown() async throws {
+        try await onMain {
+            let client = Self.makeClient()
+            var received: [RoomFrozen] = []
+            client.onRoomFrozen = { received.append($0) }
+
+            try await client.handleIncomingRecord(#"{"type":1,"target":"RoomFrozen","arguments":[{"isFrozen":true,"countdownSeconds":10}]}"#)
+            try await client.handleIncomingRecord(#"{"type":1,"target":"roomFrozen","arguments":[{"isFrozen":false}]}"#)
+
+            XCTAssertEqual(received, [RoomFrozen(isFrozen: true, countdownSeconds: 10), RoomFrozen(isFrozen: false)])
+        }
+    }
+
+    func testJoinResponseReadsTheFreezeCountdown_AndOlderServersWithout() throws {
+        let decoder = JSONDecoder()
+        let current = try decoder.decode(JoinRoomResponse.self, from: Data(#"""
+            {"success":true,"studentId":"s","displayName":"Oliver","isLocked":false,
+             "roomSettings":{"isLocked":false,"isFrozen":true,"freezeCountdownEndsAt":"2026-12-13T09:00:10Z","maxStudents":28},
+             "freezeCountdownSeconds":7}
+            """#.utf8))
+        XCTAssertEqual(current.roomSettings?.isFrozen, true)
+        XCTAssertEqual(current.freezeCountdownSeconds, 7)
+
+        let older = try decoder.decode(JoinRoomResponse.self, from: Data(#"{"success":true,"studentId":"s","displayName":"Oliver"}"#.utf8))
+        XCTAssertNil(older.freezeCountdownSeconds)
+    }
+
     func testIgnoresCompletionMessages() async throws {
         try await onMain {
             let client = Self.makeClient()

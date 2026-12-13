@@ -24,6 +24,8 @@ public sealed class RateLimitingHubFilter : IHubFilter
             ["NewJoinCode"] = 10,
             ["SendStrokeBatch"] = 2400,
             ["SendShape"] = 600,
+            // Typed answers are sent a moment after typing pauses: a few a second at most.
+            ["SendText"] = 600,
         };
 
     private const int DefaultLimit = 120;

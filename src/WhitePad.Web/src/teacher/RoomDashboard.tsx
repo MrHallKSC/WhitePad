@@ -7,6 +7,7 @@ import ConnectionBanner from '../shared/components/ConnectionBanner';
 import { useLatest } from '../shared/hooks/useLatest';
 import { APP_BUILD_TIME, formatVersion } from '../shared/version';
 import { useTeacherRoomConnection } from './hooks/useTeacherRoomConnection';
+import { PENS_DOWN_COUNTDOWN_SECONDS, usePensDownCountdown } from '../shared/pensDown';
 import { downloadAllBoards, downloadBoard } from './boardDownloads';
 import ConfidenceBar from './ConfidenceBar';
 import { anonymousNames, arrangeStudents, Confidence, CONFIDENCE_LABELS, TileSize, TileSort, useDashboardPrefs } from './dashboardPrefs';
@@ -16,6 +17,8 @@ import {
   DownloadIcon,
   EyeOffIcon,
   GridIcon,
+  HandIcon,
+  TimerIcon,
   LeaveIcon,
   LockIcon,
   MoreIcon,
@@ -62,7 +65,11 @@ function RoomDashboard({
   onLeaveRoom,
   onJoinCodeChanged,
 }: RoomDashboardProps) {
-  const { connection, students, boards, error, status, currentQuestion } = useTeacherRoomConnection(roomId);
+  const { connection, students, boards, error, status, currentQuestion, pensDown } = useTeacherRoomConnection(roomId);
+  const isFrozen = pensDown.isFrozen;
+  // Pens down with a countdown: students are still finishing.
+  const countdownSeconds = usePensDownCountdown(pensDown);
+  const isCountingDown = isFrozen && countdownSeconds > 0;
   const [prefs, updatePrefs] = useDashboardPrefs();
   const serverSettings = useServerSettings();
   const schoolNote = schoolFeatureNote(serverSettings);
@@ -174,6 +181,21 @@ function RoomDashboard({
     });
   };
 
+  // "Pens down": nobody can draw or type, and students' screens ask them to look
+  // up. With the countdown on, students first get a few seconds to finish.
+  // Pressed again (also during the countdown) it lets them carry on.
+  const handleFreeze = () => {
+    const countdown = !isFrozen && prefs.pensDownCountdown ? PENS_DOWN_COUNTDOWN_SECONDS : 0;
+    void run(
+      isFrozen ? 'let students carry on' : 'put pens down',
+      () => invoke(HubMethods.SetFreeze, roomId, !isFrozen, countdown),
+    );
+  };
+
+  const handlePensDownNow = () => {
+    void run('put pens down', () => invoke(HubMethods.SetFreeze, roomId, true, 0));
+  };
+
   const handleClearAll = () => {
     if (!confirm("Clear every student's board? This can't be undone.")) return;
     void run('clear the boards', () => invoke(HubMethods.ClearAllBoards, roomId));
@@ -215,6 +237,13 @@ function RoomDashboard({
       icon: <TableIcon size={18} />,
       onSelect: () => undefined,
       disabled: true,
+    },
+    {
+      label: 'Countdown before Pens down',
+      hint: `Students get ${PENS_DOWN_COUNTDOWN_SECONDS} seconds to finish`,
+      icon: <TimerIcon size={18} />,
+      onSelect: () => updatePrefs({ pensDownCountdown: !prefs.pensDownCountdown }),
+      checked: prefs.pensDownCountdown,
     },
     {
       label: 'Hide names',
@@ -306,6 +335,24 @@ function RoomDashboard({
             <QuestionIcon size={18} />
             <span>{hasQuestion ? 'Edit question' : 'Ask a question'}</span>
           </button>
+          <button
+            type="button"
+            className={`td-btn ${isFrozen ? 'td-btn-frozen' : ''}`}
+            onClick={handleFreeze}
+            aria-pressed={isFrozen}
+            title={isCountingDown
+              ? 'Cancel the countdown: students carry on'
+              : isFrozen
+                ? 'Let students draw and type again'
+                : prefs.pensDownCountdown
+                  ? `Give students ${PENS_DOWN_COUNTDOWN_SECONDS} seconds to finish, then stop all drawing and typing`
+                  : 'Stop all drawing and typing, and ask students to look up'}
+          >
+            {isCountingDown ? <TimerIcon size={18} /> : <HandIcon size={18} />}
+            <span className="td-freeze-label">
+              {isCountingDown ? `Pens down in ${countdownSeconds}` : isFrozen ? 'Pens up' : 'Pens down'}
+            </span>
+          </button>
           <button type="button" className="td-btn" onClick={handleLockAll}>
             {allLocked ? <UnlockIcon size={18} /> : <LockIcon size={18} />}
             <span>{allLocked ? 'Unlock all' : 'Lock all'}</span>
@@ -315,6 +362,23 @@ function RoomDashboard({
           </MenuButton>
         </div>
       </header>
+
+      {isCountingDown ? (
+        <div className="td-frozen-banner" role="status">
+          <TimerIcon size={18} />
+          <p className="td-frozen-text">
+            Pens down in {countdownSeconds}: students can see the countdown and are finishing their answers.
+          </p>
+          <button type="button" className="td-btn small" onClick={handleFreeze}>Cancel</button>
+          <button type="button" className="td-btn small primary" onClick={handlePensDownNow}>Pens down now</button>
+        </div>
+      ) : isFrozen && (
+        <div className="td-frozen-banner" role="status">
+          <HandIcon size={18} />
+          <p className="td-frozen-text">Pens down: students can't draw or type. Their answers stay on their screens, with “Eyes on your teacher”.</p>
+          <button type="button" className="td-btn small primary" onClick={handleFreeze}>Pens up</button>
+        </div>
+      )}
 
       {hasQuestion && (
         <div className="td-question-banner" role="status">

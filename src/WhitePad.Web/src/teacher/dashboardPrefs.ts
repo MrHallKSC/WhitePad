@@ -11,9 +11,16 @@ export interface DashboardPrefs {
   sort: TileSort;
   /** Tiles say "Student 1, 2…" instead of names, for projecting the grid. */
   hideNames: boolean;
+  /** Pens down gives students a 10-second countdown to finish first. */
+  pensDownCountdown: boolean;
 }
 
-export const DEFAULT_DASHBOARD_PREFS: DashboardPrefs = { tileSize: 'm', sort: 'joined', hideNames: false };
+export const DEFAULT_DASHBOARD_PREFS: DashboardPrefs = {
+  tileSize: 'm',
+  sort: 'joined',
+  hideNames: false,
+  pensDownCountdown: false,
+};
 
 const STORAGE_KEY = 'whitepad.dashboardPrefs';
 const TILE_SIZES: TileSize[] = ['s', 'm', 'l'];
@@ -28,6 +35,9 @@ export function loadDashboardPrefs(storage: Pick<Storage, 'getItem'> | null = sa
       tileSize: TILE_SIZES.includes(parsed.tileSize as TileSize) ? parsed.tileSize as TileSize : DEFAULT_DASHBOARD_PREFS.tileSize,
       sort: SORTS.includes(parsed.sort as TileSort) ? parsed.sort as TileSort : DEFAULT_DASHBOARD_PREFS.sort,
       hideNames: typeof parsed.hideNames === 'boolean' ? parsed.hideNames : DEFAULT_DASHBOARD_PREFS.hideNames,
+      pensDownCountdown: typeof parsed.pensDownCountdown === 'boolean'
+        ? parsed.pensDownCountdown
+        : DEFAULT_DASHBOARD_PREFS.pensDownCountdown,
     };
   } catch {
     return { ...DEFAULT_DASHBOARD_PREFS };

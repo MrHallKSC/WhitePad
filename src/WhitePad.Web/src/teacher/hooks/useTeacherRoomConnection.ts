@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PENS_UP, pensDownFromMessage, type PensDownState } from '../../shared/pensDown';
 import { HubConnection } from '@microsoft/signalr';
 import { ConnectionStatus, createSignalRConnection } from '../../services/signalr';
 import {
@@ -14,13 +15,18 @@ import {
   BoardCleared,
   ShapeDrawn,
   QuestionChanged,
+  TextUpdate,
+  StudentInputModeChanged,
+  RoomFrozen,
 } from '../../shared/types/messages';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
 import { readTeacherToken } from '../teacherTokenStore';
 import { hubErrorMessage } from '../staffCode';
 import {
   applyClearToBoard,
+  applyInputModeToBoard,
   applyShapeToBoard,
+  applyTextToBoard,
   applyStrokeBatchToBoard,
   applyUndoToBoard,
   TeacherBoardStates,
@@ -36,6 +42,9 @@ type TeacherRoomConnectionState = {
   // Latest question from the server. Tracked here (always subscribed) because
   // the server sends it once on join, possibly before ViewerMode is mounted.
   currentQuestion: string | null;
+  /** "Pens down" is on for the room. */
+  /** Pens down, with the countdown if one is running. */
+  pensDown: PensDownState;
 };
 
 export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionState {
@@ -45,6 +54,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
+  const [pensDown, setPensDown] = useState<PensDownState>(PENS_UP);
   const connectionRef = useRef<HubConnection | null>(null);
 
   useEffect(() => {
@@ -56,6 +66,11 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     setError(null);
     setStatus('connecting');
     setCurrentQuestion(null);
+    setPensDown(PENS_UP);
+
+    conn.on(HubEvents.RoomFrozen, (message: RoomFrozen) => {
+      setPensDown(pensDownFromMessage(message));
+    });
 
     conn.on(HubEvents.QuestionChanged, (message: QuestionChanged) => {
       setCurrentQuestion(message.question ?? null);
@@ -79,6 +94,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         confidenceLevel: data.confidenceLevel ?? 'none',
         isConnected: data.isConnected ?? true,
       };
+      setBoards(prev => updateStudentBoard(prev, data.studentId, board => applyInputModeToBoard(board, data.inputMode)));
       // Update in place so a reconnecting student's tile doesn't jump to the end.
       setStudents(prev => (
         prev.some(existing => existing.studentId === student.studentId)
@@ -135,6 +151,17 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         shapeDrawn.studentId,
         board => applyShapeToBoard(board, shapeDrawn)
       ));
+    });
+
+    conn.on(HubEvents.ReceiveText, (update: TextUpdate) => {
+      setBoards(prev => updateStudentBoard(prev, update.studentId, board => applyTextToBoard(board, update.text ?? '')));
+    });
+
+    conn.on(HubEvents.StudentInputModeChanged, (message: StudentInputModeChanged) => {
+      setStudents(prev =>
+        prev.map(s => (s.studentId === message.studentId ? { ...s, inputMode: message.inputMode } : s))
+      );
+      setBoards(prev => updateStudentBoard(prev, message.studentId, board => applyInputModeToBoard(board, message.inputMode)));
     });
 
     conn.on(HubEvents.ConfidenceChanged, (message: ConfidenceChanged) => {
@@ -250,5 +277,6 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     error,
     status,
     currentQuestion,
+    pensDown,
   };
 }
