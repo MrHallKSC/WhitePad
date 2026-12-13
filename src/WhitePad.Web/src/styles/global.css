@@ -216,6 +216,20 @@ body {
   margin-bottom: 20px;
 }
 
+.create-room-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+  font-size: 15px;
+  color: #6b7280;
+}
+
+.create-room-links a {
+  color: #2563eb;
+  padding: 8px 4px; /* bigger tap target on an iPad */
+}
+
 .create-room-toggle {
   margin-bottom: 20px;
 }

@@ -111,6 +111,11 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
         >
           Create Room
         </button>
+        <nav className="create-room-links" aria-label="Server tools">
+          <a href="/status" target="_blank" rel="noopener">Server status</a>
+          <span aria-hidden="true">·</span>
+          <a href="/check" target="_blank" rel="noopener">Connection check</a>
+        </nav>
       </div>
 
       <Modal isOpen={isModalOpen} onClose={handleCloseModal} title="Create New Room">
