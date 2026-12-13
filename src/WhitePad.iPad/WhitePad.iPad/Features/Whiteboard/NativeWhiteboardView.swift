@@ -426,15 +426,6 @@ struct NativeWhiteboardView: View {
     private func showDemo(_ scene: DemoScene) {
         currentBackground = scene.background
         currentPaperColor = scene.paperColor
-        let demoStrokes = scene == .picture
-            ? DemoBoard.parabola(paperColor: scene.paperColor)
-            : DemoBoard.strokes(paperColor: scene.paperColor)
-        let demoShapes = scene == .picture
-            ? []
-            : DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
-        strokes = demoStrokes
-        shapes = demoShapes
-        drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
         currentColor = "#2563EB"
         currentThickness = 6
         leftHanded = scene == .leftHanded
@@ -442,8 +433,22 @@ struct NativeWhiteboardView: View {
         fadeWhileDrawing = true
 
         Task { @MainActor in
+            // The drawing goes on once the screen has its final size: a board
+            // with ink keeps its shape (BoardShape), as a student's would.
+            try? await Task.sleep(for: .milliseconds(300))
+            let aspect = session.boardAspect ?? 0.75
+            let demoStrokes = scene == .picture
+                ? DemoBoard.parabola(paperColor: scene.paperColor, boardAspect: aspect)
+                : DemoBoard.strokes(paperColor: scene.paperColor)
+            let demoShapes = scene == .picture
+                ? []
+                : DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
+            strokes = demoStrokes
+            shapes = demoShapes
+            drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
+
             // Panels open once the screen is on display.
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(300))
             switch scene {
             case .ink: openPanel = .ink
             case .page: openPanel = .page
