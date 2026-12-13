@@ -17,6 +17,7 @@ cd tests/WhitePad.Load
 npm ci                                    # once
 npm test                                  # build + start a local server, default scenarios
 node run.mjs --url https://your.server    # against a running server (no CPU/memory figures)
+WHITEPAD_STAFF_CODE=... node run.mjs --url https://your.server   # if that server needs a staff code
 node run.mjs --rooms 3 --students 28 --drawing 10 --duration 60
 ```
 

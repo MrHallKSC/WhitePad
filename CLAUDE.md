@@ -33,6 +33,7 @@ teacher clear controls). Stage 4 has shipped:
   restores every board; the iPad app reconnects and replays its board
 - Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`)
 - Web students keep their board through a refresh (saved in the browser, `student/boardStore.ts`)
+- Optional staff code to create rooms (`Room:StaffCode`)
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
 - Version numbers on teacher screens, student page and iPad app
 - Server status page (`/status`, totals only) and Docker health check (`/health`)
@@ -59,8 +60,9 @@ Production-like: `cd src/WhitePad.Web && npm run build` (outputs to
 `../WhitePad.Server/wwwroot/`), then `dotnet run` in `src/WhitePad.Server`.
 
 Docker: `docker build -t whitepad .` then
-`docker run -p 8080:8080 -e PublicHostname=<host> -v <dir>:/app/data whitepad`.
-`PublicHostname` goes into join links/QR codes; `/app/data` holds saved rooms.
+`docker run -p 8080:8080 -e PublicHostname=<host> -e Room__StaffCode=<code> -v <dir>:/app/data whitepad`.
+`PublicHostname` goes into join links/QR codes; `Room__StaffCode` (optional) is needed to
+create rooms; `/app/data` holds saved rooms.
 Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 
 ---
@@ -68,7 +70,8 @@ Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 ## Architecture Summary
 
 ### Communication flow
-1. **Teacher creates room** → server generates roomId, joinToken and a teacher token
+1. **Teacher creates room** (`CreateRoomWithCode`; needs the staff code if `Room:StaffCode`
+   is set, wrong codes limited per IP by `StaffCodeGuard`) → server generates roomId, joinToken and a teacher token
    (kept by the dashboard; teacher-only hub methods require the active teacher connection)
 2. **Student joins** → validates join token, gets a private student session token,
    joins SignalR group `room:{roomId}:students`

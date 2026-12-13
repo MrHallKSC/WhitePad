@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { HubConnection } from '@microsoft/signalr';
 import { createSignalRConnection } from '../services/signalr';
 import { CreateRoomResponse } from '../shared/types/messages';
 import Modal from '../shared/components/Modal';
 import { HubMethods } from '../shared/constants/hubContract';
 import { storeTeacherToken } from './teacherTokenStore';
+import { fetchStaffCodeRequired, hubErrorMessage, readRememberedStaffCode, rememberStaffCode } from './staffCode';
 
 interface RoomCreatePageProps {
   onRoomCreated: (roomId: string, roomName: string, joinToken: string, joinUrl: string) => void;
@@ -15,6 +16,19 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
   const [roomName, setRoomName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [staffCodeRequired, setStaffCodeRequired] = useState(false);
+  const [staffCode, setStaffCode] = useState(readRememberedStaffCode);
+  const [rememberCode, setRememberCode] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchStaffCodeRequired().then(required => {
+      if (!cancelled) setStaffCodeRequired(required);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleOpenModal = () => {
     setIsModalOpen(true);
@@ -37,6 +51,10 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
       setError('Please enter a room name');
       return;
     }
+    if (staffCodeRequired && !staffCode.trim()) {
+      setError('Please enter the staff code');
+      return;
+    }
 
     setIsCreating(true);
     setError(null);
@@ -47,7 +65,12 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
       connection = createSignalRConnection('/hub/whiteboard');
       await connection.start();
 
-      const response: CreateRoomResponse = await connection.invoke(HubMethods.CreateRoom, roomName.trim());
+      const response: CreateRoomResponse = await connection.invoke(
+        HubMethods.CreateRoomWithCode,
+        roomName.trim(),
+        staffCodeRequired ? staffCode.trim() : null,
+      );
+      if (staffCodeRequired) rememberStaffCode(rememberCode ? staffCode.trim() : null);
 
       let joinUrl = response.joinUrl;
       if (import.meta.env.DEV) {
@@ -63,7 +86,12 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
       onRoomCreated(response.roomId, response.roomName, response.joinToken, joinUrl);
     } catch (err) {
       console.error('Failed to create room:', err);
-      setError('Failed to create room. Please try again.');
+      const message = hubErrorMessage(err);
+      if (message && /staff code/i.test(message)) {
+        rememberStaffCode(null); // A remembered code that no longer works is forgotten.
+        setStaffCodeRequired(true);
+      }
+      setError(message ?? 'Failed to create room. Please try again.');
       setIsCreating(false);
 
       if (connection) {
@@ -102,6 +130,31 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
             <p className="form-hint">This name will be shown to students and on the projector</p>
           </div>
 
+          {staffCodeRequired && (
+            <div className="form-group">
+              <label htmlFor="staffCode">Staff code</label>
+              <input
+                id="staffCode"
+                type="password"
+                value={staffCode}
+                onChange={(e) => setStaffCode(e.target.value)}
+                disabled={isCreating}
+                autoComplete="off"
+                maxLength={200}
+              />
+              <label className="form-checkbox">
+                <input
+                  type="checkbox"
+                  checked={rememberCode}
+                  onChange={(e) => setRememberCode(e.target.checked)}
+                  disabled={isCreating}
+                />
+                Remember on this computer
+              </label>
+              <p className="form-hint">Ask your WhitePad administrator for the code.</p>
+            </div>
+          )}
+
           {error && <p className="error-message">{error}</p>}
 
           <div className="modal-actions">
@@ -116,7 +169,7 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
             <button
               type="submit"
               className="button primary"
-              disabled={isCreating || !roomName.trim()}
+              disabled={isCreating || !roomName.trim() || (staffCodeRequired && !staffCode.trim())}
             >
               {isCreating ? 'Creating...' : 'Create Room'}
             </button>

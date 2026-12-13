@@ -163,10 +163,14 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
   try {
     let joinPath;
 
-    await step('Teacher creates a room and opens viewer mode', async () => {
+    await step('Teacher creates a room (staff code needed; a wrong one is refused) and opens viewer mode', async () => {
       await teacher.goto(`${proxies.teacher.origin}/teacher`);
       await teacher.getByRole('button', { name: 'Create Room' }).click();
       await teacher.locator('#roomName').fill('E2E reconnect');
+      await teacher.locator('#staffCode').fill('wrong-code');
+      await teacher.locator('form').getByRole('button', { name: 'Create Room' }).click();
+      await teacher.locator('.error-message', { hasText: "isn't right" }).waitFor({ timeout: 5000 });
+      await teacher.locator('#staffCode').fill('E2E-STAFF-CODE'); // case doesn't matter
       await teacher.locator('form').getByRole('button', { name: 'Create Room' }).click();
       const joinUrl = new URL(await teacher.locator('.join-url-small').textContent());
       joinPath = `${joinUrl.pathname}${joinUrl.search}`;

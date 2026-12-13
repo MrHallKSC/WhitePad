@@ -13,6 +13,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     // Hub instances live for a single invocation. Work that outlives the call
     // (the delayed grace-period removal) must send through the hub context.
     private readonly IHubContext<WhiteboardHub, IWhiteboardClient> _hubContext;
+    private readonly StaffCodeGuard _staffCodeGuard;
     private const int MaxQuestionLength = 280;
     private const string EraserStrokeMarker = "-eraser-";
     private const string EraserColorSentinel = "__WHITEPAD_ERASER__";
@@ -27,8 +28,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         IRoomStateManager roomStateManager,
         ILogger<WhiteboardHub> logger,
         IConfiguration configuration,
-        IHubContext<WhiteboardHub, IWhiteboardClient> hubContext)
+        IHubContext<WhiteboardHub, IWhiteboardClient> hubContext,
+        StaffCodeGuard staffCodeGuard)
     {
+        _staffCodeGuard = staffCodeGuard;
         _roomStateManager = roomStateManager;
         _logger = logger;
         _configuration = configuration;
@@ -37,8 +40,36 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             configuration.GetValue<double?>("Room:StudentDisconnectGraceSeconds") ?? DefaultStudentDisconnectGraceSeconds);
     }
 
-    // Teacher creates a room
-    public async Task<CreateRoomResponse> CreateRoom(string roomName)
+    // Teacher creates a room. If the server has a staff code (Room:StaffCode),
+    // use CreateRoomWithCode; this form is for servers without one (local
+    // development, tests, the load test).
+    public Task<CreateRoomResponse> CreateRoom(string roomName)
+    {
+        if (StaffCodeRequired)
+        {
+            throw new HubException("A staff code is needed to create a room.");
+        }
+        return CreateRoomCoreAsync(roomName);
+    }
+
+    public Task<CreateRoomResponse> CreateRoomWithCode(string roomName, string? staffCode)
+    {
+        var address = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        switch (_staffCodeGuard.Check(_configuration["Room:StaffCode"], staffCode, address))
+        {
+            case StaffCodeGuard.Result.TooManyAttempts:
+                _logger.LogWarning("Room creation refused: too many wrong staff codes from {Address}", address);
+                throw new HubException("Too many wrong staff codes. Wait a few minutes and try again.");
+            case StaffCodeGuard.Result.WrongCode:
+                _logger.LogWarning("Room creation refused: wrong staff code from {Address}", address);
+                throw new HubException("That staff code isn't right.");
+        }
+        return CreateRoomCoreAsync(roomName);
+    }
+
+    private bool StaffCodeRequired => !string.IsNullOrEmpty(_configuration["Room:StaffCode"]);
+
+    private async Task<CreateRoomResponse> CreateRoomCoreAsync(string roomName)
     {
         var room = await _roomStateManager.CreateRoomAsync();
         room.RoomName = roomName;

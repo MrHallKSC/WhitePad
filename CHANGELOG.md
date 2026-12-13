@@ -7,6 +7,24 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.11.0] - 2026-12-12
+
+### Added
+- Optional staff code for creating rooms: set `Room:StaffCode` (in Docker,
+  `-e Room__StaffCode=...`) and the Create Room form asks for it, so someone
+  who finds the site can't create rooms. Case and surrounding spaces are
+  ignored; the browser can remember it ("Remember on this computer"). Ten wrong
+  codes from one address within 10 minutes blocks that address for the rest
+  of the 10 minutes. Without the setting, anyone can create rooms, as before.
+  (Idea from PR #5.)
+- `CreateRoomWithCode` hub method and `/api/room-settings` (says whether a
+  code is needed, never the code). `CreateRoom` still works on servers
+  without a code.
+
+### Fixed
+- A backend test that checked a removed student's "left" message before it
+  had been sent, so it occasionally failed.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

@@ -1,5 +1,6 @@
 export const HubMethods = {
   CreateRoom: 'CreateRoom',
+  CreateRoomWithCode: 'CreateRoomWithCode',
   JoinRoomAsTeacher: 'JoinRoomAsTeacher',
   JoinRoomAsStudent: 'JoinRoomAsStudent',
   ResumeStudentSession: 'ResumeStudentSession',

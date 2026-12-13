@@ -105,12 +105,14 @@ Open:
 ```bash
 docker build -t whitepad .
 docker run -p 8080:8080 -e PublicHostname=your.host.name \
+  -e Room__StaffCode=choose-a-code \
   -v /path/to/appdata/whitepad:/app/data whitepad
 ```
 
 The container serves HTTP on port 8080 (put HTTPS in front of it, e.g. a
 Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
-codes. Rooms are saved in `/app/data` (mount a volume there) so a restart or
+codes. `Room__StaffCode` (optional, recommended on a public server) is the code
+teachers type to create a room. Rooms are saved in `/app/data` (mount a volume there) so a restart or
 update doesn't end lessons: teachers and students reconnect to the same room
 and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
 tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
