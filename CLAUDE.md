@@ -230,7 +230,8 @@ Two version numbers (semantic versioning, MAJOR.MINOR.PATCH), not kept in sync:
 
 Every PR that changes an app must bump that app's version and add a
 `## [x.y.z]` section to its changelog; a PR touching both bumps both. CI
-checks this (`scripts/check-version.sh`).
+checks this (`scripts/check-version.sh`). Changes only to the iPad app's tests,
+`IntegrationTests/` or `docs/` don't count as changing the app.
 
 - **PATCH** (0.5.0 → 0.5.1): bug fixes and small tweaks, nothing new to learn.
 - **MINOR** (0.5.1 → 0.6.0): new features or noticeable behaviour changes.
