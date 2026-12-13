@@ -10,23 +10,22 @@ export function pictureUrl(pictureId: string): string {
   return `/api/pictures/${encodeURIComponent(pictureId)}`;
 }
 
-/** Boards are 4:3 (the shape of an iPad screen; teacher/boardRender.ts). */
-const BOARD_ASPECT = 4 / 3;
-
 /**
  * Where the picture sits, as fractions of the board (like stroke points): as
- * large as fits on a 4:3 board, centred. Using fractions means a label a
- * student writes next to part of the picture stays next to it on every
- * screen, whatever its size.
+ * large as fits on the board (of the given shape, width / height), centred,
+ * never stretched. Each board has its own shape (shared/boardShape.ts) and the
+ * teacher draws it at that shape, so a label a student writes next to part of
+ * the picture stays next to it on every screen.
  */
-export function pictureRect(imageWidth: number, imageHeight: number): { x: number; y: number; width: number; height: number } {
-  if (imageWidth <= 0 || imageHeight <= 0) return { x: 0, y: 0, width: 1, height: 1 };
+export function pictureRect(imageWidth: number, imageHeight: number, boardAspect: number):
+  { x: number; y: number; width: number; height: number } {
+  if (imageWidth <= 0 || imageHeight <= 0 || !(boardAspect > 0)) return { x: 0, y: 0, width: 1, height: 1 };
   const imageAspect = imageWidth / imageHeight;
-  if (imageAspect >= BOARD_ASPECT) {
-    const height = BOARD_ASPECT / imageAspect;
+  if (imageAspect >= boardAspect) {
+    const height = boardAspect / imageAspect;
     return { x: 0, y: (1 - height) / 2, width: 1, height };
   }
-  const width = imageAspect / BOARD_ASPECT;
+  const width = imageAspect / boardAspect;
   return { x: (1 - width) / 2, y: 0, width, height: 1 };
 }
 
@@ -38,7 +37,7 @@ export function drawPicture(ctx: CanvasRenderingContext2D, image: CanvasImageSou
   width: number, height: number): void {
   const naturalWidth = 'naturalWidth' in image ? (image as HTMLImageElement).naturalWidth : image.width;
   const naturalHeight = 'naturalHeight' in image ? (image as HTMLImageElement).naturalHeight : image.height;
-  const rect = pictureRect(naturalWidth, naturalHeight);
+  const rect = pictureRect(naturalWidth, naturalHeight, width / height);
   ctx.save();
   ctx.globalCompositeOperation = 'multiply';
   ctx.imageSmoothingQuality = 'high';

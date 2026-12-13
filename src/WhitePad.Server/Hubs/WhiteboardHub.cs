@@ -434,6 +434,33 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         if (SpotlightViewers(room, student) is { } viewers) await viewers.StudentInputModeChanged(message);
     }
 
+    // Board shapes outside this range are refused (a device would have to be
+    // four times as wide as it is tall, or the other way round).
+    public const double MinBoardAspect = 0.25;
+    public const double MaxBoardAspect = 4.0;
+
+    // The shape of the student's drawing area (width / height), so the teacher
+    // sees the board as the student does. Sent on joining and when it changes.
+    public async Task SetBoardAspect(double aspect)
+    {
+        if (!double.IsFinite(aspect) || aspect < MinBoardAspect || aspect > MaxBoardAspect)
+        {
+            _logger.LogWarning("Invalid board aspect: {Aspect}", aspect);
+            return;
+        }
+
+        var (room, student) = await GetRoomAndStudentByConnectionIdAsync(Context.ConnectionId);
+        if (room == null || student == null) return;
+
+        aspect = Math.Round(aspect, 3);
+        if (student.BoardAspect == aspect) return;
+        student.BoardAspect = aspect;
+
+        var message = new BoardAspectChanged { StudentId = student.StudentId, Aspect = aspect };
+        await Clients.Group(TeacherGroup(room.RoomId)).BoardAspectChanged(message);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.BoardAspectChanged(message);
+    }
+
     // Student's typed answer (the whole text). Not kept on the server: like the
     // drawing, it lives on the student's device and is resent on a resync.
     public async Task SendText(string? text)
@@ -1087,6 +1114,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         DisplayName = student.DisplayName,
         ConnectedAt = student.ConnectedAt,
         InputMode = student.InputMode,
+        BoardAspect = student.BoardAspect,
         HasAnswered = student.HasAnswered,
         ConfidenceLevel = student.ConfidenceLevel,
         IsLocked = student.IsLocked,
@@ -1108,7 +1136,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         {
             StudentId = student?.StudentId,
             DisplayName = student != null && (forTeacher || room.SpotlightShowName) ? student.DisplayName : null,
-            ShowName = student != null && room.SpotlightShowName
+            ShowName = student != null && room.SpotlightShowName,
+            BoardAspect = student?.BoardAspect
         };
     }
 

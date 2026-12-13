@@ -1,4 +1,5 @@
 import { drawPicture } from '../shared/boardPicture';
+import { BOARD_MARGIN_COLOR, boardAspectOr, fitBoard } from '../shared/boardShape';
 import { paperFor } from '../shared/paper';
 import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
@@ -12,23 +13,22 @@ import { isEraserBatch, TeacherBoardState } from './teacherBoardState';
  */
 export const STUDENT_REFERENCE_WIDTH = 1100;
 
-/** Boards are shown and saved at the shape of an iPad screen. */
-export const BOARD_ASPECT = 4 / 3;
-
 /** Spacing of the dots, lines and squares on the student page (CSS pixels). */
 const PATTERN_SPACING = 35;
 
 /** Thinnest a pen line is drawn, as a fraction of its width: keeps small tiles legible. */
 const MIN_LINE_SCALE = 0.5;
 
-export function boardScale(widthPx: number): number {
-  return widthPx / STUDENT_REFERENCE_WIDTH;
+/** Scale for pens and the paper pattern. The reference is the board's long
+ * side, so a portrait board is scaled like the same iPad turned round. */
+export function boardScale(widthPx: number, heightPx = 0): number {
+  return Math.max(widthPx, heightPx) / STUDENT_REFERENCE_WIDTH;
 }
 
 /** Fills the paper colour and draws its pattern, as the student sees it. */
 export function drawPaper(ctx: CanvasRenderingContext2D, board: TeacherBoardState, width: number, height: number): void {
   const paper = paperFor(board.paperColor);
-  const scale = boardScale(width);
+  const scale = boardScale(width, height);
   ctx.save();
   ctx.fillStyle = paper.fill;
   ctx.fillRect(0, 0, width, height);
@@ -74,7 +74,8 @@ export type BoardPictureImage = HTMLImageElement | null | undefined;
 let inkLayer: HTMLCanvasElement | null = null;
 
 /** Draws a whole board (paper, the teacher's picture if any, then strokes and
- * shapes in the order drawn) at the given size in device pixels.
+ * shapes in the order drawn) in the given space in device pixels, at the
+ * board's own shape, centred, with plain margins if the space is another shape.
  * A student who is typing gets their typed answer instead. */
 export function renderBoard(
   ctx: CanvasRenderingContext2D,
@@ -84,6 +85,32 @@ export function renderBoard(
   picture?: BoardPictureImage,
 ): void {
   ctx.clearRect(0, 0, width, height);
+  const rect = fitBoard(width, height, boardAspectOr(board.aspect));
+  const left = Math.round(rect.left);
+  const top = Math.round(rect.top);
+  const boardWidth = Math.max(1, Math.round(rect.width));
+  const boardHeight = Math.max(1, Math.round(rect.height));
+  if (boardWidth < width || boardHeight < height) {
+    ctx.fillStyle = BOARD_MARGIN_COLOR;
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.save();
+  ctx.translate(left, top);
+  ctx.beginPath();
+  ctx.rect(0, 0, boardWidth, boardHeight);
+  ctx.clip();
+  renderBoardArea(ctx, board, boardWidth, boardHeight, picture);
+  ctx.restore();
+}
+
+/** The board itself, filling width x height (already its shape). */
+function renderBoardArea(
+  ctx: CanvasRenderingContext2D,
+  board: TeacherBoardState,
+  width: number,
+  height: number,
+  picture?: BoardPictureImage,
+): void {
   if (board.inputMode === 'type') {
     drawPaper(ctx, { ...board, backgroundType: 'none' }, width, height);
     drawTypedAnswer(ctx, board.text, width, height);
@@ -120,7 +147,7 @@ function drawInk(
   height: number,
   eraserMode: 'paint' | 'erase',
 ): void {
-  const lineWidthScale = Math.max(MIN_LINE_SCALE, boardScale(width));
+  const lineWidthScale = Math.max(MIN_LINE_SCALE, boardScale(width, height));
 
   for (const id of board.drawOrder) {
     const batch = board.strokes[id];

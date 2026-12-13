@@ -120,6 +120,7 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     func setInputMode(_ inputMode: String) async throws {}
     func sendText(_ text: String) async throws {}
     func requestSpotlightBoard() async throws {}
+    func setBoardAspect(_ aspect: Double) async throws {}
     func stop() {}
 }
 
@@ -232,12 +233,20 @@ enum DemoBoard {
         ]
     }
 
-    /// y = x² sketched on the picture scene's axes (origin at the board's
-    /// centre bottom area, matching the picture's 4:3 layout).
-    static func parabola(paperColor: PaperColor) -> [DrawingStroke] {
+    /// y = x² sketched on the picture scene's axes: worked out on the
+    /// picture (origin at 400, 500 of 800 x 600), then placed where the picture
+    /// sits on a board of this shape.
+    static func parabola(paperColor: PaperColor, boardAspect: Double) -> [DrawingStroke] {
+        let picture = BoardPicture.rect(imageWidth: 800, imageHeight: 600, boardAspect: boardAspect)
         let curve = (0...50).map { index -> StrokePoint in
             let x = -1 + 2 * Double(index) / 50
-            return StrokePoint(x: 0.5 + x * 0.3, y: 0.833 - x * x * 0.6, pressure: 0.45 + 0.15 * (1 - abs(x)))
+            let px = 0.5 + x * 0.3
+            let py = 0.833 - x * x * 0.6
+            return StrokePoint(
+                x: picture.minX + px * picture.width,
+                y: picture.minY + py * picture.height,
+                pressure: 0.45 + 0.15 * (1 - abs(x))
+            )
         }
         return [DrawingStroke(id: "demo-parabola", points: curve, color: "#2563EB", lineWidth: 5, paperColor: paperColor)]
     }

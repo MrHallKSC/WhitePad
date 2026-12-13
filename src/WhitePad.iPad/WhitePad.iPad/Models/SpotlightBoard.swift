@@ -7,6 +7,8 @@ struct SpotlightChanged: Codable, Equatable {
     /// Only sent when the teacher chose to show the name.
     var displayName: String?
     var showName: Bool = false
+    /// The shown board's shape (width / height), server 0.19.0+.
+    var boardAspect: Double? = nil
 }
 
 struct Spotlight: Equatable {
@@ -30,6 +32,7 @@ struct ClassmateBoardMessage: Equatable {
         case clear
         case text(String)
         case inputMode(InputMode)
+        case aspect(Double)
     }
 
     let studentId: String
@@ -61,6 +64,8 @@ struct SpotlightBoard: Equatable {
     private(set) var paperColor: PaperColor = .white
     private(set) var text = ""
     private(set) var inputMode: InputMode = .draw
+    /// Its shape (width / height), if known: drawn 4:3 otherwise.
+    private(set) var aspect: Double?
 
     static let eraserColorSentinel = "__WHITEPAD_ERASER__"
     static let eraserStrokeMarker = "-eraser-"
@@ -95,6 +100,8 @@ struct SpotlightBoard: Equatable {
             text = newText
         case .inputMode(let mode):
             inputMode = mode
+        case .aspect(let newAspect):
+            if BoardShape.isValid(newAspect) { aspect = newAspect }
         }
     }
 

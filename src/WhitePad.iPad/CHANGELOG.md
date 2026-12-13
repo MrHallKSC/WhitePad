@@ -6,6 +6,16 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.7.0] - 2026-12-13
+
+### Changed
+- Turning the iPad round mid-answer keeps your drawing's shape: the board is
+  fitted onto the screen, with margins, instead of being stretched. An empty
+  board takes the shape of the screen.
+- The teacher sees your board at its real shape (server 0.19.0 or later),
+  and the teacher's picture is fitted to it without stretching.
+- Show to class shows a classmate's board at its own shape.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

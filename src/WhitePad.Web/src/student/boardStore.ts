@@ -47,6 +47,8 @@ export interface SavedBoard {
   inputMode?: 'draw' | 'type';
   /** The typed answer. */
   text?: string;
+  /** The board's shape, width / height (missing in boards saved before 0.19.0). */
+  boardAspect?: number;
 }
 
 /** Boards untouched for longer than this are removed (rooms expire after 12 hours idle). */

@@ -184,6 +184,19 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 6. Students see "2:00 Time left" counting down (indigo), the teacher's button "Pens down in m:ss"; pens go down when it ends. The choice is remembered for the Pens down button.
 7. Downloads and the shown board include the picture under the ink.
 
+### R1-11 Board Shapes and Rotating the iPad
+- Steps (a 10.2" iPad and a 10.9"/11" iPad, in Safari and the app, plus a laptop):
+1. Students draw a circle on each iPad (landscape, in the keyboard stand).
+2. Teacher looks at the tiles, the large view and a download.
+3. A student draws, then turns the iPad to portrait and carries on drawing; then clears; then turns back.
+4. Teacher sends a picture; a student on a portrait iPad looks at it.
+5. Show a portrait student's board to the class.
+- Expected:
+1-2. Circles look round on every tile; the wider iPads' tiles have thin margins above and below; downloads have no margins.
+3. The drawing keeps its shape on the portrait screen (margins above and below) and on the tile; once cleared, the board fills the portrait screen and the tile shows it upright with margins at the sides; turning back works the same way.
+4. The picture isn't stretched on any screen, and the ink lines up with it on the tile.
+5. Classmates see the board upright, not stretched.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

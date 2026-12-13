@@ -177,6 +177,7 @@ public class RoomExpirationServiceTests
             public Task ResyncRequested() => Task.CompletedTask;
             public Task ReceiveText(TextUpdate update) => Task.CompletedTask;
             public Task StudentInputModeChanged(StudentInputModeChanged message) => Task.CompletedTask;
+            public Task BoardAspectChanged(BoardAspectChanged message) => Task.CompletedTask;
             public Task RoomFrozen(RoomFrozen message) => Task.CompletedTask;
             public Task SpotlightChanged(SpotlightChanged message) => Task.CompletedTask;
             public Task ReceiveStrokeBatch(StrokeBatch batch) => Task.CompletedTask;

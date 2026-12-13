@@ -1,8 +1,9 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'react';
 import { useSpotlight, type Spotlight } from './hooks/useSpotlight';
 import BoardCanvas, { BoardPictureContext } from '../teacher/BoardCanvas';
 import { formatCountdown, PENS_UP, pensDownFromMessage, usePensDownCountdown, type PensDownState } from '../shared/pensDown';
 import { drawPicture, useBoardPicture } from '../shared/boardPicture';
+import { fitBoard, isBoardAspect, nextBoardAspect } from '../shared/boardShape';
 import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
 import {
@@ -94,6 +95,7 @@ function restoreSavedBoard(roomId: string, studentId: string, question: string |
     hasAnswered: !!saved?.answeredQuestion && saved.answeredQuestion === question,
     inputMode: (saved?.inputMode === 'type' ? 'type' : 'draw') as InputMode,
     text: typeof saved?.text === 'string' ? saved.text.slice(0, MAX_TEXT_LENGTH) : '',
+    boardAspect: isBoardAspect(saved?.boardAspect) ? saved.boardAspect : null,
   };
 }
 
@@ -110,6 +112,7 @@ function DrawingPage({
 }: DrawingPageProps) {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const backgroundCanvasRef = useRef<HTMLCanvasElement>(null);
   const batcherRef = useRef<StrokeBatcher | null>(null);
   const currentStrokeIdRef = useRef<string | null>(null);
@@ -183,6 +186,57 @@ function DrawingPage({
   const currentBackgroundRef = useLatest<BackgroundType>(currentBackground);
   const currentPaperColorRef = useLatest<PaperColor>(currentPaperColor);
 
+  // The board's shape (shared/boardShape.ts): the screen's while the board is
+  // empty, kept once there is ink, so rotating the iPad mid-answer fits the
+  // board onto the new screen (with margins) instead of stretching it.
+  const [boardArea, setBoardArea] = useState({ width: 0, height: 0 });
+  const [boardAspect, setBoardAspect] = useState<number | null>(restored.boardAspect);
+  const boardAspectRef = useLatest(boardAspect);
+  const boardHasInk = strokeHistory.length > 0 || undoneStrokes.length > 0;
+
+  useLayoutEffect(() => {
+    const wrapper = canvasWrapperRef.current;
+    if (!wrapper) return;
+    const measure = () => {
+      const width = wrapper.clientWidth;
+      const height = wrapper.clientHeight;
+      setBoardArea(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrapper);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (boardArea.width <= 0 || boardArea.height <= 0) return;
+    setBoardAspect(current => nextBoardAspect(current, boardArea.width / boardArea.height, boardHasInk));
+  }, [boardArea, boardHasInk]);
+
+  const boardRect = useMemo(() => {
+    const aspect = boardAspect ?? (boardArea.height > 0 ? boardArea.width / boardArea.height : 1);
+    return fitBoard(boardArea.width, boardArea.height, aspect);
+  }, [boardArea, boardAspect]);
+  const boardStyle = boardRect.width > 0
+    ? { left: boardRect.left, top: boardRect.top, width: boardRect.width, height: boardRect.height }
+    : undefined;
+
+  // Tell the server (for the teacher's tile) when the shape changes, and
+  // after every (re)join. Older servers don't know the method: ignored.
+  useEffect(() => {
+    if (boardAspect === null) return;
+    const timer = window.setTimeout(() => {
+      if (connection.state !== HubConnectionState.Connected) return;
+      connection.invoke(HubMethods.SetBoardAspect, boardAspect)
+        .catch(err => debugLog('DrawingPage', 'SetBoardAspect not sent', err));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [connection, boardAspect, sessionVersion]);
+
   // Cursor state for eraser
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
 
@@ -242,6 +296,7 @@ function DrawingPage({
       answeredQuestion: hasAnsweredRef.current ? currentQuestionRef.current : null,
       inputMode: inputModeRef.current,
       text: textRef.current,
+      boardAspect: boardAspectRef.current ?? undefined,
     };
     saveBoard(roomId, board);
   }, [roomId]); // Uses refs only
@@ -253,7 +308,7 @@ function DrawingPage({
   }, [
     saveBoardNow, strokeHistory, undoneStrokes, currentBackground, currentPaperColor,
     currentColor, currentThickness, currentTool, confidenceLevel, hasAnswered, currentQuestion,
-    inputMode, text,
+    inputMode, text, boardAspect,
   ]);
 
   // And at once when the page is hidden or closed (an iPad switching apps,
@@ -595,6 +650,12 @@ function DrawingPage({
       }
     };
   }, []);
+
+  // The board was fitted to a new size (rotated, resized, or an empty board
+  // taking the screen's shape): match the canvases to it.
+  useLayoutEffect(() => {
+    handleCanvasResize.current();
+  }, [boardRect.width, boardRect.height]);
 
   // Initialize canvas when the board lock state changes.
   useEffect(() => {
@@ -1219,7 +1280,7 @@ function DrawingPage({
         onInputModeChange={handleInputModeChange}
         canClear={inputMode === 'type' ? text.length > 0 : strokeHistory.length > 0}
       />
-      <div className="canvas-wrapper">
+      <div className="canvas-wrapper" ref={canvasWrapperRef}>
         {currentQuestion && currentQuestion.trim().length > 0 && (
           <div className="question-banner">
             <div className="question-banner-text">{currentQuestion}</div>
@@ -1237,10 +1298,12 @@ function DrawingPage({
         <canvas
           ref={backgroundCanvasRef}
           className="background-canvas"
+          style={boardStyle}
         />
         <canvas
           ref={canvasRef}
           className={`drawing-canvas ${currentTool === 'eraser' ? 'erasing' : ''}`}
+          style={boardStyle}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -1252,8 +1315,8 @@ function DrawingPage({
           <div
             className="eraser-cursor"
             style={{
-              left: `${cursorPosition.x}px`,
-              top: `${cursorPosition.y}px`,
+              left: `${cursorPosition.x + boardRect.left}px`,
+              top: `${cursorPosition.y + boardRect.top}px`,
               width: `${currentThickness * 2}px`,
               height: `${currentThickness * 2}px`,
             }}

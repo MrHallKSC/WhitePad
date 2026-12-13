@@ -42,6 +42,9 @@ final class StudentRoomSession: ObservableObject {
     @Published private(set) var spotlight: Spotlight?
     /// That board, built from the messages forwarded while it is shown.
     @Published private(set) var spotlightBoard = SpotlightBoard()
+    /// This board's shape (BoardShape): the screen's while the board is empty,
+    /// kept once there is ink. Sent to the server for the teacher's tile.
+    @Published private(set) var boardAspect: Double?
     @Published var currentQuestion: String?
     /// The teacher's picture behind the board (with the question), by id...
     @Published private(set) var pictureId: String?
@@ -216,6 +219,9 @@ final class StudentRoomSession: ObservableObject {
                 if confidenceLevel != .none { try? await hubClient.setConfidence(confidenceLevel.rawValue) }
             }
 
+            // The server keeps it, but a new seat (or a rotation while offline) needs it again.
+            if let boardAspect { try? await hubClient.setBoardAspect(boardAspect) }
+
             resyncRevision += 1
             return
         }
@@ -336,6 +342,20 @@ final class StudentRoomSession: ObservableObject {
         }
     }
 
+    // MARK: - Board shape
+
+    /// The screen's size changed (shown, rotated): an empty board takes the
+    /// new shape; one with ink keeps its own and is fitted onto the screen.
+    func updateBoardShape(screen: CGSize, boardHasInk: Bool) {
+        guard screen.width > 0, screen.height > 0 else { return }
+        let next = BoardShape.next(current: boardAspect, screenAspect: screen.width / screen.height, boardHasInk: boardHasInk)
+        guard let next, next != boardAspect else { return }
+        boardAspect = next
+        Task { [weak self] in
+            try? await self?.hubClient.setBoardAspect(next)
+        }
+    }
+
     // MARK: - Typing
 
     func setInputMode(_ mode: InputMode) async {
@@ -405,6 +425,9 @@ final class StudentRoomSession: ObservableObject {
         let next = Spotlight(message)
         if next?.studentId != spotlight?.studentId {
             spotlightBoard = SpotlightBoard()
+        }
+        if next != nil, let aspect = message?.boardAspect {
+            spotlightBoard.apply(.aspect(aspect))
         }
         spotlight = next
 

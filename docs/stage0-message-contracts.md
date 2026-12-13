@@ -462,15 +462,46 @@ connection.on('ConfidenceChanged', (message: { studentId: string; confidenceLeve
 - The server keeps a room's current picture and one draft, in memory and in
   `pictures/` beside the rooms file, so they survive restarts. Replaced and
   unused pictures are deleted.
-- Placement: the picture is fitted inside a 4:3 board, centred, and placed in
-  normalised board coordinates like the strokes, so the ink lines up with it
-  on every screen. It is drawn under the ink (multiply over the paper); the
+- Placement: the picture is fitted inside the board (at the board's own shape,
+  see SetBoardAspect; 4:3 before 0.19.0), centred, and placed in normalised
+  board coordinates like the strokes, so the ink lines up with it on every screen. It is drawn under the ink (multiply over the paper); the
   eraser leaves it alone.
 
 **Notes:**
 - Kept in `Room.Question` / `Room.PictureId` (saved with the room). Join and
   resume responses carry `currentQuestion` and `currentPictureId`; a teacher
   (re)joining gets both.
+
+---
+
+### SetBoardAspect / BoardAspectChanged (board shape) (built in 0.19.0)
+
+**The shape of a student's board, so the teacher sees it as the student does.**
+
+**Hub Method (Student -> Server):**
+```csharp
+// Width / height of the board, 0.25-4 (others ignored). Sent after joining or
+// reconnecting and whenever it changes. A board keeps the shape it was started
+// on (rotating the device fits it onto the new screen); an empty board takes
+// the screen's shape.
+public async Task SetBoardAspect(double aspect)
+```
+
+**Client Handler (Teacher, and students while that board is shown):**
+```typescript
+interface BoardAspectChanged {
+  studentId: string;
+  aspect: number;
+}
+connection.on('BoardAspectChanged', (message: BoardAspectChanged) => {
+  // Draw that board at this shape (plain margins in a 4:3 tile)
+});
+```
+
+**Notes:**
+- Kept in `Student.BoardAspect` (saved with the room); `ParticipantJoined` and
+  `SpotlightChanged` carry `boardAspect`. Unknown (older iPad apps): shown 4:3.
+- Points stay fractions of the board; pictures are fitted to the board's shape.
 
 ---
 
@@ -947,6 +978,7 @@ connection.onclose((error) => {
 | `SetLock` | Client â†’ Server â†’ Client | Teacher | Students | Lock/unlock input |
 | `SetFreeze` / `RoomFrozen` | Client â†’ Server â†’ Client | Teacher | Students | Pens down (optional countdown) |
 | `UpdateQuestion` / `QuestionChanged` | Client â†’ Server â†’ Client | Teacher | Students | Question, picture, next question |
+| `SetBoardAspect` / `BoardAspectChanged` | Client â†’ Server â†’ Client | Student | Teacher | Board shape |
 | `SetSpotlight` / `SpotlightChanged` | Client â†’ Server â†’ Client | Teacher | Students | Show one board to the class |
 | `KickParticipant` | Client â†’ Server â†’ Client | Teacher | Student | Disconnect student |
 | `RotateJoinToken` | Client â†’ Server | Teacher | Server | Generate new token |

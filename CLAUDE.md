@@ -89,6 +89,15 @@ teacher clear controls). Stage 4 has shipped:
   board) so ink lines up on every screen; drawn under the ink, the eraser leaves it.
   Web: `shared/boardPicture.ts`; iPad: `BoardPicture` (`HubMessages.swift`),
   `BoardDrawing.swift`; demo scenes `picture` / `timer`
+- Board shapes (server 0.19.0, iPad app 0.7.0): each board keeps the shape (width / height)
+  of the screen it was started on; the device sends it (`SetBoardAspect` →
+  `BoardAspectChanged`, kept in `Student.BoardAspect`, in `ParticipantJoined` and
+  `SpotlightChanged`). Tiles, the large view, downloads and Show to class draw each board
+  at its own shape (4:3 if unknown: older apps), with plain margins. Turning an iPad round
+  mid-answer fits the board onto the new screen instead of stretching it; an empty board
+  takes the screen's shape. Pictures are fitted to each board's shape. Web:
+  `shared/boardShape.ts`; iPad: `BoardShape` (`HubMessages.swift`),
+  `StudentRoomSession.updateBoardShape`
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; rest of Stage 5 (rename tiles).
@@ -152,7 +161,9 @@ within `Room:RestoreGraceSeconds` (300s) are removed. The file holds tokens: own
 never published or copied into images.
 
 **Normalised coordinates**: points are `{x: 0-1, y: 0-1, pressure: 0-1}`, converted to
-pixels when rendering, so boards render correctly at any size.
+pixels when rendering, so boards render correctly at any size. Fractions of the board, so
+the board's shape travels with it (`shared/boardShape.ts`): never draw a board stretched
+to another shape.
 
 **Thread safety**: rooms in a `ConcurrentDictionary`; a room's `Participants` list is only
 changed under `room.SyncRoot` and read via `SnapshotParticipants()` / `FindParticipant()`.

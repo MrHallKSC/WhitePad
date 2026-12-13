@@ -281,6 +281,7 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var setAnsweredCalls: [Bool] = []
     var setConfidenceCalls: [String] = []
     var setInputModeCalls: [String] = []
+    var setBoardAspectCalls: [Double] = []
     var sendTextCalls: [String] = []
     var sendTextError: Error?
     /// Every board, mode and text message, in order, e.g. "clear", "mode:type", "text:x = 4".
@@ -368,6 +369,10 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
 
     func requestSpotlightBoard() async throws {
         requestSpotlightBoardCount += 1
+    }
+
+    func setBoardAspect(_ aspect: Double) async throws {
+        setBoardAspectCalls.append(aspect)
     }
 
     func sendText(_ text: String) async throws {

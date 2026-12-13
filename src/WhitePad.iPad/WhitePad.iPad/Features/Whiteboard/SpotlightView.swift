@@ -24,7 +24,7 @@ struct SpotlightView: View {
                     .foregroundStyle(.white)
 
                 GeometryReader { geometry in
-                    let size = Self.fit(geometry.size)
+                    let size = BoardShape.fit(area: geometry.size, aspect: board.aspect ?? 4.0 / 3.0).size
                     boardView
                         .frame(width: size.width, height: size.height)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -41,17 +41,11 @@ struct SpotlightView: View {
         .accessibilityLabel(board.inputMode == .type && !board.text.isEmpty ? "\(title): \(board.text)" : title)
     }
 
-    /// The largest 4:3 board that fits (boards are shown at the shape of an iPad screen).
-    static func fit(_ available: CGSize) -> CGSize {
-        let width = min(available.width, available.height * 4 / 3)
-        return CGSize(width: max(width, 0), height: max(width * 3 / 4, 0))
-    }
-
     @ViewBuilder
     private var boardView: some View {
         if board.inputMode == .type {
             GeometryReader { geometry in
-                let scale = geometry.size.width / BoardDrawing.referenceWidth
+                let scale = max(geometry.size.width, geometry.size.height) / BoardDrawing.referenceWidth
                 ZStack(alignment: .topLeading) {
                     Color(hex: board.paperColor.hex)
                     Text(board.text.isEmpty ? "Typing…" : board.text)
@@ -68,7 +62,7 @@ struct SpotlightView: View {
         } else {
             let resolvedPicture = BoardPictureImages.shared.resolve(picture)
             Canvas { context, size in
-                let scale = size.width / BoardDrawing.referenceWidth
+                let scale = max(size.width, size.height) / BoardDrawing.referenceWidth
                 BoardDrawing.drawPaper(
                     in: &context,
                     size: size,

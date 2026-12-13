@@ -7,6 +7,24 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.19.0] - 2026-12-13
+
+### Changed
+- Boards are shown at their real shape. Each student's device says what
+  shape its board is (newer iPads are wider than 4:3, Safari loses some
+  height to its toolbar, an iPad may be portrait), and the tiles, the large
+  view, downloads and Show to class draw each board at that shape, with plain
+  margins in the tile, instead of stretching it to 4:3. Boards from older iPad
+  apps are shown 4:3 as before.
+- Turning an iPad round mid-answer no longer stretches the drawing: the
+  board keeps its shape and is fitted onto the new screen, with margins. An
+  empty board (new, cleared, or after Next question) takes the shape of the
+  screen.
+- Pictures are fitted to each board's own shape, so they are never
+  stretched either.
+- Hub: `SetBoardAspect(aspect)` (students), event `BoardAspectChanged`;
+  `ParticipantJoined` and `SpotlightChanged` carry `boardAspect`.
+
 ## [0.18.0] - 2026-12-13
 
 ### Added
