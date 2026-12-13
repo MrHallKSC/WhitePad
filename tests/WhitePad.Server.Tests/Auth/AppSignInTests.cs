@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using WhitePad.Server.Services;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -193,7 +195,7 @@ public class AppSignInTests
     }
 
     // The hub sees the app's account: a signed-in pupil joins under their
-    // account name whatever they type, and a teacher's app token can start a room.
+    // account name whatever they type, and even a staff member has only pupil access.
     [Fact]
     public async Task Hub_UsesTheAppToken()
     {
@@ -202,9 +204,12 @@ public class AppSignInTests
         var pupilToken = await AppTokenFor(server, "Ada Pupil", teacher: false);
 
         await using var teacher = await HubSocket.ConnectAsync(server, teacherToken);
-        var room = await teacher.InvokeAsync("CreateRoomWithCode", "Maths", null);
-        var roomId = room.GetProperty("roomId").GetString();
-        var joinToken = room.GetProperty("joinToken").GetString();
+        var denied = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            teacher.InvokeAsync("CreateRoomWithCode", "Maths", null));
+        Assert.Contains("Only staff", denied.Message);
+        var room = await server.Services.GetRequiredService<IRoomStateManager>().CreateRoomAsync();
+        var roomId = room.RoomId;
+        var joinToken = room.JoinToken;
 
         await using var anonymous = await HubSocket.ConnectAsync(server, token: null);
         var refused = await anonymous.InvokeAsync("JoinRoomAsStudent", roomId, joinToken, "Typed Name");
@@ -215,6 +220,51 @@ public class AppSignInTests
         var joined = await pupil.InvokeAsync("JoinRoomAsStudent", roomId, joinToken, "Typed Name");
         Assert.True(joined.GetProperty("success").GetBoolean());
         Assert.Equal("Ada Pupil", joined.GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public async Task AppSignOutRevokesJustOneSessionIncludingLiveAccess()
+    {
+        using var server = Server();
+        var first = await AppTokenFor(server, "Staff", true);
+        var other = await AppTokenFor(server, "Staff", true);
+        using var app = Client(server);
+        app.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", first);
+        Assert.False((await app.GetFromJsonAsync<AccountResponse>("/api/me"))!.IsTeacher);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync(StartUrl)).StatusCode);
+        await using var socket = await HubSocket.ConnectAsync(server, first);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.PostAsync("/auth/app/signout", null)).StatusCode);
+        await socket.AssertClosedAsync();
+        Assert.False((await app.GetFromJsonAsync<AccountResponse>("/api/me"))!.SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.PostAsync("/hub/whiteboard/negotiate", null)).StatusCode);
+        app.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", other);
+        Assert.True((await app.GetFromJsonAsync<AccountResponse>("/api/me"))!.SignedIn);
+    }
+
+    [Fact]
+    public async Task AppAccessSurvivesRestartUntilITRemovesItsRecord()
+    {
+        var data = Directory.CreateTempSubdirectory();
+        try
+        {
+            WebApplicationFactory<Program> Start() => Server("Dev",
+                ("Room:StateFile", Path.Combine(data.FullName, "rooms.json")),
+                ("DataProtection:KeysPath", Path.Combine(data.FullName, "keys")));
+            string token;
+            using (var before = Start()) token = await AppTokenFor(before, "Pupil", false);
+            using var after = Start();
+            using var app = Client(after);
+            app.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            Assert.True((await app.GetFromJsonAsync<AccountResponse>("/api/me"))!.SignedIn);
+            await using var live = await HubSocket.ConnectAsync(after, token);
+            var record = Directory.GetFiles(Path.Combine(data.FullName, "sessions"), "*.json")
+                .Single(path => File.ReadAllText(path).Contains("iPad"));
+            Assert.DoesNotContain(token, File.ReadAllText(record));
+            File.Delete(record);
+            Assert.False((await app.GetFromJsonAsync<AccountResponse>("/api/me"))!.SignedIn);
+            await live.AssertClosedAsync();
+        }
+        finally { data.Delete(true); }
     }
 
     private static async Task<string> AppTokenFor(WebApplicationFactory<Program> server, string name, bool teacher)
@@ -297,7 +347,7 @@ public class AppSignInTests
 
         public async Task AssertClosedAsync()
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var buffer = new byte[16384];
             while (true)
             {

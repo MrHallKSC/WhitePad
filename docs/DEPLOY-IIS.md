@@ -155,19 +155,47 @@ What changes:
   Sign out is in the More menu.
 - **Students** on the web are signed in silently when possible and join under
   their account name, with no name to type. If silent sign-in isn't possible
-  they can type a name as before, or tap "Sign in with school account".
-- **The iPad app** (0.3.0 or later) shows "Sign in with school account" when
-  a pupil opens a join link. It opens the same Microsoft sign-in in Apple's
-  sign-in sheet; afterwards the app remembers the account on that iPad and
-  joins straight away under the pupil's name, with nothing to type.
-  - It stays signed in for `Auth:AppTokenDays` (30 days), then asks again. A
-    pupil signed in to Microsoft in Safari, or through the school's device
-    management (Microsoft Enterprise SSO plug-in in Intune), usually just
-    confirms. The sign-in isn't stored on the server, so it can't be cut short:
-    removing someone's account or their Student role stops new sign-ins, and
-    their app sign-in ends within those 30 days.
-  - Nothing more to register in Entra: the app uses the server's own sign-in.
-  - Use a sign-in capable iPad app. Anonymous joining is unavailable at school.
+  tap "Sign in with school account".
+- **The iPad app** (0.8.0) uses Apple's sign-in sheet and keeps the resulting
+  WhitePad token in the device Keychain for `Auth:AppTokenDays` (default 30).
+  The app always has pupil permissions, including for accounts with the
+  Teacher role. Use the web dashboard for teaching. After updating the server
+  to 0.22.0, previous app tokens require a new sign-in.
+
+## Managed iPads and revocation
+
+Before deploying the app, set `AllowedServers` in managed app configuration
+to an array of exact HTTPS origins. Include any nonstandard port. For example,
+
+```xml
+<dict>
+  <key>AllowedServers</key>
+  <array><string>https://whitepad.example.sch.uk</string></array>
+</dict>
+```
+
+The list replaces the unmanaged default (`https://whiteboard.mrhall.dev`).
+An empty list permits no servers. Use a trusted certificate and the final
+origin, without a redirect. Test both a pasted link and a `whitepad://join`
+link. Sign out on the join screen or through More on the board. If the server
+cannot be reached, local sign-out still takes effect and the app warns that
+server revocation was not confirmed.
+
+For a lost device or disabled account, run the following on the IIS server
+as an administrator. Supply `-DataPath` if the room data directory differs
+from `C:\ProgramData\WhitePad`. Review the type and creation time before
+removing a session. If unsure which iPad was lost, revoke all relevant
+sign-ins for that account individually. Entra changes do not revoke existing
+WhitePad tokens automatically.
+
+```powershell
+.\tools\Revoke-WhitePadSession.ps1 -Username pupil@example.org | Format-List
+.\tools\Revoke-WhitePadSession.ps1 -SessionId <id-from-list> -WhatIf
+.\tools\Revoke-WhitePadSession.ps1 -SessionId <id-from-list>
+```
+
+Check that the session disappears from the list, its board disconnects and
+the app requests sign-in on the next join. No app pool recycle is needed.
 
 ## Browser access and upgrades
 

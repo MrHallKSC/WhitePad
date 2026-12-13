@@ -159,6 +159,17 @@ public static class AuthSetup
         if (!settings.Enabled)
             return;
         app.UseAuthentication();
+        // Never silently downgrade a revoked app connection to an anonymous pupil.
+        app.Use(async (http, next) =>
+        {
+            if (http.Request.Path.StartsWithSegments("/hub") && AppSignIn.BearerToken(http.Request) != null &&
+                http.User.Identity?.AuthenticationType != AppSignIn.Scheme)
+            {
+                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            await next();
+        });
         app.UseAuthorization();
     }
 

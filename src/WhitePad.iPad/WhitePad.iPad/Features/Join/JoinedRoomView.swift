@@ -9,7 +9,20 @@ struct JoinedRoomView: View {
             if session.wasKicked {
                 kickedView
             } else if let endedReason = session.endedReason {
-                endedView(endedReason)
+                if session.needsSignIn {
+                    VStack(spacing: 24) {
+                        Text(endedReason).font(.title2)
+                        Button("Sign in again") {
+                            let link = session.joinLink
+                            appRouter.accounts.remove(for: link.serverBaseURL)
+                            appRouter.reset()
+                            appRouter.phase = .resolvingJoinLink(link)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    endedView(endedReason)
+                }
             } else {
                 classroomView
             }

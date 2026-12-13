@@ -58,6 +58,17 @@ struct JoinLinkEntryView: View {
             .controlSize(.large)
             .disabled(!hasLink)
 
+            ForEach(DeepLinkRouter.configuredServers.compactMap(DeepLinkRouter.origin), id: \.self) { server in
+                if let account = appRouter.accounts.account(for: server) {
+                    Button("Sign out of \(server.host ?? "WhitePad") as \(account.name)", role: .destructive) {
+                        Task { await appRouter.signOut(server: server) }
+                    }
+                }
+            }
+            if let warning = appRouter.signOutWarning {
+                JoinErrorText(message: warning)
+            }
+
             Label {
                 Text("Scanned the QR code with the Camera? It opens in Safari: copy the address from Safari's address bar and paste it here.")
             } icon: {

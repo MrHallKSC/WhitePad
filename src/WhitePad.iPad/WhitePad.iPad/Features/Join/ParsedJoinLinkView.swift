@@ -97,7 +97,7 @@ struct ParsedJoinLinkView: View {
                 .disabled(isBusy)
 
                 Button("Not you? Sign out", role: .destructive) {
-                    model.signOut()
+                    Task { await model.signOut() }
                 }
                 .buttonStyle(.borderless)
                 .font(.callout)
@@ -209,7 +209,8 @@ struct ParsedJoinLinkView: View {
             do {
                 let callback = try await webAuthenticationSession.authenticate(
                     using: url,
-                    callbackURLScheme: SchoolSignInAttempt.callbackScheme
+                    callbackURLScheme: SchoolSignInAttempt.callbackScheme,
+                    preferredBrowserSession: .ephemeral
                 )
                 await model.finishSignIn(callback: callback)
             } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {

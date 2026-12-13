@@ -6,6 +6,13 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.8.0] - 2026-12-13
+
+- Accept only approved HTTPS servers, configured by school IT. Unmanaged
+  iPads default to the Unraid test server.
+- Sign out on the join screen or in More. Server 0.22.0 also revokes that
+  app session. Revoked sessions stop reconnecting and require sign-in again.
+
 ## [0.7.0] - 2026-12-13
 
 ### Changed

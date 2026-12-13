@@ -42,7 +42,7 @@ Deployment and housekeeping
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
 - Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
 - Teacher dashboard with the boards front and centre: one top bar for every control, tiles in three sizes, sort and confidence filter, a large view to step through the class, a join screen for the projector, hide names for projecting, and downloads (one board as a PNG, or all boards as a zip)
-- School sign-in with Microsoft (Entra ID) on the web and in the iPad app, and an IIS deployment kit for the school server, both off until switched on (`docs/DEPLOY-IIS.md`)
+- School sign-in with Microsoft (Entra ID) on the web and in the iPad app, and an IIS deployment kit that requires school sign-in (`docs/DEPLOY-IIS.md`)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
@@ -120,7 +120,7 @@ including `X-Forwarded-Proto: https` and restrict container access to that proxy
 The Standalone image rejects plain HTTP except for `/health`. `PublicHostname` is the address put in join links and QR
 codes. `Room__StaffCode` (optional, recommended on a public server) is the code
 teachers type to create a room. `SchoolData__Enabled` (off by default) is for the school server:
-class lists and school sign-in, shown greyed out until it is on (and those features are built). Rooms are saved in `/app/data` (mount a volume there) so a restart or
+class lists and other planned features. Rooms are saved in `/app/data` (mount a volume there) so a restart or
 update doesn't end lessons: teachers and students reconnect to the same room
 and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
 tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
@@ -132,9 +132,11 @@ add `-e Auth__Mode=Entra -e AzureAd__TenantId=... -e AzureAd__ClientId=...
 
 ### School server (IIS)
 
-At school WhitePad runs in IIS on Windows, not Docker. `docs/DEPLOY-IIS.md`
-covers the server set-up, publishing with `tools/Publish-WhitePad.ps1`, and
-switching on school sign-in.
+School IIS requires Entra for staff and pupils. Follow [the deployment
+guide](docs/DEPLOY-IIS.md) for registration, publishing, managed iPad settings
+and individual session revocation. App 0.8.0 defaults to the Unraid test server.
+Configure `AllowedServers` before distributing it at school. Upgrade between
+lessons because old sign-ins and unscoped saved browser work will not carry over.
 
 ### Health and status
 

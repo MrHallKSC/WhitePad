@@ -26,8 +26,8 @@ namespace WhitePad.Server.Auth;
 //
 // The token is encrypted with the server's data-protection keys (the same ones
 // as the sign-in cookie) and holds who signed in; it lasts Auth:AppTokenDays
-// (30 days by default) and isn't stored on the server, so it can't be revoked
-// before then. It only lets a student join rooms under their own name.
+// (30 days by default). Its session can be revoked without changing keys.
+// The app is always a student client, even when the account belongs to staff.
 public static class AppSignIn
 {
     public const string Scheme = "WhitePadApp";
@@ -61,6 +61,8 @@ public static class AppSignIn
     {
         app.MapGet("/auth/app/start", (HttpContext http, AppSignInCodes codes) =>
         {
+            // An existing app token must never be enough to mint another.
+            if (BearerToken(http.Request) != null) return Results.Unauthorized();
             var query = http.Request.Query;
             var redirectUri = query["redirect_uri"].ToString();
             var challenge = query["code_challenge"].ToString();
@@ -104,7 +106,14 @@ public static class AppSignIn
                 return Results.BadRequest(new AppTokenError("Sign-in didn't finish. Try signing in again."));
 
             var (token, expiresAt) = tokens.Issue(pending.User);
-            return Results.Ok(new AppTokenResponse(token, expiresAt, pending.User.Name, pending.User.Username, pending.User.IsTeacher));
+            return Results.Ok(new AppTokenResponse(token, expiresAt, pending.User.Name, pending.User.Username, false));
+        });
+
+        app.MapPost("/auth/app/signout", (HttpContext http, SignInSessions sessions) =>
+        {
+            if (http.User.Identity?.AuthenticationType != Scheme) return Results.Unauthorized();
+            sessions.Revoke(http.User.FindFirst(SignInSessions.Claim)?.Value);
+            return Results.NoContent();
         });
     }
 
@@ -171,9 +180,12 @@ public sealed class AppTokenService
     private readonly ITimeLimitedDataProtector _protector;
     private readonly TimeSpan _lifetime;
 
-    public AppTokenService(IDataProtectionProvider dataProtection, IConfiguration config)
+    private readonly SignInSessions _sessions;
+
+    public AppTokenService(IDataProtectionProvider dataProtection, IConfiguration config, SignInSessions sessions)
     {
-        _protector = dataProtection.CreateProtector("WhitePad.AppToken.v1").ToTimeLimitedDataProtector();
+        _sessions = sessions;
+        _protector = dataProtection.CreateProtector("WhitePad.AppToken.v2").ToTimeLimitedDataProtector();
         var days = config.GetValue("Auth:AppTokenDays", AppSignIn.DefaultTokenDays);
         _lifetime = TimeSpan.FromDays(Math.Clamp(days, 1, 365));
     }
@@ -181,19 +193,19 @@ public sealed class AppTokenService
     public (string Token, DateTimeOffset ExpiresAt) Issue(SignedInUser user)
     {
         var expiresAt = DateTimeOffset.UtcNow + _lifetime;
-        var payload = JsonSerializer.Serialize(new TokenPayload(user.Id, user.Name, user.Username, user.IsTeacher));
+        var session = _sessions.Create("iPad", user, expiresAt);
+        var payload = JsonSerializer.Serialize(new TokenPayload(user.Id, user.Name, user.Username, session));
         return (_protector.Protect(payload, expiresAt), expiresAt);
     }
 
     // Null for a token that is expired, damaged or from another server.
-    public SignedInUser? Read(string token)
+    internal TokenPayload? Read(string token, out DateTimeOffset expires)
     {
+        expires = default;
         try
         {
-            var payload = JsonSerializer.Deserialize<TokenPayload>(_protector.Unprotect(token, out _));
-            return payload == null || string.IsNullOrEmpty(payload.Id)
-                ? null
-                : new SignedInUser(payload.Id, payload.Name, payload.Username, payload.IsTeacher);
+            var payload = JsonSerializer.Deserialize<TokenPayload>(_protector.Unprotect(token, out expires));
+            return payload != null && _sessions.Active(payload.Session) ? payload : null;
         }
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
         {
@@ -201,18 +213,16 @@ public sealed class AppTokenService
         }
     }
 
-    private sealed record TokenPayload(string Id, string Name, string? Username, bool IsTeacher);
+    internal sealed record TokenPayload(string Id, string Name, string? Username, string Session);
 }
 
-// Signs in requests that carry an app token. A missing or bad token just
-// means "not signed in", never an error page, so the app can still join as a
-// typed name where the server allows that.
+// A rejected token gives /api/me a signed-out result. The hub returns
+// 401 so the app can ask for a fresh sign-in instead of replaying anonymously.
 public sealed class AppTokenHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    AppTokenService tokens,
-    IConfiguration config)
+    AppTokenService tokens)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -221,18 +231,18 @@ public sealed class AppTokenHandler(
         if (token == null)
             return Task.FromResult(AuthenticateResult.NoResult());
 
-        var user = tokens.Read(token);
+        var user = tokens.Read(token, out var expires);
         if (user == null)
             return Task.FromResult(AuthenticateResult.Fail("The app token is expired or not valid."));
 
         var claims = new List<Claim> { new("oid", user.Id), new("name", user.Name) };
         if (user.Username != null)
             claims.Add(new Claim("preferred_username", user.Username));
-        if (user.IsTeacher)
-            claims.Add(new Claim("roles", AuthSettings.From(config).TeacherRole));
+        claims.Add(new Claim(SignInSessions.Claim, user.Session));
 
         var identity = new ClaimsIdentity(claims, AppSignIn.Scheme, "name", "roles");
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), AppSignIn.Scheme);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity),
+            new AuthenticationProperties { ExpiresUtc = expires }, AppSignIn.Scheme);
         return Task.FromResult(AuthenticateResult.Success(ticket));
     }
 

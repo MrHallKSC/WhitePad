@@ -28,6 +28,7 @@ final class StudentRoomSession: ObservableObject {
     nonisolated static let textSendDelay: TimeInterval = 0.3
     nonisolated static let maxTextLength = 2000
     private var isClosed = false
+    private(set) var needsSignIn = false
 
     @Published var isLocked: Bool
     /// "Pens down" for the whole room is in force (after any countdown).
@@ -93,7 +94,7 @@ final class StudentRoomSession: ObservableObject {
         self.currentQuestion = currentQuestion
         self.hubClient = hubClient
         self.loadPicture = loadPicture ?? { url in
-            try await URLSession.shared.data(for: URLRequest(url: url)).0
+            try await WhitePadNetwork.session.data(for: URLRequest(url: url)).0
         }
 
         wireHubEvents()
@@ -174,6 +175,11 @@ final class StudentRoomSession: ObservableObject {
             do {
                 try await hubClient.reconnect()
                 response = try await restoreSession()
+            } catch WhitePadError.signInRequired(let message) {
+                hubClient.stop()
+                needsSignIn = true
+                endedReason = message
+                return
             } catch {
                 continue // Still offline; try again.
             }

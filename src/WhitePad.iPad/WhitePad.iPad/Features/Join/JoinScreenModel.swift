@@ -104,10 +104,10 @@ final class JoinScreenModel: ObservableObject {
 
     /// Forget the account on this iPad (Microsoft may still remember the
     /// student in the sign-in sheet; it offers to switch account there).
-    func signOut() {
-        router.accounts.remove(for: server)
+    func signOut() async {
         account = nil
-        errorMessage = nil
+        await router.signOut(server: server)
+        errorMessage = router.signOutWarning
     }
 
     func join(displayName: String) async {
