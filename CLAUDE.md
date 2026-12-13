@@ -43,8 +43,9 @@ teacher clear controls). Stage 4 has shipped:
   The iPad app's CI saves simulator screenshots of it (`ipad-screenshots` artifact,
   `WHITEPAD_DEMO` in `App/DemoMode.swift`)
 
-**Next**: teacher dashboard redesign; real-iPad test session; then
-Stage 5 (freeze, spotlight, text mode).
+**Next**: teacher dashboard redesign (with board downloads); Entra sign-in behind an
+off-by-default setting (Stage 10); school data, e.g. class picker and class lists (Stage 11,
+needs the school server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
 
 ### Running the application
 
@@ -258,7 +259,11 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 - **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
 - **Stage 7-8**: Deployment to the school server
 - **Stage 9**: School pilot (version 1.0.0)
-- **Stage 10+**: Authentication, exports, advanced features
+- **Stage 10**: Microsoft (Entra) sign-in for staff and students, behind an off-by-default setting
+- **Stage 11**: School data from iSAMS (the copy KSC Insights reads): class picker and
+  current lesson, class lists on the dashboard, real names, staff-only rooms, class-only
+  joining, paper colour per pupil, co-teachers, random picker, confidence export
+- **Stage 12+**: Exports, retention, advanced features
 
 ---
 

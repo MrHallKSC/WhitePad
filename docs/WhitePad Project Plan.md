@@ -710,7 +710,7 @@ Each stage includes: goals, deliverables, and "done" criteria.
   - Auto-populate display names from M365 profile
 - **Data mapping**:
   - User ID → display name
-  - Optional: class groups/rosters (future)
+  - Class groups/rosters: Stage 11
 
 **Done Criteria**
 - Teachers must sign in with M365 to create a room
@@ -719,7 +719,68 @@ Each stage includes: goals, deliverables, and "done" criteria.
 
 ---
 
-### Stage 11 — Exports and Retention (Future)
+### Stage 11 — School Data: Classes, Timetable and Rosters (After Stage 10)
+**Goals**
+- Use the school's iSAMS data (the hourly copy KSC Insights already reads in
+  `kscdata` on ksc-db) so teachers pick a class instead of typing, and the
+  dashboard knows who should be there
+- Read only; WhitePad copies nothing to disk beyond what a live room needs
+
+**Depends on**
+- Stage 10 (Entra sign-in: the signed-in email identifies the teacher and pupils)
+- Hosting on the school server (ksc-apps), which can reach ksc-db
+- A read-only SQL login for WhitePad, granted by whoever owns `kscdata`
+
+**Data used** (Insights' tables; SELECT only, fewest columns)
+- `isams.Staff`: staff codes and email (signed-in email → teacher codes; teaching staff)
+- `isq.TeachingSet`, `isq.Subject`: the teacher's classes (set code, subject, year)
+- `isq.SetPupil`, `isq.Pupil`: class lists (SchoolId, preferred name, surname, email,
+  year, form, tutor code)
+- `isams.PupilPeriod` + `isams.TimetableTeacher`: co-taught classes
+- `dbo.vw_PersonTimetable`, `dbo.vw_TimetableWeeks`: the current lesson (period, times, room, Week A/B)
+
+**Features**
+1. **Class list on the dashboard**: a tile for every pupil in the class, sorted by
+   surname; pupils who haven't joined are shown greyed out (who is missing, who
+   joined the wrong room)
+2. **Start the current lesson in one tap**: Create Room suggests the class
+   being taught now ("Start 10X/Ma1 · Period 3 · M12"); other classes and tutor
+   group listed below; the room tidies itself up after the lesson
+3. **Proper names everywhere**: preferred name + surname from the school data,
+   no typing; downloads named from them (zip `10X-Ma1 2026-12-13 P3`, files
+   `Surname Forename.png`)
+4. **Only staff create rooms**: teaching staff in `isams.Staff`, replacing the staff code
+5. **Only the class can join**: pupils in the class go straight in; anyone else
+   waits for the teacher to let them in, or is refused (works with the lock)
+6. **Paper colour remembered per pupil**: a pupil's paper tint (visual stress)
+   follows them to every lesson. First on the device; taking it from
+   learning-support records needs IT and the learning-support lead to agree
+7. **Co-teachers and cover**: both teachers of a shared class see it; cover
+   teachers too if the iSAMS extract includes cover (to check)
+8. **Random pupil picker**: from the class list, for cold-calling (skips absent pupils)
+9. **Confidence summary export**: at the end of a lesson, download who marked
+   Unsure / Need help (CSV), made in the browser, nothing kept on the server
+
+**Not doing**
+- Copying learning-support data into WhitePad (link to Insights instead, if wanted)
+- Taking registers (iSAMS stays the register)
+- Keeping pupils' work or confidence history on the server (see Stage 12)
+
+**Privacy and fallback**
+- No pupil data in the repo; made-up data for development (like Insights' `sql/dev`)
+- Pupil names in the saved rooms file are protected like the tokens already in it
+- Off by default; if the data can't be reached, typed room names and joining by
+  link still work
+
+**Done Criteria**
+- A teacher signs in and starts the current lesson's class in one tap
+- The dashboard shows the whole class, joined or not, with correct names
+- Downloads and the confidence export carry the class and pupil names
+- IT and the data owner have approved the database access
+
+---
+
+### Stage 12 — Exports and Retention (Future)
 **Goals**
 - Save session snapshots and export boards (PNG/PDF)
 - Define retention controls and safeguarding posture
@@ -1060,7 +1121,9 @@ The following documents have been created in the `docs/` folder to guide impleme
 8. **Stage 7**: Package for IIS deployment
 9. **Stage 8**: Deploy to school server
 10. **Stage 9**: Pilot in classroom
-11. **Stage 10+**: Authentication, exports, and advanced features
+11. **Stage 10**: Microsoft (Entra) sign-in for staff and students, off by default
+12. **Stage 11**: School data: class picker, class lists, timetable (see Stage 11)
+13. **Stage 12+**: Exports, retention and advanced features
 
 **Current Status**: Stage 0-3 complete; Stage 4 in progress with iPad hardening and regression testing.
 

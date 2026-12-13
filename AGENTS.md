@@ -509,7 +509,11 @@ Before moving to next stage:
 - **Stage 6**: Scale testing (28 students, 10 rooms)
 - **Stage 7-8**: IIS deployment to school server
 - **Stage 9**: School pilot
-- **Stage 10+**: Authentication, exports, advanced features
+- **Stage 10**: Microsoft (Entra) sign-in for staff and students, behind an off-by-default setting
+- **Stage 11**: School data from iSAMS (the copy KSC Insights reads): class picker and
+  current lesson, class lists on the dashboard, real names, staff-only rooms, class-only
+  joining, paper colour per pupil, co-teachers, random picker, confidence export
+- **Stage 12+**: Exports, retention, advanced features
 
 ---
 
