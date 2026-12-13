@@ -23,6 +23,7 @@ import {
   QrIcon,
   ListCheckIcon,
   QuestionIcon,
+  SchoolIcon,
   ShuffleIcon,
   TableIcon,
   UnlockIcon,
@@ -31,7 +32,8 @@ import {
 import JoinView from './JoinView';
 import { MenuButton, MenuEntry } from './Menu';
 import QuestionDialog from './QuestionDialog';
-import { schoolFeatureNote, useRoomSettings } from './roomSettings';
+import { schoolFeatureNote, useServerSettings } from '../shared/serverSettings';
+import { currentReturnUrl, signInUrl, signOut, useAccount } from '../shared/account';
 import StudentTile, { StudentAction } from './StudentTile';
 
 export type ViewMode = 'join' | 'viewer';
@@ -62,7 +64,10 @@ function RoomDashboard({
 }: RoomDashboardProps) {
   const { connection, students, boards, error, status, currentQuestion } = useTeacherRoomConnection(roomId);
   const [prefs, updatePrefs] = useDashboardPrefs();
-  const schoolNote = schoolFeatureNote(useRoomSettings());
+  const serverSettings = useServerSettings();
+  const schoolNote = schoolFeatureNote(serverSettings);
+  const signInOn = serverSettings.auth !== 'none';
+  const account = useAccount(signInOn);
   const [filter, setFilter] = useState<Confidence | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [questionOpen, setQuestionOpen] = useState(false);
@@ -223,6 +228,15 @@ function RoomDashboard({
     'divider',
     { label: 'Server status', icon: <PulseIcon size={18} />, onSelect: () => window.open('/status', '_blank', 'noopener') },
     { label: 'Leave room', icon: <LeaveIcon size={18} />, onSelect: handleLeave },
+    ...(account?.signedIn
+      ? [{
+          label: 'Sign out',
+          hint: `Signed in as ${account.name}`,
+          icon: <SchoolIcon size={18} />,
+          // The room carries on; signing back in as the same teacher reopens it.
+          onSelect: () => signOut('/teacher'),
+        } satisfies MenuEntry]
+      : []),
   ];
 
   const built = new Date(APP_BUILD_TIME);
@@ -233,12 +247,17 @@ function RoomDashboard({
   );
 
   if (error) {
+    const needsSignIn = signInOn && /sign in/i.test(error);
     return (
       <div className="td-page td-centred">
         <div className="td-card td-error-card">
-          <h1>This room has closed</h1>
+          <h1>{needsSignIn ? 'Sign in to open this room' : 'This room has closed'}</h1>
           <p className="error-message">{error}</p>
-          <button type="button" className="td-btn primary" onClick={onLeaveRoom}>Start a new room</button>
+          {needsSignIn ? (
+            <a className="td-btn primary" href={signInUrl(currentReturnUrl())}>Sign in</a>
+          ) : (
+            <button type="button" className="td-btn primary" onClick={onLeaveRoom}>Start a new room</button>
+          )}
         </div>
       </div>
     );

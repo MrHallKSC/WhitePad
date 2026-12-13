@@ -42,6 +42,7 @@ Deployment and housekeeping
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
 - Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
 - Teacher dashboard with the boards front and centre: one top bar for every control, tiles in three sizes, sort and confidence filter, a large view to step through the class, a join screen for the projector, hide names for projecting, and downloads (one board as a PNG, or all boards as a zip)
+- School sign-in with Microsoft (Entra ID) and an IIS deployment kit for the school server, both off until switched on (`docs/DEPLOY-IIS.md`)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
@@ -50,7 +51,7 @@ Deployment and housekeeping
 - Frontend: React 18 + TypeScript + Vite
 - Native iPad: Swift / SwiftUI with a UIKit touch layer for Apple Pencil input
 - Drawing: normalised 0–1 coordinates with per-point pressure; dual-canvas (background layer + ink layer)
-- Deployment: Docker → GHCR → Unraid → Cloudflare
+- Deployment: Docker → GHCR → Unraid → Cloudflare (testing); IIS on the school's Windows server (`docs/DEPLOY-IIS.md`)
 
 ## Implemented Features
 
@@ -122,6 +123,18 @@ and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/wh
 tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
 pull requests build the image and check it starts healthy.
 
+School sign-in is off by default. To try it against a test Microsoft 365 tenant,
+add `-e Auth__Mode=Entra -e AzureAd__TenantId=... -e AzureAd__ClientId=...
+-e DataProtection__KeysPath=/app/data/keys` (details in `docs/DEPLOY-IIS.md`).
+
+### School server (IIS)
+
+At school WhitePad runs in IIS on Windows, not Docker. `docs/DEPLOY-IIS.md`
+covers the server set-up, publishing with `tools/Publish-WhitePad.ps1`, and
+switching on school sign-in.
+
+### Health and status
+
 The image has a health check (`/health`), so Docker/Unraid show it as healthy
 or unhealthy. `/status` (or Server status on the teacher start page and More menu)
 shows rooms, connected teachers and students, messages per second and memory.
@@ -139,7 +152,7 @@ Open `src/WhitePad.iPad/WhitePad.iPad.xcodeproj` in Xcode. Design notes are in
 |-------|---------|
 | Backend | `dotnet test tests/WhitePad.Server.Tests/WhitePad.Server.Tests.csproj` |
 | Frontend unit (Vitest) | `cd src/WhitePad.Web && npm test` |
-| Browser end-to-end (Playwright: reconnects, refreshes, grace period) | `cd tests/WhitePad.E2E && npm test` (see its README; nightly in CI) |
+| Browser end-to-end (Playwright: reconnects, refreshes, grace period, sign-in) | `cd tests/WhitePad.E2E && npm test` (see its README; nightly in CI) |
 | iPad app, non-UI code (works on Linux, Swift 6.1+) | `cd src/WhitePad.iPad && swift test` |
 | iPad hub client vs real server with simulated Wi-Fi drops | `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; runs in CI) |
 | Load test (simulated classrooms drawing at once) | `cd tests/WhitePad.Load && npm test` (results in its README; nightly in CI) |
@@ -169,6 +182,7 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 ## Documentation
 
 - `docs/WhitePad Project Plan.md`: full project plan and staged roadmap
+- `docs/DEPLOY-IIS.md`: deploying on the school's IIS server and switching on school sign-in
 - `docs/TESTING-README.md`: automated and manual testing guide
 - `docs/stage4-regression-test-matrix.md`: Stage 4 manual regression checklist
 - `docs/stage0-architecture.md`: architecture and deployment models
@@ -182,4 +196,4 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 - `docs/handover-2026-05-20.md`: May 2026 handover (join flow simplification, native iPad parity)
 - `src/WhitePad.iPad/docs/`: native iPad app design notes
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13

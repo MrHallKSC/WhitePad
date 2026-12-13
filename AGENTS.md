@@ -159,6 +159,7 @@ dotnet run
 WhitePad.Server/
 ├── Program.cs                    # Entry point, Kestrel + SignalR setup
 ├── appsettings.json              # Configuration
+├── Auth/                         # School sign-in, off by default (Auth:Mode; docs/DEPLOY-IIS.md)
 ├── Models/
 │   ├── Room.cs                   # Room state with participants
 │   ├── Student.cs                # Student participant info
@@ -207,6 +208,8 @@ WhitePad.Web/
 │   ├── services/
 │   │   └── signalr.ts            # SignalR connection factory
 │   ├── shared/
+│   │   ├── serverSettings.ts     # /api/room-settings (staff code, sign-in, school data)
+│   │   ├── account.ts            # /api/me, sign-in and sign-out links
 │   │   ├── types/
 │   │   │   └── messages.ts       # TypeScript interfaces for SignalR messages
 │   │   └── utils/

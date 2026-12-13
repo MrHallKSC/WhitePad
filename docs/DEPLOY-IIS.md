@@ -1,0 +1,172 @@
+# Deploying WhitePad on IIS (school server)
+
+The test server runs the Docker image (see `README.md`). At school, WhitePad
+runs in **IIS on a Windows server**, the same way as the school's other
+in-house ASP.NET Core apps: one IIS site, a gMSA as the app pool identity, a
+win-acme certificate, and server-only settings in `appsettings.Production.json`.
+
+School sign-in (Microsoft Entra ID) is built in but **off** until the settings
+below turn it on. Without it, WhitePad works as it does on the test server
+(staff code, typed names).
+
+The scripts are in `tools/`:
+
+| Script | Where it runs | What it does |
+|--------|---------------|--------------|
+| `New-WhitePadSite.ps1` | on the server, once | IIS app pool and site, folders and permissions, `appsettings.Production.json` |
+| `Publish-WhitePad.ps1` | on a workstation, every release | builds, backs up the old build, copies the new one, checks `/health` |
+| `New-EntraAppRegistration.ps1` | anywhere, once, by an Entra admin | the Entra app for school sign-in |
+
+None of them contain school identifiers: host names, the gMSA, the tenant and
+client ids are passed in when they run. Never commit `appsettings.Production.json`
+from the server, tenant or client ids, or certificate thumbprints.
+
+## 1. Server prerequisites
+
+- IIS with the **WebSocket Protocol** feature: drawings travel over WebSockets,
+  and without it SignalR falls back to slow polling. Application Initialization
+  is recommended so WhitePad starts with IIS (saved rooms come back straight away):
+
+  ```powershell
+  Install-WindowsFeature Web-Server, Web-WebSockets, Web-AppInit
+  ```
+
+- The latest **ASP.NET Core 10 Hosting Bundle** (10.0.16 or later: it has a
+  security fix). Install it after IIS, then `iisreset`. Keep it updated with
+  Windows Update / the monthly .NET patches.
+- A **gMSA** for the app pool, e.g. `SCHOOL\gmsa-whitepad$`, which the server is
+  allowed to use (`Install-ADServiceAccount` on the server). WhitePad needs no
+  database or network shares, so the gMSA needs no other rights.
+
+## 2. Create the site
+
+On the server, as an administrator, from a copy of the repo's `tools` folder:
+
+```powershell
+.\New-WhitePadSite.ps1 -HostName whitepad.<school domain> -Identity '<DOMAIN>\gmsa-whitepad$'
+```
+
+This creates:
+
+- App pool **WhitePad**: No Managed Code, always running, no idle timeout,
+  **no scheduled recycling, no overlapping recycles, one worker process**.
+  WhitePad keeps rooms in memory, so a recycle interrupts lessons (everyone
+  reconnects by themselves, but drawing pauses) and two worker processes would
+  split the rooms between them. Don't turn on web gardens or scheduled recycles.
+- Site **WhitePad** in `C:\inetpub\WhitePad`, bound to `http://127.0.0.1:8110`
+  only (for local checks). HTTPS comes in step 3.
+- `C:\ProgramData\WhitePad` for saved rooms (`rooms.json`) and sign-in keys
+  (`keys\`), outside the site folder so deployments never touch them. Only the
+  gMSA, Administrators and SYSTEM can read it: saved rooms contain room and
+  student tokens.
+- `C:\inetpub\WhitePad\appsettings.Production.json` (only if missing) with the
+  host name, the data paths and sign-in off. Edit it on the server for
+  anything else (section 6). It is never overwritten by a deployment.
+
+## 3. Certificate, HTTPS binding and DNS
+
+- Use **win-acme** to get a certificate for `whitepad.<school domain>` and add the
+  HTTPS binding (SNI, `*:443:whitepad.<school domain>`) to the WhitePad site, as
+  for the other apps on the server (for example Cloudflare DNS-01 validation).
+  win-acme renews it and keeps the binding up to date.
+- Add an internal DNS record for the host name pointing at the server.
+- iPads must trust the certificate, so use a public one (win-acme / Let's
+  Encrypt does), not a self-signed or internal-CA certificate unless the iPads
+  are managed to trust it.
+
+## 4. Publish
+
+From a workstation with the .NET 10 SDK, Node.js 20+ and admin rights on the
+server (the site folder is reached over `\\<server>\C$`):
+
+```powershell
+.\tools\Publish-WhitePad.ps1 -Server <server name> -HostName whitepad.<school domain>
+```
+
+It builds the web app and server, takes the site offline (`app_offline.htm`;
+WhitePad saves its rooms as it stops), backs up the old build to
+`C:\inetpub\WhitePad-backups\<timestamp>`, copies the new one in (keeping the
+server's `appsettings.Production.json`), and checks that `/health` reports the
+new version. It refuses a version that's already deployed: bump `VERSION` and
+add a `CHANGELOG.md` entry first (`-Force` redeploys anyway). Deploy outside
+lessons where possible: students reconnect automatically and keep their boards,
+but there's a short pause.
+
+**Rollback**: copy a backup folder back over `C:\inetpub\WhitePad` (with
+`app_offline.htm` in place while copying), keeping `appsettings.Production.json`.
+
+## 5. Check it works
+
+- `https://whitepad.<school domain>/health` shows `ok` and the version.
+- `/status` shows rooms and connections (totals only).
+- Open `/check` on a school iPad on the school Wi-Fi: it tests reachability,
+  WebSockets and round-trip time, and can copy a report for IT.
+- Start a room on a teacher laptop and join from an iPad (Safari and the app).
+
+If it doesn't start, look in Event Viewer (Application log, source
+"IIS AspNetCore Module V2"). For more detail, temporarily set
+`stdoutLogEnabled="true"` in the site's `web.config` (and a `logs` folder the
+gMSA can write to); turn it off again afterwards.
+
+## 6. Settings (`appsettings.Production.json` on the server)
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `PublicHostname` | | Host name put in join links and QR codes |
+| `AllowedHosts`, `AllowedOrigins` | | The host name (written by the site script) |
+| `Room:StateFile` | `data/rooms.json` | Saved rooms; the site script points it at `C:\ProgramData\WhitePad\rooms.json` |
+| `Room:StaffCode` | empty | Code teachers type to start a room, when school sign-in is off |
+| `DataProtection:KeysPath` | | Folder for the keys that encrypt sign-in cookies (encrypted with DPAPI on Windows). Without it everyone is signed out whenever the app restarts |
+| `Auth:Mode` | `None` | `None` (no sign-in), `Entra` (school Microsoft accounts). `Dev` is for development machines only and refuses to start outside Development |
+| `Auth:TeacherRole` | `Teacher` | The Entra app role that may start rooms |
+| `Auth:AllowAnonymousStudents` | `true` | Students who aren't signed in can still join with a typed name |
+| `AzureAd:TenantId`, `AzureAd:ClientId` | | From the Entra app registration (section 7) |
+| `SchoolData:Enabled` | `false` | Class lists and other school data features (Stage 11, not built yet) |
+
+After editing, recycle the app pool (or save `web.config` unchanged) so WhitePad
+reads the new settings.
+
+## 7. Switching on school sign-in
+
+1. An Entra admin registers the app (once):
+
+   ```powershell
+   .\tools\New-EntraAppRegistration.ps1 -HostName whitepad.<school domain>
+   ```
+
+   It creates a single-tenant app that signs in with an ID token only (no
+   secret to rotate), with **Teacher** and **Student** app roles and "user
+   assignment required" on, and prints the tenant id and client id.
+2. In Entra > Enterprise applications > WhitePad > Users and groups, assign the
+   staff group the **Teacher** role and the pupils group the **Student** role.
+3. On the server, in `appsettings.Production.json`, set `Auth:Mode` to `Entra`
+   and fill in `AzureAd:TenantId` and `AzureAd:ClientId`. Recycle the app pool.
+
+What changes:
+
+- **Teachers** are signed in when they open WhitePad (silently if they're
+  already signed in to Microsoft; otherwise they're offered a sign-in button).
+  Only accounts with the Teacher role can start rooms, and the staff code is no
+  longer used. A room can only be reopened by the account that started it.
+  Sign out is in the More menu.
+- **Students** on the web are signed in silently when possible and join under
+  their account name, with no name to type. If silent sign-in isn't possible
+  they can type a name as before, or tap "Sign in with school account".
+- **The iPad app** doesn't sign in yet (that comes later, with Microsoft sign-in
+  in the app), so its students type a name. Keep `Auth:AllowAnonymousStudents`
+  at `true` until the app signs in; setting it to `false` turns away anyone who
+  isn't signed in, including the iPad app.
+
+To switch sign-in off again, set `Auth:Mode` back to `None`.
+
+## Trying sign-in without Entra
+
+- **Development**: run the server with `Auth__Mode=Dev`
+  (`ASPNETCORE_ENVIRONMENT=Development`, as `dotnet run` uses). "Sign in" then
+  opens a development page where you pick a name and whether you're a teacher.
+  The browser end-to-end tests use this.
+- **A test tenant**: register the app in a test Microsoft 365 tenant with
+  `New-EntraAppRegistration.ps1 -HostName <test host>`, then run the Docker image with
+  `-e Auth__Mode=Entra -e AzureAd__TenantId=... -e AzureAd__ClientId=...
+  -e DataProtection__KeysPath=/app/data/keys`. The school's IT won't register
+  an app that runs on a personal server, so use a tenant you control.

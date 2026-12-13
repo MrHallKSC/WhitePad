@@ -45,7 +45,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-server-log
-          path: tests/WhitePad.E2E/artifacts/server.log
+          path: |
+            tests/WhitePad.E2E/artifacts/server.log
+            tests/WhitePad.E2E/artifacts/server-signin.log
 
   load:
     name: Load test (10 classes drawing at once)

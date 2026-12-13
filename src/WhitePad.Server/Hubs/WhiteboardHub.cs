@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using WhitePad.Server.Auth;
 using WhitePad.Server.Models;
 using WhitePad.Server.Models.Messages;
 using WhitePad.Server.Services;
@@ -40,11 +41,23 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             configuration.GetValue<double?>("Room:StudentDisconnectGraceSeconds") ?? DefaultStudentDisconnectGraceSeconds);
     }
 
+    // School sign-in settings (Auth section). Off by default.
+    private AuthSettings Auth => AuthSettings.From(_configuration);
+
+    // The signed-in account on this connection (the sign-in cookie comes with the
+    // hub connection), or null when sign-in is off or nobody is signed in.
+    private SignedInUser? CurrentUser => SignedInUser.From(Context.User, Auth);
+
     // Teacher creates a room. If the server has a staff code (Room:StaffCode),
     // use CreateRoomWithCode; this form is for servers without one (local
-    // development, tests, the load test).
+    // development, tests, the load test). With school sign-in on, either form
+    // needs a signed-in teacher instead, and the staff code isn't used.
     public Task<CreateRoomResponse> CreateRoom(string roomName)
     {
+        if (Auth.Enabled)
+        {
+            return CreateRoomForSignedInTeacherAsync(roomName);
+        }
         if (StaffCodeRequired)
         {
             throw new HubException("A staff code is needed to create a room.");
@@ -54,6 +67,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
     public Task<CreateRoomResponse> CreateRoomWithCode(string roomName, string? staffCode)
     {
+        if (Auth.Enabled)
+        {
+            return CreateRoomForSignedInTeacherAsync(roomName);
+        }
         var address = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         switch (_staffCodeGuard.Check(_configuration["Room:StaffCode"], staffCode, address))
         {
@@ -69,10 +86,26 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
     private bool StaffCodeRequired => !string.IsNullOrEmpty(_configuration["Room:StaffCode"]);
 
-    private async Task<CreateRoomResponse> CreateRoomCoreAsync(string roomName)
+    private Task<CreateRoomResponse> CreateRoomForSignedInTeacherAsync(string roomName)
+    {
+        var user = CurrentUser;
+        if (user == null)
+        {
+            throw new HubException("Sign in with your school account to create a room.");
+        }
+        if (!user.IsTeacher)
+        {
+            _logger.LogWarning("Room creation refused: signed-in account without the teacher role");
+            throw new HubException("Only staff can create rooms.");
+        }
+        return CreateRoomCoreAsync(roomName, user.Id);
+    }
+
+    private async Task<CreateRoomResponse> CreateRoomCoreAsync(string roomName, string? ownerId = null)
     {
         var room = await _roomStateManager.CreateRoomAsync();
         room.RoomName = roomName;
+        room.OwnerId = ownerId;
 
         _logger.LogInformation("Room created: {RoomId} - {RoomName}", room.RoomId, roomName);
 
@@ -147,6 +180,22 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             throw new HubException("Invalid teacher token");
         }
 
+        // A room made by a signed-in teacher also needs that teacher's account,
+        // so a copied teacher link alone isn't enough.
+        if (room.OwnerId != null && Auth.Enabled)
+        {
+            var user = CurrentUser;
+            if (user == null)
+            {
+                throw new HubException("Sign in with your school account to open this room.");
+            }
+            if (user.Id != room.OwnerId)
+            {
+                _logger.LogWarning("Rejected JoinRoomAsTeacher for room {RoomId}: not the account that created it", roomId);
+                throw new HubException("This room was started by another account. Sign in as the teacher who started it.");
+            }
+        }
+
         await _roomStateManager.UpdateTeacherSessionAsync(roomId, Context.ConnectionId);
         await Groups.AddToGroupAsync(Context.ConnectionId, TeacherGroup(roomId));
 
@@ -186,6 +235,23 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         if (!isValidToken)
         {
             return new JoinRoomResponse { Success = false, Error = "This join code no longer works. Ask your teacher for the current QR code or link." };
+        }
+
+        // With school sign-in on, a signed-in student's board shows their account
+        // name (whatever was typed); signed-out students join with a typed name
+        // unless the server requires signing in.
+        var auth = Auth;
+        if (auth.Enabled)
+        {
+            var user = CurrentUser;
+            if (user != null)
+            {
+                displayName = user.Name;
+            }
+            else if (!auth.AllowAnonymousStudents)
+            {
+                return new JoinRoomResponse { Success = false, SignInRequired = true, Error = "Sign in with your school account to join." };
+            }
         }
 
         // AddStudentAsync checks capacity under the room lock, so two students

@@ -17,6 +17,7 @@ import {
 } from '../../shared/types/messages';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
 import { readTeacherToken } from '../teacherTokenStore';
+import { hubErrorMessage } from '../staffCode';
 import {
   applyClearToBoard,
   applyShapeToBoard,
@@ -201,7 +202,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         setStatus('connected');
       } catch (err) {
         console.error('Failed to rejoin room after reconnect:', err);
-        if (!isDisposed) setError('Lost access to this room. It may have expired.');
+        if (!isDisposed) setError(hubErrorMessage(err) ?? 'Lost access to this room. It may have expired.');
       } finally {
         if (rejoinStudentIds === seen) rejoinStudentIds = null;
       }
@@ -229,7 +230,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         setStatus('connected');
       } catch (err) {
         console.error('Failed to connect:', err);
-        setError('Failed to connect to room');
+        setError(hubErrorMessage(err) ?? 'Failed to connect to room');
       }
     };
 

@@ -942,6 +942,18 @@ body {
   border: 0;
 }
 
+.join-signin-link,
+.name-modal .join-signin-link {
+  margin-top: 16px;
+  font-size: 15px;
+  text-align: center;
+}
+
+.name-modal a.button {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .join-check-link,
 .name-modal .join-check-link {
   margin-top: 16px;

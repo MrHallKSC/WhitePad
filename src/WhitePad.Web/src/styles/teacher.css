@@ -344,6 +344,51 @@
   font-weight: 400;
 }
 
+/* School sign-in (only with Auth:Mode on) */
+a.td-btn {
+  text-decoration: none;
+}
+
+.td-account {
+  margin: 10px 0 0;
+  color: var(--td-muted);
+  font-size: 14px;
+}
+
+.td-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--td-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.td-link:hover {
+  text-decoration: underline;
+}
+
+.td-start-checking {
+  margin: 24px 0;
+}
+
+.td-start-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.td-start-signin p {
+  margin: 0;
+}
+
+.td-start-error {
+  color: var(--td-red);
+  font-weight: 600;
+}
+
 .td-page .form-hint {
   margin-top: 6px;
   color: var(--td-muted);

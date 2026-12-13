@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
+using WhitePad.Server.Auth;
 using WhitePad.Server.Hubs;
 using WhitePad.Server.Monitoring;
 using WhitePad.Server.Services;
@@ -41,6 +42,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
+// School sign-in (Microsoft Entra ID). Off unless Auth:Mode is set; see docs/DEPLOY-IIS.md.
+var auth = builder.AddWhitePadAuth();
+
 var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:5173", "https://localhost:5173"];
 
@@ -65,17 +69,20 @@ if (!app.Environment.IsProduction())
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseWhitePadAuth(auth);
 
 app.MapHub<WhiteboardHub>("/hub/whiteboard");
 
 // For Docker/uptime checks: answers as long as the server is taking requests.
 app.MapGet("/health", () => new HealthResponse("ok", ServerStatus.Version));
-// Tells the teacher pages whether to ask for the staff code (not the code itself)
-// and whether school data is switched on.
+// Tells the pages whether to ask for the staff code (not the code itself),
+// whether school sign-in and school data are switched on.
 app.MapGet("/api/room-settings", (IConfiguration config) => RoomSettingsResponse.From(config));
 // Totals for the /status page (no room names, students or tokens).
 app.MapGet("/api/status", (IRoomStateManager rooms, ServerMetrics metrics) =>
     ServerStatus.BuildAsync(rooms, metrics, DateTime.UtcNow));
+
+app.MapWhitePadAuth(auth);
 
 app.MapFallbackToFile("index.html");
 
