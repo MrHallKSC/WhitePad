@@ -1,10 +1,11 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { HubConnection } from '@microsoft/signalr';
-import { Student, PaperColor } from '../shared/types/messages';
+import { Student } from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
 import { HubMethods } from '../shared/constants/hubContract';
 import { EMPTY_TEACHER_BOARD, isEraserBatch, TeacherBoardState } from './teacherBoardState';
+import { paperFor } from '../shared/paper';
 
 interface StudentTileProps {
   student: Student;
@@ -22,16 +23,6 @@ interface ContextMenuPosition {
   y: number;
 }
 
-const PAPER_COLORS: Record<PaperColor, string> = {
-  white: '#FFFFFF',
-  buff: '#F4E4BC',
-};
-
-const BACKGROUND_MARK_COLORS: Record<PaperColor, { stroke: string; dot: string }> = {
-  white: { stroke: '#e5e5e5', dot: '#d0d0d0' },
-  buff: { stroke: '#c7a763', dot: '#b8944b' },
-};
-
 function StudentTile({
   student,
   boardState = EMPTY_TEACHER_BOARD,
@@ -47,7 +38,7 @@ function StudentTile({
   const [contextMenu, setContextMenu] = useState<ContextMenuPosition | null>(null);
 
   const drawBackground = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
-    const paperColor = PAPER_COLORS[boardState.paperColor];
+    const paperColor = paperFor(boardState.paperColor).fill;
     ctx.fillStyle = paperColor;
     ctx.fillRect(0, 0, width, height);
 
@@ -56,7 +47,7 @@ function StudentTile({
     }
 
     ctx.save();
-    const markColor = BACKGROUND_MARK_COLORS[boardState.paperColor];
+    const markColor = { stroke: paperFor(boardState.paperColor).line, dot: paperFor(boardState.paperColor).dot };
     ctx.strokeStyle = markColor.stroke;
     ctx.lineWidth = 0.5;
 
@@ -125,7 +116,7 @@ function StudentTile({
           canvas.height,
           {
             eraserMode: 'paint',
-            paperColor: PAPER_COLORS[batch.paperColor ?? boardState.paperColor],
+            paperColor: paperFor(batch.paperColor ?? boardState.paperColor).fill,
             lineWidthScale,
           }
         );

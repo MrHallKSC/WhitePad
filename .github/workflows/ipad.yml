@@ -71,7 +71,48 @@ jobs:
             -scheme WhitePad.iPad \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath "$RUNNER_TEMP/WhitePad.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO
+
+      # Opens the app on a sample board (WHITEPAD_DEMO, see App/DemoMode.swift)
+      # in each state of the drawing screen and saves a screenshot, so design
+      # changes can be checked without an iPad. Download "ipad-screenshots".
+      - name: Screenshots of the drawing screen
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          app=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -path "*iphonesimulator*" -name "WhitePad.iPad.app" -maxdepth 3 | head -1)
+          test -n "$app" || { echo "App not built"; exit 1; }
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$app"
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          shots="$RUNNER_TEMP/screenshots"
+          mkdir -p "$shots"
+          shoot() { # scene orientation appearance
+            xcrun simctl ui "$UDID" appearance "$3"
+            SIMCTL_CHILD_WHITEPAD_DEMO="$1" SIMCTL_CHILD_WHITEPAD_DEMO_ORIENTATION="$2" \
+              xcrun simctl launch --terminate-running-process "$UDID" "$bundle" > /dev/null
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "$shots/$2-$3-$1.png" > /dev/null
+            echo "Saved $2-$3-$1.png"
+          }
+          for scene in board ink page shapes confidence question locked collapsed left-handed inking; do
+            shoot "$scene" landscape light
+          done
+          shoot board portrait light
+          shoot page portrait light
+          shoot board landscape dark
+          shoot page landscape dark
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
 
       - name: Upload test results
         if: failure()

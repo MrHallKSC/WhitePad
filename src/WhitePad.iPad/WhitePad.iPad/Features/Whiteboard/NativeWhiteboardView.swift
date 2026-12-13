@@ -1,13 +1,15 @@
 import SwiftUI
+import UIKit
 
 struct NativeWhiteboardView: View {
     @ObservedObject var session: StudentRoomSession
     let onLeave: () -> Void
-
-    private let colors = ["#000000", "#E11D48", "#F59E0B", "#22C55E", "#2563EB", "#7C3AED"]
-    private let thicknesses = [2.0, 4.0, 6.0, 8.0, 10.0]
+    /// Set only when the app was opened as a demo board for screenshots.
+    var demoScene: DemoScene?
 
     @State private var currentTool: DrawingTool = .pen
+    @State private var previousTool: DrawingTool = .eraser
+    @State private var lastShape: DrawingTool = .line
     @State private var currentColor = "#000000"
     @State private var currentThickness = 4.0
     @State private var currentBackground: BackgroundType = .none
@@ -23,24 +25,49 @@ struct NativeWhiteboardView: View {
     /// Where the Pencil is predicted to go next: drawn ahead of the tip so ink
     /// keeps up with it, never recorded or sent.
     @State private var predictedPoints: [StrokePoint] = []
-    @State private var isToolPanelOpen = false
-    @State private var isConfidencePanelOpen = false
+    @State private var openPanel: ChromePanel?
     @State private var isClearConfirmationVisible = false
+    /// True while the pen is on the page: the controls fade back so the
+    /// drawing has the student's attention.
+    @State private var isInking = false
+    @State private var inkRestoreTask: Task<Void, Never>?
+
+    // Kept on this iPad across rooms.
+    @AppStorage("whitepad.leftHanded") private var leftHanded = false
+    @AppStorage("whitepad.fadeWhileDrawing") private var fadeWhileDrawing = true
+    @AppStorage("whitepad.railCollapsed") private var railCollapsed = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How long after the pen lifts the faded controls come back.
+    private static let inkRestoreDelay: Duration = .milliseconds(700)
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                canvas
+        ZStack {
+            canvas
 
-                if session.isLocked {
-                    lockedOverlay
-                }
+            chrome
+                .opacity(isInking ? 0.12 : 1)
+                .allowsHitTesting(!isInking)
 
-                toolOverlay(screenSize: geometry.size)
-                classroomOverlay
-                bottomControlsOverlay
+            if session.isLocked {
+                lockedOverlay
             }
         }
+        .pencilShortcuts(
+            onSwitchEraser: { toggleEraser() },
+            onSwitchPrevious: { swapToPreviousTool() },
+            onShowPalette: {
+                railCollapsed = false
+                openPanel = .ink
+            },
+            onSqueeze: {
+                openPanel = nil
+                withAnimation(chromeAnimation) {
+                    railCollapsed.toggle()
+                }
+            }
+        )
         .onChange(of: session.boardClearRevision) { _, _ in
             clearLocalBoard()
         }
@@ -53,6 +80,28 @@ struct NativeWhiteboardView: View {
         .onChange(of: currentPaperColor) { _, _ in
             sendBackgroundUpdate()
         }
+        .onChange(of: currentTool) { oldTool, newTool in
+            previousTool = oldTool
+            if newTool.isShape {
+                lastShape = newTool
+            }
+        }
+        .onChange(of: session.isLocked) { _, isLocked in
+            if isLocked {
+                openPanel = nil
+                endInking(immediately: true)
+            }
+        }
+        .onChange(of: fadeWhileDrawing) { _, isOn in
+            if !isOn {
+                endInking(immediately: true)
+            }
+        }
+        .onAppear {
+            if let demoScene {
+                showDemo(demoScene)
+            }
+        }
         .alert("Clear your board?", isPresented: $isClearConfirmationVisible) {
             Button("Cancel", role: .cancel) { }
             Button("Clear", role: .destructive) {
@@ -63,25 +112,179 @@ struct NativeWhiteboardView: View {
         }
     }
 
-    private var classroomOverlay: some View {
+    private var chromeAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86)
+    }
+
+    // MARK: - Controls
+
+    private var chrome: some View {
+        ZStack {
+            railLayer
+            cornerLayer
+            classroomOverlay
+        }
+        .animation(chromeAnimation, value: leftHanded)
+        .animation(chromeAnimation, value: railCollapsed)
+    }
+
+    private var railLayer: some View {
+        HStack {
+            if leftHanded { Spacer(minLength: 0) }
+
+            Group {
+                if railCollapsed {
+                    CollapsedRail(currentTool: currentTool, currentColor: currentColor, leftHanded: leftHanded) {
+                        railCollapsed = false
+                    }
+                    .transition(.scale(scale: 0.8, anchor: leftHanded ? .trailing : .leading).combined(with: .opacity))
+                } else {
+                    ToolRail(
+                        currentTool: $currentTool,
+                        currentColor: $currentColor,
+                        currentThickness: $currentThickness,
+                        currentBackground: $currentBackground,
+                        currentPaperColor: $currentPaperColor,
+                        openPanel: $openPanel,
+                        lastShape: lastShape,
+                        leftHanded: leftHanded,
+                        canUndo: !drawOrder.isEmpty,
+                        canRedo: !undoneItems.isEmpty,
+                        onUndo: undoLastItem,
+                        onRedo: redoLastItem,
+                        onCollapse: {
+                            openPanel = nil
+                            railCollapsed = true
+                        }
+                    )
+                    .transition(.scale(scale: 0.8, anchor: leftHanded ? .trailing : .leading).combined(with: .opacity))
+                }
+            }
+            .disabled(session.isLocked)
+            .opacity(session.isLocked ? 0.45 : 1)
+
+            if !leftHanded { Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var cornerLayer: some View {
         VStack {
+            HStack(spacing: 10) {
+                if leftHanded {
+                    moreMenuButton
+                    confidenceButton
+                    Spacer(minLength: 0)
+                } else {
+                    Spacer(minLength: 0)
+                    confidenceButton
+                    moreMenuButton
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var confidenceButton: some View {
+        Button {
+            openPanel = openPanel == .confidence ? nil : .confidence
+        } label: {
+            Circle()
+                .fill(session.confidenceLevel.displayColor)
+                .frame(width: 30, height: 30)
+                .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 2))
+                .overlay {
+                    if session.confidenceLevel == .none {
+                        Image(systemName: "questionmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 54, height: 54)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .floatingGlassSurface(cornerRadius: 27, interactive: true)
+        .accessibilityLabel("How are you feeling?")
+        .accessibilityValue(session.confidenceLevel.label)
+        .disabled(session.isLocked)
+        .opacity(session.isLocked ? 0.45 : 1)
+        .popover(
+            isPresented: Binding(
+                get: { openPanel == .confidence },
+                set: { if !$0, openPanel == .confidence { openPanel = nil } }
+            ),
+            arrowEdge: .top
+        ) {
+            ConfidencePanel(current: session.confidenceLevel) { level in
+                selectConfidence(level)
+            }
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var moreMenuButton: some View {
+        Menu {
+            Button(role: .destructive) {
+                isClearConfirmationVisible = true
+            } label: {
+                Label("Clear Board", systemImage: "trash")
+            }
+            .disabled(session.isLocked || drawOrder.isEmpty)
+
+            Section {
+                Toggle(isOn: $leftHanded) {
+                    Label("Left-Handed Layout", systemImage: "hand.raised")
+                }
+                Toggle(isOn: $fadeWhileDrawing) {
+                    Label("Fade Tools While Drawing", systemImage: "circle.lefthalf.filled")
+                }
+            }
+
+            Section {
+                Button {
+                    onLeave()
+                } label: {
+                    Label("Leave Room", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            }
+
+            Section("WhitePad \(AppVersion.current)") {}
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(width: 54, height: 54)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .floatingGlassSurface(cornerRadius: 27, interactive: true)
+        .accessibilityLabel("More")
+    }
+
+    private var classroomOverlay: some View {
+        VStack(spacing: 10) {
             if session.isReconnecting {
                 reconnectingBanner
-                    .padding(.top, 12)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             if let currentQuestion = session.currentQuestion, !currentQuestion.isEmpty {
                 questionBanner(currentQuestion)
-                    .padding(.top, 12)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             Spacer()
         }
+        .padding(.top, 14)
+        // Keep clear of the corner buttons.
+        .padding(.horizontal, 150)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.28, dampingFraction: 0.9), value: session.currentQuestion)
-        .animation(.spring(response: 0.28, dampingFraction: 0.9), value: session.isReconnecting)
+        .animation(chromeAnimation, value: session.currentQuestion)
+        .animation(chromeAnimation, value: session.isReconnecting)
     }
 
     private var reconnectingBanner: some View {
@@ -92,16 +295,16 @@ struct NativeWhiteboardView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .floatingGlassSurface(cornerRadius: 22)
         .accessibilityElement(children: .combine)
     }
 
     private func questionBanner(_ question: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Text(question)
                 .font(.headline)
-                .lineLimit(2)
+                .lineLimit(3)
+                .accessibilityLabel("Question: \(question)")
 
             Button {
                 Task {
@@ -112,401 +315,96 @@ struct NativeWhiteboardView: View {
                     session.hasAnswered ? "Answered" : "Answer",
                     systemImage: session.hasAnswered ? "checkmark.circle.fill" : "circle"
                 )
+                .font(.subheadline.weight(.semibold))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(session.hasAnswered ? .green : .accentColor)
             .disabled(session.isLocked)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .floatingGlassSurface(cornerRadius: 20)
-    }
-
-    private func toolOverlay(screenSize: CGSize) -> some View {
-        let panelWidth = min(390, max(320, screenSize.width * 0.38))
-        let panelHeight = min(screenSize.height - 32, 620)
-
-        return ZStack(alignment: .topLeading) {
-            HStack(spacing: 12) {
-                toolToggleButton
-
-                if isToolPanelOpen {
-                    toolbar
-                        .frame(width: panelWidth, height: panelHeight)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 12)
-            .padding(.top, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: isToolPanelOpen)
-    }
-
-    private var bottomControlsOverlay: some View {
-        VStack {
-            Spacer()
-
-            HStack {
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 12) {
-                    if isConfidencePanelOpen {
-                        confidencePanel
-                            .transition(.scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity))
-                    }
-
-                    HStack(spacing: 12) {
-                        moreMenuButton
-                        clearBoardButton
-                        confidenceToggleButton
-                    }
-                }
-                .padding(.trailing, 16)
-                .padding(.bottom, 16)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isConfidencePanelOpen)
-    }
-
-    private var moreMenuButton: some View {
-        Menu {
-            Button("Leave And Join Another Room") {
-                onLeave()
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.primary)
-                .frame(width: 58, height: 58)
-                .contentShape(Circle())
-                .accessibilityLabel("More options")
-        }
-        .buttonStyle(.plain)
-        .floatingGlassSurface(cornerRadius: 29, interactive: true)
-    }
-
-    private var clearBoardButton: some View {
-        Button {
-            isClearConfirmationVisible = true
-        } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.red)
-                .frame(width: 58, height: 58)
-                .contentShape(Circle())
-                .accessibilityLabel("Clear board")
-        }
-        .buttonStyle(.plain)
-        .floatingGlassSurface(cornerRadius: 29, interactive: true)
-        .disabled(session.isLocked || drawOrder.isEmpty)
-    }
-
-    private var confidenceToggleButton: some View {
-        Button {
-            isConfidencePanelOpen.toggle()
-        } label: {
-            Circle()
-                .fill(session.confidenceLevel.displayColor)
-                .frame(width: 58, height: 58)
-                .overlay {
-                    Circle()
-                        .stroke(.white.opacity(0.85), lineWidth: 3)
-                }
-                .overlay {
-                    if session.confidenceLevel == .none {
-                        Image(systemName: "questionmark")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .accessibilityLabel("Set confidence")
-        }
-        .buttonStyle(.plain)
-        .floatingGlassSurface(cornerRadius: 29, interactive: true)
-        .disabled(session.isLocked)
-    }
-
-    private var confidencePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("How are you feeling?")
-                .font(.headline)
-
-            ForEach(ConfidenceLevel.allCases) { level in
-                Button {
-                    selectConfidence(level)
-                } label: {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(level.displayColor)
-                            .frame(width: 24, height: 24)
-                            .overlay {
-                                Circle()
-                                    .stroke(.white.opacity(0.85), lineWidth: level == .none ? 0 : 2)
-                            }
-
-                        Text(level.label)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-
-                        Spacer()
-
-                        if session.confidenceLevel == level {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(session.confidenceLevel == level ? Color.blue.opacity(0.16) : Color.secondary.opacity(0.08))
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(session.isLocked)
-            }
-        }
-        .padding(14)
-        .frame(width: 250)
-        .floatingGlassSurface(cornerRadius: 24)
-    }
-
-    private var toolToggleButton: some View {
-        Button {
-            isToolPanelOpen.toggle()
-        } label: {
-            Image(systemName: isToolPanelOpen ? "xmark" : currentTool.symbol)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 58, height: 58)
-                .contentShape(Circle())
-                .accessibilityLabel(isToolPanelOpen ? "Close tools" : "Open tools")
-        }
-        .buttonStyle(.plain)
-        .floatingGlassSurface(cornerRadius: 29, interactive: true)
-        .disabled(session.isLocked)
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .padding(.vertical, 10)
+        .floatingGlassSurface(cornerRadius: 26)
     }
 
     private func selectConfidence(_ level: ConfidenceLevel) {
-        isConfidencePanelOpen = false
+        openPanel = nil
 
         Task {
             await session.setConfidence(level)
         }
     }
 
-    private var toolbar: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                toolPicker
-                backgroundPicker
-                paperPicker
-                colorPicker
-                thicknessPicker
-                actionButtons
-
-                Text("WhitePad \(AppVersion.current)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(18)
-        }
-        .scrollIndicators(.hidden)
-        .floatingGlassSurface(cornerRadius: 28)
+    private func toggleEraser() {
+        guard !session.isLocked else { return }
+        currentTool = currentTool == .eraser ? (previousTool == .eraser ? .pen : previousTool) : .eraser
     }
 
-    private var toolPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Draw")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
+    private func swapToPreviousTool() {
+        guard !session.isLocked else { return }
+        currentTool = previousTool
+    }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(DrawingTool.allCases) { tool in
-                    toolButton(tool)
-                }
-            }
+    /// The pen touched the page: fade the controls (if the student wants that).
+    private func beginInking() {
+        inkRestoreTask?.cancel()
+        inkRestoreTask = nil
+        openPanel = nil
+        guard fadeWhileDrawing, !isInking else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+            isInking = true
         }
     }
 
-    private func toolButton(_ tool: DrawingTool) -> some View {
-        Button {
-            currentTool = tool
-        } label: {
-            VStack(spacing: 6) {
-                Image(systemName: tool.symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(height: 24)
-                Text(tool.label)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(currentTool == tool ? .white : .primary)
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(currentTool == tool ? Color.blue : Color.secondary.opacity(0.10))
-            )
+    /// The pen lifted: bring the controls back shortly, unless drawing resumes.
+    private func endInking(immediately: Bool = false) {
+        inkRestoreTask?.cancel()
+        guard isInking else { return }
+        if immediately {
+            isInking = false
+            return
         }
-        .buttonStyle(.plain)
-        .disabled(session.isLocked)
-    }
-
-    private var backgroundPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Paper style")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
-                ForEach(BackgroundType.allCases) { background in
-                    Button {
-                        currentBackground = background
-                    } label: {
-                        Text(background.label)
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(currentBackground == background ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.10))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.isLocked)
-                }
+        inkRestoreTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.inkRestoreDelay)
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                isInking = false
             }
         }
     }
 
-    private var paperPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Paper colour")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
+    /// Sets up the board for a demo screenshot (WHITEPAD_DEMO).
+    private func showDemo(_ scene: DemoScene) {
+        currentBackground = scene.background
+        currentPaperColor = scene.paperColor
+        let demoStrokes = DemoBoard.strokes(paperColor: scene.paperColor)
+        let demoShapes = DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
+        strokes = demoStrokes
+        shapes = demoShapes
+        drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
+        currentColor = "#2563EB"
+        currentThickness = 6
+        leftHanded = scene == .leftHanded
+        railCollapsed = scene == .collapsed
+        fadeWhileDrawing = true
 
-            HStack(spacing: 8) {
-                ForEach(PaperColor.allCases) { paperColor in
-                    Button {
-                        currentPaperColor = paperColor
-                    } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color(hex: paperColor.hex))
-                                .frame(width: 18, height: 18)
-                                .overlay(Circle().stroke(.quaternary, lineWidth: 1))
-                            Text(paperColor.label)
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(currentPaperColor == paperColor ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.10))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.isLocked)
-                }
-            }
+        if let orientation = ProcessInfo.processInfo.environment["WHITEPAD_DEMO_ORIENTATION"],
+           let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            let wanted: UIInterfaceOrientationMask = orientation == "landscape" ? .landscapeRight : .portrait
+            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: wanted)) { _ in }
         }
-    }
 
-    private var actionButtons: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    undoLastItem()
-                } label: {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(session.isLocked || drawOrder.isEmpty)
-
-                Button {
-                    redoLastItem()
-                } label: {
-                    Label("Redo", systemImage: "arrow.uturn.forward")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(session.isLocked || undoneItems.isEmpty)
-            }
-
-            Button(role: .destructive) {
-                isClearConfirmationVisible = true
-            } label: {
-                Label("Clear", systemImage: "trash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(session.isLocked || drawOrder.isEmpty)
-        }
-    }
-
-    private var colorPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Colour")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 12) {
-                ForEach(colors, id: \.self) { color in
-                    Button {
-                        currentColor = color
-                        if currentTool == .eraser {
-                            currentTool = .pen
-                        }
-                    } label: {
-                        Circle()
-                            .fill(Color(hex: color))
-                            .frame(width: 38, height: 38)
-                            .overlay {
-                                Circle()
-                                    .stroke(currentColor == color ? .blue : .clear, lineWidth: 5)
-                            }
-                            .overlay {
-                                Circle()
-                                    .stroke(.white.opacity(0.85), lineWidth: currentColor == color ? 2 : 0)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.isLocked)
-                }
-            }
-        }
-    }
-
-    private var thicknessPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Size")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                ForEach(thicknesses, id: \.self) { thickness in
-                    Button {
-                        currentThickness = thickness
-                    } label: {
-                        Circle()
-                            .fill(.primary)
-                            .frame(width: thickness * 2, height: thickness * 2)
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(
-                                Capsule()
-                                    .fill(currentThickness == thickness ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.10))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.isLocked)
-                }
+        Task { @MainActor in
+            // Panels open once the screen is on display.
+            try? await Task.sleep(for: .milliseconds(600))
+            switch scene {
+            case .ink: openPanel = .ink
+            case .page: openPanel = .page
+            case .shapes: openPanel = .shapes
+            case .confidence: openPanel = .confidence
+            case .inking: isInking = true
+            default: break
             }
         }
     }
@@ -562,11 +460,13 @@ struct NativeWhiteboardView: View {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: true)
                 finishStroke()
             }
+            endInking(immediately: true)
             return
         }
 
         switch event {
         case .began(let sample):
+            beginInking()
             predictedPoints = []
             if currentTool.isShape {
                 shapeStart = sample.location
@@ -590,6 +490,7 @@ struct NativeWhiteboardView: View {
             }
 
         case .ended(let sample):
+            endInking()
             predictedPoints = []
             if currentTool.isShape {
                 if let shapeStart {
@@ -602,6 +503,7 @@ struct NativeWhiteboardView: View {
             }
 
         case .cancelled:
+            endInking()
             cancelInProgress()
         }
     }
@@ -640,12 +542,11 @@ struct NativeWhiteboardView: View {
                     .font(.headline.weight(.semibold))
             }
             .foregroundStyle(.primary)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.vertical, 14)
-            .background(.regularMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+            .floatingGlassSurface(cornerRadius: 24)
             .padding(.bottom, 24)
+            .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
@@ -858,7 +759,7 @@ struct NativeWhiteboardView: View {
                 while y < size.height {
                     context.fill(
                         Path(ellipseIn: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)),
-                        with: .color(.gray.opacity(0.35))
+                        with: .color(Color(hex: currentPaperColor.dotHex))
                     )
                     y += spacing
                 }
@@ -886,7 +787,7 @@ struct NativeWhiteboardView: View {
             }
         }
 
-        context.stroke(path, with: .color(.gray.opacity(0.28)), lineWidth: 0.7)
+        context.stroke(path, with: .color(Color(hex: currentPaperColor.lineHex)), lineWidth: 0.7)
     }
 
     private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize) {
@@ -984,62 +885,4 @@ struct NativeWhiteboardView: View {
 private enum WhiteboardHistoryItem {
     case stroke(DrawingStroke)
     case shape(WhiteboardShape)
-}
-
-private struct FloatingGlassSurface: ViewModifier {
-    let cornerRadius: CGFloat
-    let interactive: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(
-                    interactive ? .regular.interactive() : .regular,
-                    in: .rect(cornerRadius: cornerRadius)
-                )
-        } else {
-            content
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(.white.opacity(0.45), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.12), radius: 18, x: 0, y: 10)
-        }
-    }
-}
-
-private extension View {
-    func floatingGlassSurface(cornerRadius: CGFloat, interactive: Bool = false) -> some View {
-        modifier(FloatingGlassSurface(cornerRadius: cornerRadius, interactive: interactive))
-    }
-}
-
-private extension ConfidenceLevel {
-    var displayColor: Color {
-        switch self {
-        case .none:
-            return .gray
-        case .red:
-            return .red
-        case .amber:
-            return .orange
-        case .green:
-            return .green
-        }
-    }
-}
-
-private extension Color {
-    init(hex: String) {
-        let sanitized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var value: UInt64 = 0
-        Scanner(string: sanitized).scanHexInt64(&value)
-
-        let red = Double((value >> 16) & 0xff) / 255
-        let green = Double((value >> 8) & 0xff) / 255
-        let blue = Double(value & 0xff) / 255
-
-        self.init(red: red, green: green, blue: blue)
-    }
 }

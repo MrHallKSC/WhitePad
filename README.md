@@ -40,6 +40,7 @@ Deployment and housekeeping
 - Version numbers on the teacher screens, student page and iPad app
 - Server status page (`/status`) and a Docker health check (`/health`)
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
+- Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack

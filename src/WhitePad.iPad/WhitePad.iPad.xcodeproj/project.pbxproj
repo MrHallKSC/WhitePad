@@ -41,6 +41,9 @@
 		5A31082C0000000000000108 /* AppVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31092C0000000000000109 /* AppVersionTests.swift */; };
 		5A31042C0000000000000104 /* TouchArbiterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31052C0000000000000105 /* TouchArbiterTests.swift */; };
 		5A2000052C00000000000005 /* DrawingStrokeRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */; };
+		5A31102C0000000000000110 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31112C0000000000000111 /* DemoMode.swift */; };
+		5A31122C0000000000000112 /* WhiteboardChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31132C0000000000000113 /* WhiteboardChrome.swift */; };
+		5A31142C0000000000000114 /* DemoModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A31152C0000000000000115 /* DemoModeTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -91,6 +94,9 @@
 		5A31092C0000000000000109 /* AppVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionTests.swift; sourceTree = "<group>"; };
 		5A31052C0000000000000105 /* TouchArbiterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchArbiterTests.swift; sourceTree = "<group>"; };
 		5A2000152C00000000000015 /* DrawingStrokeRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStrokeRecorderTests.swift; sourceTree = "<group>"; };
+		5A31112C0000000000000111 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
+		5A31132C0000000000000113 /* WhiteboardChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhiteboardChrome.swift; sourceTree = "<group>"; };
+		5A31152C0000000000000115 /* DemoModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,6 +155,7 @@
 				5A1000122C00000000000002 /* AppRootView.swift */,
 				5A1000132C00000000000003 /* AppRouter.swift */,
 				5A1000142C00000000000004 /* DeepLinkRouter.swift */,
+				5A31112C0000000000000111 /* DemoMode.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -212,6 +219,7 @@
 			children = (
 				5A1000272C00000000000027 /* NativeWhiteboardView.swift */,
 				5A31032C0000000000000103 /* DrawingInputView.swift */,
+				5A31132C0000000000000113 /* WhiteboardChrome.swift */,
 			);
 			path = Whiteboard;
 			sourceTree = "<group>";
@@ -230,6 +238,7 @@
 				5A31092C0000000000000109 /* AppVersionTests.swift */,
 				5A20001B2C0000000000001B /* StudentRoomSessionReconnectTests.swift */,
 				5A2000192C00000000000019 /* BoardReplayTests.swift */,
+				5A31152C0000000000000115 /* DemoModeTests.swift */,
 			);
 			path = WhitePad.iPadTests;
 			sourceTree = "<group>";
@@ -355,6 +364,8 @@
 				5A10002A2C0000000000002A /* BoardReplay.swift in Sources */,
 				5A1000262C00000000000026 /* NativeWhiteboardView.swift in Sources */,
 				5A31022C0000000000000102 /* DrawingInputView.swift in Sources */,
+				5A31122C0000000000000112 /* WhiteboardChrome.swift in Sources */,
+				5A31102C0000000000000110 /* DemoMode.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -369,6 +380,7 @@
 				5A2000042C00000000000004 /* WhiteboardHubClientCommandTests.swift in Sources */,
 				5A2000052C00000000000005 /* DrawingStrokeRecorderTests.swift in Sources */,
 				5A31042C0000000000000104 /* TouchArbiterTests.swift in Sources */,
+				5A31142C0000000000000114 /* DemoModeTests.swift in Sources */,
 				5A20001C2C0000000000001C /* StrokeGeometryTests.swift in Sources */,
 				5A31082C0000000000000108 /* AppVersionTests.swift in Sources */,
 				5A20001A2C0000000000001A /* StudentRoomSessionReconnectTests.swift in Sources */,
@@ -515,7 +527,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -540,7 +552,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -565,7 +577,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -591,7 +603,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whitepad.ipad.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

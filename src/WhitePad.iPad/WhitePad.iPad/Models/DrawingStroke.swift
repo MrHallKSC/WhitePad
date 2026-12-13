@@ -93,8 +93,8 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .rectangle: return "Rectangle"
         case .circle: return "Circle"
         case .arrow: return "Arrow"
-        case .axesL: return "L-Axes"
-        case .axesCross: return "Cross"
+        case .axesL: return "Axes (corner)"
+        case .axesCross: return "Axes (cross)"
         }
     }
 
@@ -139,9 +139,18 @@ enum BackgroundType: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Paper colours a student can pick: white, buff (exercise-book paper) and the
+/// pale tints used as coloured overlays for visual stress. Same values, colours
+/// and order as the web app (`shared/paper.ts`).
 enum PaperColor: String, Codable, CaseIterable, Identifiable, Sendable {
     case white
     case buff
+    case yellow
+    case blue
+    case green
+    case pink
+    case lilac
+    case grey
 
     var id: String { rawValue }
 
@@ -149,13 +158,54 @@ enum PaperColor: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .white: return "White"
         case .buff: return "Buff"
+        case .yellow: return "Yellow"
+        case .blue: return "Blue"
+        case .green: return "Green"
+        case .pink: return "Pink"
+        case .lilac: return "Lilac"
+        case .grey: return "Grey"
         }
     }
 
+    /// The paper itself.
     var hex: String {
         switch self {
         case .white: return "#FFFFFF"
-        case .buff: return "#F3E7C9"
+        case .buff: return "#F4E4BC"
+        case .yellow: return "#FFF5B8"
+        case .blue: return "#DCEBFA"
+        case .green: return "#DDF2DC"
+        case .pink: return "#FBDDE6"
+        case .lilac: return "#E9DEF6"
+        case .grey: return "#E5E7EB"
+        }
+    }
+
+    /// Lines and squares on this paper.
+    var lineHex: String {
+        switch self {
+        case .white: return "#E2E2E2"
+        case .buff: return "#D3BC85"
+        case .yellow: return "#E3D481"
+        case .blue: return "#B2CBE6"
+        case .green: return "#B3D6B1"
+        case .pink: return "#E3B4C2"
+        case .lilac: return "#C9B6E0"
+        case .grey: return "#C4C8CF"
+        }
+    }
+
+    /// Dots on this paper.
+    var dotHex: String {
+        switch self {
+        case .white: return "#CFCFCF"
+        case .buff: return "#BFA468"
+        case .yellow: return "#CDBC62"
+        case .blue: return "#94B2D3"
+        case .green: return "#94BF92"
+        case .pink: return "#D198A9"
+        case .lilac: return "#B19BCF"
+        case .grey: return "#A9AEB7"
         }
     }
 }

@@ -1,10 +1,34 @@
 # iPad app changelog
 
 The iPad app's version is `MARKETING_VERSION` in
-`WhitePad.iPad.xcodeproj` (all build configurations), shown in the app at the
-bottom of the tools panel and on the join screen. It is versioned separately
+`WhitePad.iPad.xcodeproj` (all build configurations), shown in the app in the
+More (⋯) menu on the drawing screen and on the join screen. It is versioned separately
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
+
+## [0.2.0] - 2026-12-13
+
+### Changed
+- New drawing screen built for iOS 26 (Liquid Glass): a slim tool rail on the
+  left (pen, eraser, shapes, colour and size, undo, redo, page) with panels
+  that open beside it; confidence and a More menu (clear board, settings,
+  leave room, version) in the top-right corner.
+- The controls fade while the Pencil is on the page and come back a moment
+  after it lifts. The rail can be folded away to one small button.
+- Buff paper is the same shade as on the web app.
+
+### Added
+- More paper colours: yellow, blue, green, pink, lilac and grey (coloured-overlay
+  tints for visual stress), as well as white and buff.
+- Apple Pencil: double-tap follows the iPad's Pencil setting (switch to the
+  eraser, back to the last tool, or show colours); squeeze on Apple Pencil Pro
+  shows or hides the tools.
+- Left-handed layout (tools on the right) and an option to stop the controls
+  fading, in the More menu and remembered on the iPad.
+- VoiceOver labels and selected states on every control; follows Reduce
+  Motion and Reduce Transparency.
+- Demo board for screenshots (`WHITEPAD_DEMO`), used by CI to save simulator
+  screenshots of the drawing screen.
 
 ## [0.1.2] - 2026-12-12
 

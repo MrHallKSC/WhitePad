@@ -7,6 +7,13 @@ final class AppRouter: ObservableObject {
     private let deepLinkRouter = DeepLinkRouter()
     private var hubClient: WhiteboardHubClient?
 
+    init() {
+        // Screenshot runs in CI open straight onto a sample board (DemoMode.swift).
+        if let scene = DemoScene.fromEnvironment() {
+            phase = .joined(DemoBoard.session(for: scene))
+        }
+    }
+
     func handleIncomingURL(_ url: URL) {
         resolve(rawURL: url.absoluteString)
     }

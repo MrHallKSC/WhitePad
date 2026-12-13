@@ -1,10 +1,13 @@
-import { useState, memo, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, memo, type ComponentType, type ReactNode } from 'react';
 import type { BackgroundType, PaperColor } from '../shared/types/messages';
+import { PAPER_OPTIONS, paperFor } from '../shared/paper';
 import { formatVersion } from '../shared/version';
+import type { DrawingPrefs } from './drawingPrefs';
 import {
   PenIcon, EraserIcon, LineIcon, RectangleIcon, CircleIcon, ArrowIcon,
-  AxesLIcon, AxesCrossIcon, UndoIcon, RedoIcon, TrashIcon, CloseIcon,
-  CheckIcon, QuestionIcon, BgNoneIcon, BgDottedIcon, BgLinedIcon, BgSquaresIcon,
+  AxesLIcon, AxesCrossIcon, UndoIcon, RedoIcon, TrashIcon, CheckIcon, QuestionIcon,
+  BgNoneIcon, BgDottedIcon, BgLinedIcon, BgSquaresIcon, ShapesIcon, PageIcon, MoreIcon,
+  ChevronLeftIcon, ChevronRightIcon,
 } from './icons';
 
 export type ToolType = 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle' | 'arrow' | 'axesL' | 'axesCross';
@@ -12,13 +15,14 @@ export type ToolType = 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle' | 'arr
 type ConfidenceLevel = 'none' | 'red' | 'amber' | 'green';
 
 interface ToolbarProps {
-  displayName: string;
   currentColor: string;
   currentThickness: number;
   currentTool: ToolType;
   currentConfidence: ConfidenceLevel;
   currentBackground: BackgroundType;
   currentPaperColor: PaperColor;
+  prefs: DrawingPrefs;
+  onPrefsChange: (change: Partial<DrawingPrefs>) => void;
   onColorChange: (color: string) => void;
   onThicknessChange: (thickness: number) => void;
   onToolChange: (tool: ToolType) => void;
@@ -28,15 +32,14 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
-  onToolbarResized?: () => void;
   canUndo: boolean;
   canRedo: boolean;
 }
 
 type IconComponent = ComponentType<{ size?: number }>;
 
-// iPad palette
-const COLORS: Array<{ name: string; hex: string }> = [
+/** Ink colours (same list and order as the iPad app). */
+export const INK_COLORS: Array<{ name: string; hex: string }> = [
   { name: 'Black', hex: '#000000' },
   { name: 'Red', hex: '#E11D48' },
   { name: 'Amber', hex: '#F59E0B' },
@@ -45,36 +48,35 @@ const COLORS: Array<{ name: string; hex: string }> = [
   { name: 'Purple', hex: '#7C3AED' },
 ];
 
-const THICKNESSES = [2, 4, 6, 8, 10];
+const THICKNESSES: Array<{ value: number; label: string }> = [
+  { value: 2, label: 'Fine' },
+  { value: 4, label: 'Thin' },
+  { value: 6, label: 'Medium' },
+  { value: 8, label: 'Thick' },
+  { value: 10, label: 'Extra thick' },
+];
 
-const TOOL_OPTIONS: Array<{ tool: ToolType; Icon: IconComponent; label: string }> = [
-  { tool: 'pen', Icon: PenIcon, label: 'Pen' },
-  { tool: 'eraser', Icon: EraserIcon, label: 'Eraser' },
+const SHAPE_OPTIONS: Array<{ tool: ToolType; Icon: IconComponent; label: string }> = [
   { tool: 'line', Icon: LineIcon, label: 'Line' },
+  { tool: 'arrow', Icon: ArrowIcon, label: 'Arrow' },
   { tool: 'rectangle', Icon: RectangleIcon, label: 'Rectangle' },
   { tool: 'circle', Icon: CircleIcon, label: 'Circle' },
-  { tool: 'arrow', Icon: ArrowIcon, label: 'Arrow' },
-  { tool: 'axesL', Icon: AxesLIcon, label: 'L-Axes' },
-  { tool: 'axesCross', Icon: AxesCrossIcon, label: '+-Axes' },
+  { tool: 'axesL', Icon: AxesLIcon, label: 'Axes (corner)' },
+  { tool: 'axesCross', Icon: AxesCrossIcon, label: 'Axes (cross)' },
 ];
 
 const BACKGROUND_OPTIONS: Array<{ value: BackgroundType; Icon: IconComponent; label: string }> = [
   { value: 'none', Icon: BgNoneIcon, label: 'Plain' },
-  { value: 'dotted', Icon: BgDottedIcon, label: 'Dotted' },
-  { value: 'lined', Icon: BgLinedIcon, label: 'Lined' },
+  { value: 'dotted', Icon: BgDottedIcon, label: 'Dots' },
+  { value: 'lined', Icon: BgLinedIcon, label: 'Lines' },
   { value: 'squares', Icon: BgSquaresIcon, label: 'Squares' },
 ];
 
-const PAPER_OPTIONS: Array<{ value: PaperColor; color: string; label: string }> = [
-  { value: 'white', color: '#FFFFFF', label: 'White' },
-  { value: 'buff', color: '#F4E4BC', label: 'Buff' },
-];
-
 const CONFIDENCE_OPTIONS: Array<{ value: ConfidenceLevel; color: string; label: string }> = [
-  { value: 'none', color: '#9CA3AF', label: 'Not set' },
-  { value: 'red', color: '#E11D48', label: 'Need help' },
-  { value: 'amber', color: '#F59E0B', label: 'Unsure' },
   { value: 'green', color: '#22C55E', label: 'Got it' },
+  { value: 'amber', color: '#F59E0B', label: 'Unsure' },
+  { value: 'red', color: '#E11D48', label: 'Need help' },
+  { value: 'none', color: '#9CA3AF', label: 'Not set' },
 ];
 
 const CONFIDENCE_COLORS: Record<ConfidenceLevel, string> = {
@@ -84,6 +86,10 @@ const CONFIDENCE_COLORS: Record<ConfidenceLevel, string> = {
   green: '#22C55E',
 };
 
+type Panel = 'shapes' | 'ink' | 'page' | 'confidence' | 'more';
+
+const isShapeTool = (tool: ToolType) => SHAPE_OPTIONS.some(option => option.tool === tool);
+
 function Toolbar({
   currentColor,
   currentThickness,
@@ -91,6 +97,8 @@ function Toolbar({
   currentConfidence,
   currentBackground,
   currentPaperColor,
+  prefs,
+  onPrefsChange,
   onColorChange,
   onThicknessChange,
   onToolChange,
@@ -103,207 +111,383 @@ function Toolbar({
   canUndo,
   canRedo,
 }: ToolbarProps) {
-  const [isPanelOpen, setIsPanelOpen] = useState(false);
-  const [isConfidenceOpen, setIsConfidenceOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<{ panel: Panel; top: number } | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [lastShape, setLastShape] = useState<ToolType>(isShapeTool(currentTool) ? currentTool : 'line');
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  const ActiveToolIcon = TOOL_OPTIONS.find(t => t.tool === currentTool)?.Icon ?? PenIcon;
+  useEffect(() => {
+    if (isShapeTool(currentTool)) setLastShape(currentTool);
+  }, [currentTool]);
 
-  const handleClearConfirm = () => {
-    onClear();
-    setShowClearConfirm(false);
+  // Close a panel on a tap anywhere else (including starting to draw) or Escape.
+  useEffect(() => {
+    if (!openPanel) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (rootRef.current?.contains(e.target as Node)) return;
+      setOpenPanel(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpenPanel(null);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openPanel]);
+
+  const togglePanel = (panel: Panel, button: HTMLButtonElement) => {
+    triggerRef.current = button;
+    setOpenPanel(current => (current?.panel === panel ? null : { panel, top: button.offsetTop }));
   };
 
-  const selectConfidence = (level: ConfidenceLevel) => {
-    onConfidenceChange(level);
-    setIsConfidenceOpen(false);
-  };
+  const closePanel = () => setOpenPanel(null);
+
+  const panelTrigger = (panel: Panel) => ({
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': openPanel?.panel === panel,
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => togglePanel(panel, e.currentTarget),
+  });
+
+  const ShapeIcon = SHAPE_OPTIONS.find(option => option.tool === lastShape)?.Icon ?? ShapesIcon;
+  const ink = INK_COLORS.find(c => c.hex === currentColor);
+  const paper = paperFor(currentPaperColor);
+  const CollapseIcon = prefs.leftHanded ? ChevronRightIcon : ChevronLeftIcon;
+  const ExpandIcon = prefs.leftHanded ? ChevronLeftIcon : ChevronRightIcon;
+  const activeToolLabel =
+    currentTool === 'pen' ? 'Pen' : currentTool === 'eraser' ? 'Eraser'
+      : SHAPE_OPTIONS.find(option => option.tool === currentTool)?.label ?? 'Pen';
+  const ActiveIcon =
+    currentTool === 'pen' ? PenIcon : currentTool === 'eraser' ? EraserIcon
+      : SHAPE_OPTIONS.find(option => option.tool === currentTool)?.Icon ?? PenIcon;
+
+  const confidenceLabel = CONFIDENCE_OPTIONS.find(option => option.value === currentConfidence)?.label ?? 'Not set';
 
   return (
-    <>
-      {/* Top-left: tool toggle + slide-out panel */}
-      <div className="wp-tool-dock">
-        <button
-          type="button"
-          className="wp-circle-btn wp-tool-toggle"
-          onClick={() => setIsPanelOpen(open => !open)}
-          aria-label={isPanelOpen ? 'Close tools' : 'Open tools'}
-          aria-expanded={isPanelOpen}
-        >
-          {isPanelOpen ? <CloseIcon size={26} /> : <ActiveToolIcon size={28} />}
-        </button>
+    <div
+      ref={rootRef}
+      className={`wp-chrome ${prefs.leftHanded ? 'left-handed' : ''}`}
+    >
+      {/* Tool rail on the leading edge (trailing edge when left-handed) */}
+      <div className="wp-rail-dock">
+        {prefs.railCollapsed ? (
+          <button
+            type="button"
+            className="wp-glass wp-rail-collapsed"
+            onClick={() => onPrefsChange({ railCollapsed: false })}
+            aria-label={`Show tools (${activeToolLabel}, ${ink?.name ?? 'colour'})`}
+          >
+            <ActiveIcon size={22} />
+            <span className="wp-rail-collapsed-ink" style={{ backgroundColor: currentColor }} />
+            <ExpandIcon size={16} />
+          </button>
+        ) : (
+          <nav className="wp-glass wp-rail" aria-label="Drawing tools">
+            <RailButton label="Pen" pressed={currentTool === 'pen'} onClick={() => { onToolChange('pen'); closePanel(); }}>
+              <PenIcon size={22} />
+            </RailButton>
+            <RailButton label="Eraser" pressed={currentTool === 'eraser'} onClick={() => { onToolChange('eraser'); closePanel(); }}>
+              <EraserIcon size={22} />
+            </RailButton>
+            <RailButton
+              label="Shapes"
+              pressed={isShapeTool(currentTool)}
+              {...panelTrigger('shapes')}
+            >
+              <ShapeIcon size={22} />
+            </RailButton>
 
-        {isPanelOpen && (
-          <div className="wp-glass wp-tool-panel" role="dialog" aria-label="Drawing tools">
-            <section className="wp-panel-section">
-              <h3 className="wp-panel-label">Draw</h3>
-              <div className="wp-tool-grid">
-                {TOOL_OPTIONS.map(({ tool, Icon, label }) => (
-                  <button
-                    type="button"
-                    key={tool}
-                    className={`wp-tool-tile ${currentTool === tool ? 'active' : ''}`}
-                    onClick={() => onToolChange(tool)}
-                    title={label}
-                  >
-                    <Icon size={22} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
+            <span className="wp-rail-divider" aria-hidden="true" />
 
-            <section className="wp-panel-section">
-              <h3 className="wp-panel-label">Paper style</h3>
-              <div className="wp-pill-grid two">
-                {BACKGROUND_OPTIONS.map(({ value, Icon, label }) => (
-                  <button
-                    type="button"
-                    key={value}
-                    className={`wp-pill ${currentBackground === value ? 'active' : ''}`}
-                    onClick={() => onBackgroundChange(value)}
-                  >
-                    <Icon size={18} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
+            <RailButton label={`Colour and size: ${ink?.name ?? 'custom'}`} {...panelTrigger('ink')}>
+              <span
+                className="wp-ink-preview"
+                style={{ backgroundColor: currentColor, width: 12 + currentThickness * 1.2, height: 12 + currentThickness * 1.2 }}
+              />
+            </RailButton>
 
-            <section className="wp-panel-section">
-              <h3 className="wp-panel-label">Paper colour</h3>
-              <div className="wp-pill-grid two">
-                {PAPER_OPTIONS.map(({ value, color, label }) => (
-                  <button
-                    type="button"
-                    key={value}
-                    className={`wp-pill ${currentPaperColor === value ? 'active' : ''}`}
-                    onClick={() => onPaperColorChange(value)}
-                  >
-                    <span className="wp-paper-dot" style={{ backgroundColor: color }} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
+            <span className="wp-rail-divider" aria-hidden="true" />
 
-            <section className="wp-panel-section">
-              <h3 className="wp-panel-label">Colour</h3>
-              <div className="wp-swatch-row">
-                {COLORS.map(({ name, hex }) => (
-                  <button
-                    type="button"
-                    key={hex}
-                    className={`wp-swatch ${currentColor === hex ? 'active' : ''}`}
-                    style={{ backgroundColor: hex }}
-                    onClick={() => onColorChange(hex)}
-                    title={name}
-                    aria-label={name}
-                  />
-                ))}
-              </div>
-            </section>
+            <RailButton label="Undo" onClick={onUndo} disabled={!canUndo}>
+              <UndoIcon size={22} />
+            </RailButton>
+            <RailButton label="Redo" onClick={onRedo} disabled={!canRedo}>
+              <RedoIcon size={22} />
+            </RailButton>
 
-            <section className="wp-panel-section">
-              <h3 className="wp-panel-label">Size</h3>
-              <div className="wp-size-row">
-                {THICKNESSES.map(thickness => (
-                  <button
-                    type="button"
-                    key={thickness}
-                    className={`wp-size-btn ${currentThickness === thickness ? 'active' : ''}`}
-                    onClick={() => onThicknessChange(thickness)}
-                    aria-label={`Size ${thickness}`}
-                  >
-                    <span className="wp-size-dot" style={{ width: thickness * 2, height: thickness * 2 }} />
-                  </button>
-                ))}
-              </div>
-            </section>
+            <span className="wp-rail-divider" aria-hidden="true" />
 
-            <section className="wp-panel-section">
-              <div className="wp-action-row">
-                <button type="button" className="wp-btn" onClick={onUndo} disabled={!canUndo}>
-                  <UndoIcon size={18} /> Undo
+            <RailButton label={`Page: ${paper.label}`} {...panelTrigger('page')}>
+              <span className="wp-page-preview" style={{ backgroundColor: paper.fill }}>
+                <PageIcon size={20} />
+              </span>
+            </RailButton>
+            <RailButton label="Hide tools" onClick={() => { closePanel(); onPrefsChange({ railCollapsed: true }); }}>
+              <CollapseIcon size={18} />
+            </RailButton>
+          </nav>
+        )}
+
+        {openPanel?.panel === 'shapes' && (
+          <Popover label="Shapes" top={openPanel.top} className="wp-shapes-panel">
+            <div className="wp-shape-grid">
+              {SHAPE_OPTIONS.map(({ tool, Icon, label }) => (
+                <button
+                  type="button"
+                  key={tool}
+                  className={`wp-option-tile ${currentTool === tool ? 'active' : ''}`}
+                  aria-pressed={currentTool === tool}
+                  onClick={() => { onToolChange(tool); closePanel(); }}
+                >
+                  <Icon size={24} />
+                  <span>{label}</span>
                 </button>
-                <button type="button" className="wp-btn" onClick={onRedo} disabled={!canRedo}>
-                  <RedoIcon size={18} /> Redo
-                </button>
-              </div>
-              <button
-                type="button"
-                className="wp-btn danger full"
-                onClick={() => setShowClearConfirm(true)}
-                disabled={!canUndo}
-              >
-                <TrashIcon size={18} /> Clear
-              </button>
-            </section>
+              ))}
+            </div>
+          </Popover>
+        )}
 
-            <p className="wp-panel-version">WhitePad {formatVersion()}</p>
-          </div>
+        {openPanel?.panel === 'ink' && (
+          <Popover label="Colour and size" top={openPanel.top} className="wp-ink-panel">
+            <h3 className="wp-panel-label">Colour</h3>
+            <div className="wp-swatch-row" role="group" aria-label="Colour">
+              {INK_COLORS.map(({ name, hex }) => (
+                <button
+                  type="button"
+                  key={hex}
+                  className={`wp-swatch ${currentColor === hex ? 'active' : ''}`}
+                  style={{ backgroundColor: hex }}
+                  onClick={() => onColorChange(hex)}
+                  title={name}
+                  aria-label={name}
+                  aria-pressed={currentColor === hex}
+                />
+              ))}
+            </div>
+            <h3 className="wp-panel-label">Size</h3>
+            <div className="wp-size-row" role="group" aria-label="Size">
+              {THICKNESSES.map(({ value, label }) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={`wp-size-btn ${currentThickness === value ? 'active' : ''}`}
+                  onClick={() => onThicknessChange(value)}
+                  aria-label={label}
+                  aria-pressed={currentThickness === value}
+                  title={label}
+                >
+                  <span className="wp-size-dot" style={{ width: value * 2, height: value * 2, backgroundColor: currentColor }} />
+                </button>
+              ))}
+            </div>
+          </Popover>
+        )}
+
+        {openPanel?.panel === 'page' && (
+          <Popover label="Page" top={openPanel.top} className="wp-page-panel">
+            <h3 className="wp-panel-label">Paper</h3>
+            <div className="wp-background-row" role="group" aria-label="Paper style">
+              {BACKGROUND_OPTIONS.map(({ value, Icon, label }) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={`wp-option-tile ${currentBackground === value ? 'active' : ''}`}
+                  aria-pressed={currentBackground === value}
+                  onClick={() => onBackgroundChange(value)}
+                >
+                  <Icon size={22} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <h3 className="wp-panel-label">Colour</h3>
+            <div className="wp-paper-grid" role="group" aria-label="Paper colour">
+              {PAPER_OPTIONS.map(option => (
+                <button
+                  type="button"
+                  key={option.value}
+                  className={`wp-paper-option ${currentPaperColor === option.value ? 'active' : ''}`}
+                  aria-pressed={currentPaperColor === option.value}
+                  onClick={() => onPaperColorChange(option.value)}
+                >
+                  <span className="wp-paper-swatch" style={{ backgroundColor: option.fill }}>
+                    {currentPaperColor === option.value && <CheckIcon size={16} />}
+                  </span>
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+          </Popover>
         )}
       </div>
 
-      {/* Bottom-right: clear + confidence cluster */}
-      <div className="wp-action-dock">
-        {isConfidenceOpen && (
-          <div className="wp-glass wp-confidence-panel" role="dialog" aria-label="Confidence">
+      {/* Confidence and more, in the opposite top corner */}
+      <div className="wp-corner-dock">
+        <button
+          type="button"
+          className="wp-glass wp-round-btn wp-confidence-toggle"
+          aria-label={`How are you feeling? ${confidenceLabel}`}
+          {...panelTrigger('confidence')}
+        >
+          <span className="wp-confidence-light" style={{ backgroundColor: CONFIDENCE_COLORS[currentConfidence] }}>
+            {currentConfidence === 'none' && <QuestionIcon size={16} />}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="wp-glass wp-round-btn"
+          aria-label="More"
+          {...panelTrigger('more')}
+        >
+          <MoreIcon size={22} />
+        </button>
+
+        {openPanel?.panel === 'confidence' && (
+          <Popover label="How are you feeling?" className="wp-corner-panel">
             <h3 className="wp-panel-label">How are you feeling?</h3>
             {CONFIDENCE_OPTIONS.map(({ value, color, label }) => (
               <button
                 type="button"
                 key={value}
-                className={`wp-confidence-option ${currentConfidence === value ? 'active' : ''}`}
-                onClick={() => selectConfidence(value)}
+                className={`wp-menu-row ${currentConfidence === value ? 'active' : ''}`}
+                aria-pressed={currentConfidence === value}
+                onClick={() => { onConfidenceChange(value); closePanel(); }}
               >
                 <span className="wp-confidence-dot" style={{ backgroundColor: color }} />
-                <span className="wp-confidence-text">{label}</span>
+                <span className="wp-menu-text">{label}</span>
                 {currentConfidence === value && <CheckIcon size={16} />}
               </button>
             ))}
-          </div>
+          </Popover>
         )}
 
-        <div className="wp-dock-row">
-          <button
-            type="button"
-            className="wp-circle-btn danger"
-            onClick={() => setShowClearConfirm(true)}
-            disabled={!canUndo}
-            aria-label="Clear board"
-          >
-            <TrashIcon />
-          </button>
-          <button
-            type="button"
-            className="wp-circle-btn wp-confidence-toggle"
-            style={{ backgroundColor: CONFIDENCE_COLORS[currentConfidence] }}
-            onClick={() => setIsConfidenceOpen(open => !open)}
-            aria-label="Set confidence"
-          >
-            {currentConfidence === 'none' ? <QuestionIcon /> : <span className="wp-confidence-tick" />}
-          </button>
-        </div>
+        {openPanel?.panel === 'more' && (
+          <Popover label="More" className="wp-corner-panel">
+            <button
+              type="button"
+              className="wp-menu-row danger"
+              disabled={!canUndo}
+              onClick={() => { closePanel(); setShowClearConfirm(true); }}
+            >
+              <TrashIcon size={18} />
+              <span className="wp-menu-text">Clear board</span>
+            </button>
+            <span className="wp-menu-divider" aria-hidden="true" />
+            <Toggle
+              label="Left-handed layout"
+              hint="Tools on the right"
+              checked={prefs.leftHanded}
+              onChange={value => onPrefsChange({ leftHanded: value })}
+            />
+            <Toggle
+              label="Fade tools while drawing"
+              checked={prefs.fadeWhileDrawing}
+              onChange={value => onPrefsChange({ fadeWhileDrawing: value })}
+            />
+            <p className="wp-panel-version">WhitePad {formatVersion()}</p>
+          </Popover>
+        )}
       </div>
 
       {showClearConfirm && (
         <div className="modal-overlay">
-          <div className="modal">
-            <h3>Clear Board?</h3>
-            <p>This will erase all your work. Are you sure?</p>
+          <div className="modal" role="alertdialog" aria-labelledby="clear-board-title">
+            <h3 id="clear-board-title">Clear your board?</h3>
+            <p>This removes your drawing here and on your teacher's screen.</p>
             <div className="modal-buttons">
-              <button className="button danger" onClick={handleClearConfirm}>
-                Yes, Clear
+              <button className="button danger" onClick={() => { onClear(); setShowClearConfirm(false); }}>
+                Clear
               </button>
-              <button className="button" onClick={() => setShowClearConfirm(false)}>
+              <button className="button" onClick={() => setShowClearConfirm(false)} autoFocus>
                 Cancel
               </button>
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
+  );
+}
+
+interface RailButtonProps {
+  label: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  'aria-haspopup'?: 'dialog';
+  'aria-expanded'?: boolean;
+}
+
+function RailButton({ label, pressed, disabled, children, onClick, ...aria }: RailButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`wp-rail-btn ${pressed ? 'active' : ''}`}
+      aria-label={label}
+      aria-pressed={aria['aria-haspopup'] ? undefined : pressed}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      {...aria}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Popover({ label, top, className, children }: { label: string; top?: number; className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+
+  // Opened beside its button, but moved up or down to stay on screen. Uses
+  // layout sizes, not getBoundingClientRect, which the opening animation scales.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const dock = el?.offsetParent;
+    if (!el || !dock || top === undefined) return;
+    const margin = 12;
+    const naturalTop = dock.getBoundingClientRect().top + top;
+    const naturalBottom = naturalTop + el.offsetHeight;
+    let next = 0;
+    if (naturalBottom > window.innerHeight - margin) next = window.innerHeight - margin - naturalBottom;
+    if (naturalTop + next < margin) next = margin - naturalTop;
+    setShift(next);
+  }, [top]);
+
+  return (
+    <div
+      ref={ref}
+      className={`wp-glass wp-popover ${className ?? ''}`}
+      role="dialog"
+      aria-label={label}
+      style={top === undefined ? undefined : { top: top + shift }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className="wp-menu-row wp-toggle-row"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="wp-menu-text">
+        {label}
+        {hint && <span className="wp-menu-hint">{hint}</span>}
+      </span>
+      <span className={`wp-switch ${checked ? 'on' : ''}`} aria-hidden="true" />
+    </button>
   );
 }
 

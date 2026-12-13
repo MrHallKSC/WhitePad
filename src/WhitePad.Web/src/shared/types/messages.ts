@@ -2,7 +2,7 @@
 import type { RoomSettings } from './room';
 
 export type BackgroundType = 'none' | 'dotted' | 'lined' | 'squares';
-export type PaperColor = 'white' | 'buff';
+export type PaperColor = 'white' | 'buff' | 'yellow' | 'blue' | 'green' | 'pink' | 'lilac' | 'grey';
 
 export interface StrokePoint {
   x: number;

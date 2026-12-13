@@ -165,3 +165,48 @@ export const BgSquaresIcon = (p: IconProps) => (
     <line x1="3" y1="15" x2="21" y2="15" strokeWidth={1.4} />
   </Svg>
 );
+
+export const ShapesIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="12" width="9" height="9" rx="1.5" />
+    <circle cx="16.5" cy="7.5" r="4.5" />
+  </Svg>
+);
+
+export const PageIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 3h8l4 4v14H6z" />
+    <path d="M14 3v4h4" />
+    <line x1="9" y1="12" x2="15" y2="12" />
+    <line x1="9" y1="16" x2="15" y2="16" />
+  </Svg>
+);
+
+export const MoreIcon = (p: IconProps) => (
+  <Svg {...p} >
+    <g strokeWidth={3}>
+      <line x1="6" y1="12" x2="6" y2="12" />
+      <line x1="12" y1="12" x2="12" y2="12" />
+      <line x1="18" y1="12" x2="18" y2="12" />
+    </g>
+  </Svg>
+);
+
+export const ChevronLeftIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M15 5l-7 7 7 7" />
+  </Svg>
+);
+
+export const ChevronRightIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 5l7 7-7 7" />
+  </Svg>
+);
+
+export const LockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Svg>
+);

@@ -38,9 +38,12 @@ teacher clear controls). Stage 4 has shipped:
 - Version numbers on teacher screens, student page and iPad app
 - Server status page (`/status`, totals only) and Docker health check (`/health`)
 - Connection check page (`/check`): reachability, WebSockets, round-trip time, report for IT
+- Student drawing screen redesign (web and iPad): tool rail that fades while drawing,
+  eight paper colours (visual-stress tints), left-handed layout, Pencil double-tap/squeeze.
+  The iPad app's CI saves simulator screenshots of it (`ipad-screenshots` artifact,
+  `WHITEPAD_DEMO` in `App/DemoMode.swift`)
 
-**Next**: real-iPad test session;
-touch-friendly toolbar and landscape tweaks after the device session; then
+**Next**: teacher dashboard redesign; real-iPad test session; then
 Stage 5 (freeze, spotlight, text mode).
 
 ### Running the application
@@ -222,8 +225,8 @@ Two version numbers (semantic versioning, MAJOR.MINOR.PATCH), not kept in sync:
 
 | App | Version lives in | Changelog | Shown on |
 |-----|------------------|-----------|----------|
-| Server + web app (`src/` except the iPad app, `Dockerfile`) | `VERSION` | `CHANGELOG.md` | Teacher screens (with build commit), student tools panel and join screen |
-| iPad app (`src/WhitePad.iPad/`) | `MARKETING_VERSION` in `WhitePad.iPad.xcodeproj` (every build configuration) | `src/WhitePad.iPad/CHANGELOG.md` | Tools panel and join screen |
+| Server + web app (`src/` except the iPad app, `Dockerfile`) | `VERSION` | `CHANGELOG.md` | Teacher screens (with build commit), student More (⋯) menu and join screen |
+| iPad app (`src/WhitePad.iPad/`) | `MARKETING_VERSION` in `WhitePad.iPad.xcodeproj` (every build configuration) | `src/WhitePad.iPad/CHANGELOG.md` | More (⋯) menu and join screen |
 
 Every PR that changes an app must bump that app's version and add a
 `## [x.y.z]` section to its changelog; a PR touching both bumps both. CI

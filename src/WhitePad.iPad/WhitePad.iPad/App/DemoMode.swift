@@ -1,0 +1,141 @@
+import Foundation
+
+/// Opens the app straight onto a sample board with no server, so CI can take
+/// simulator screenshots of the drawing screen (see .github/workflows/ipad.yml).
+/// Only used when the WHITEPAD_DEMO environment variable is set at launch,
+/// which an installed app never has.
+enum DemoScene: String, CaseIterable, Sendable {
+    /// Tools at rest.
+    case board
+    /// Colour and size panel open.
+    case ink
+    /// Page panel open (paper style and colour).
+    case page
+    /// Shapes panel open.
+    case shapes
+    /// Confidence menu open.
+    case confidence
+    /// A question from the teacher.
+    case question
+    /// Locked by the teacher.
+    case locked
+    /// Tool rail folded away.
+    case collapsed
+    /// Tools on the right.
+    case leftHanded = "left-handed"
+    /// Pen on the page: tools faded.
+    case inking
+
+    static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> DemoScene? {
+        environment["WHITEPAD_DEMO"].flatMap(DemoScene.init(rawValue:))
+    }
+
+    var question: String? {
+        self == .question ? "Sketch y = x² and mark where it crosses y = 4" : nil
+    }
+
+    var paperColor: PaperColor {
+        switch self {
+        case .page, .leftHanded: return .yellow
+        case .question: return .blue
+        default: return .white
+        }
+    }
+
+    var background: BackgroundType {
+        switch self {
+        case .page, .leftHanded, .question: return .squares
+        default: return .none
+        }
+    }
+}
+
+/// A hub client that goes nowhere: the demo board sends its strokes into it.
+@MainActor
+final class DemoHubClient: WhiteboardHubClientProtocol {
+    var onStudentLocked: ((StudentLocked) -> Void)?
+    var onQuestionChanged: ((QuestionChanged) -> Void)?
+    var onBoardCleared: ((BoardCleared) -> Void)?
+    var onKicked: (() -> Void)?
+    var onResyncRequested: (() -> Void)?
+    var onConnectionLost: (() -> Void)?
+
+    func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
+        throw WhitePadError.connectionFailed("Demo board: not connected.")
+    }
+
+    func resumeSession(roomId: String, joinToken: String, studentSessionToken: String) async throws -> JoinRoomResponse {
+        throw WhitePadError.connectionFailed("Demo board: not connected.")
+    }
+
+    func reconnect() async throws {}
+    func startListening() {}
+    func setAnswered(_ hasAnswered: Bool) async throws {}
+    func setConfidence(_ confidenceLevel: String) async throws {}
+    func sendStrokeBatch(_ batch: StrokeBatch) async throws {}
+    func sendShape(_ shape: WhiteboardShape) async throws {}
+    func undoStroke(_ strokeId: String) async throws {}
+    func clearBoard() async throws {}
+    func stop() {}
+}
+
+enum DemoBoard {
+    static let studentId = "demo-student"
+
+    @MainActor
+    static func session(for scene: DemoScene) -> StudentRoomSession {
+        let session = StudentRoomSession(
+            studentId: studentId,
+            displayName: "Ada",
+            joinLink: JoinLink(
+                serverBaseURL: URL(string: "https://example.invalid")!,
+                roomId: "demo",
+                joinToken: "demo",
+                sourceURL: nil
+            ),
+            isLocked: scene == .locked,
+            currentQuestion: scene.question,
+            hubClient: DemoHubClient()
+        )
+        if scene == .question || scene == .leftHanded {
+            session.confidenceLevel = .green
+        }
+        return session
+    }
+
+    /// A wave and a hand-written underline.
+    static func strokes(paperColor: PaperColor) -> [DrawingStroke] {
+        let wave = (0...40).map { index -> StrokePoint in
+            let t = Double(index) / 40
+            return StrokePoint(
+                x: 0.25 + t * 0.5,
+                y: 0.4 + sin(t * .pi * 3) * 0.07,
+                pressure: 0.35 + 0.3 * sin(t * .pi)
+            )
+        }
+        let underline = (0...20).map { index -> StrokePoint in
+            let t = Double(index) / 20
+            return StrokePoint(x: 0.3 + t * 0.4, y: 0.64 - sin(t * .pi) * 0.02, pressure: 0.5)
+        }
+        return [
+            DrawingStroke(id: "demo-wave", points: wave, color: "#000000", lineWidth: 4, paperColor: paperColor),
+            DrawingStroke(id: "demo-underline", points: underline, color: "#2563EB", lineWidth: 6, paperColor: paperColor),
+        ]
+    }
+
+    static func shapes(background: BackgroundType, paperColor: PaperColor) -> [WhiteboardShape] {
+        [
+            WhiteboardShape(
+                shapeId: "demo-arrow",
+                studentId: studentId,
+                type: .arrow,
+                points: [StrokePoint(x: 0.42, y: 0.8), StrokePoint(x: 0.6, y: 0.74)],
+                color: "#E11D48",
+                lineWidth: 6,
+                backgroundType: background,
+                paperColor: paperColor,
+                isComplete: true
+            ),
+        ]
+    }
+}
