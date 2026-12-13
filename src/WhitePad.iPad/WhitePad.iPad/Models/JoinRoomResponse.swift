@@ -11,6 +11,8 @@ struct JoinRoomResponse: Codable, Equatable {
     /// Server 0.16.0+: seconds left before Pens down takes effect
     /// (roomSettings.isFrozen is already true while it runs).
     var freezeCountdownSeconds: Int? = nil
+    /// Server 0.17.0+: the board the teacher is showing to the class, if any.
+    var spotlight: SpotlightChanged? = nil
     /// The room's current join token (server 0.9.0+); changes when the teacher makes a new join code.
     let joinToken: String?
     let error: String?

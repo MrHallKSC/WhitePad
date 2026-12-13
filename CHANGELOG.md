@@ -7,6 +7,25 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.17.0] - 2026-12-13
+
+### Added
+- Show to class (spotlight). "Show to class" on a tile's menu, or in the large
+  view, puts that student's board on every student's screen, live, as they
+  keep working (drawing or typed). Students see "Look at this answer"; the
+  teacher's banner has "Show name" to add the student's name, and "Stop
+  showing". Watching students can't draw or type meanwhile; their own boards
+  are untouched. The student being shown sees "Your board is on everyone's
+  screen". It survives refreshes, reconnects and server restarts, students who
+  join meanwhile see it too, and it ends if the student is removed.
+- Hub: `SetSpotlight(roomId, studentId, showName)`, `RequestSpotlightBoard`;
+  event `SpotlightChanged`. Join and resume responses carry `spotlight`.
+  The server still stores no boards: the shown student's board messages are
+  passed on to the other students while it is shown.
+
+### Changed
+- `AGENTS.md` brought up to date: it is now a copy of `CLAUDE.md`.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

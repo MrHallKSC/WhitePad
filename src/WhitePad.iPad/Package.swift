@@ -27,6 +27,7 @@ let appSources = [
     "WhitePad.iPad/Models/JoinRoomResponse.swift",
     "WhitePad.iPad/Models/RoomSettings.swift",
     "WhitePad.iPad/Models/SchoolSignIn.swift",
+    "WhitePad.iPad/Models/SpotlightBoard.swift",
     "WhitePad.iPad/Models/StudentRoomSession.swift",
     "WhitePad.iPad/Models/StrokeGeometry.swift",
     "WhitePad.iPad/Models/TouchArbiter.swift",

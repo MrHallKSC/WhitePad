@@ -31,6 +31,12 @@ enum DemoScene: String, CaseIterable, Sendable {
     case countdown
     /// Pens down, while typing: the answer stays readable.
     case pensDown = "pens-down"
+    /// The teacher is showing a classmate's board to the class.
+    case spotlight
+    /// The first join screen (paste the link).
+    case join
+    /// The second join screen (type your name), sign-in off.
+    case joinName = "join-name"
 
     static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> DemoScene? {
         environment["WHITEPAD_DEMO"].flatMap(DemoScene.init(rawValue:))
@@ -39,6 +45,15 @@ enum DemoScene: String, CaseIterable, Sendable {
     var question: String? {
         self == .question ? "Sketch y = x² and mark where it crosses y = 4" : nil
     }
+
+    /// The link the join-name scene opens. The server can't exist (.invalid),
+    /// so the sign-in check fails at once and the name form shows.
+    static let joinLink = JoinLink(
+        serverBaseURL: URL(string: "https://whitepad.invalid")!,
+        roomId: "demo-room",
+        joinToken: "demo-token",
+        sourceURL: nil
+    )
 
     /// Scenes that show a typed answer.
     var isTyping: Bool { self == .typing || self == .pensDown }
@@ -70,6 +85,8 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     var onKicked: (() -> Void)?
     var onResyncRequested: (() -> Void)?
     var onRoomFrozen: ((RoomFrozen) -> Void)?
+    var onSpotlightChanged: ((SpotlightChanged) -> Void)?
+    var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
@@ -90,6 +107,7 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     func clearBoard() async throws {}
     func setInputMode(_ inputMode: String) async throws {}
     func sendText(_ text: String) async throws {}
+    func requestSpotlightBoard() async throws {}
     func stop() {}
 }
 
@@ -125,6 +143,17 @@ enum DemoBoard {
                 hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true, countdownSeconds: 60))
             case .pensDown:
                 hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true))
+            case .spotlight:
+                let classmate = "demo-classmate"
+                hubClient.onSpotlightChanged?(SpotlightChanged(studentId: classmate, displayName: "Ben", showName: true))
+                for stroke in DemoBoard.strokes(paperColor: .blue) {
+                    for batch in BoardReplay.strokeBatches(for: stroke, studentId: classmate, background: .squares) {
+                        hubClient.onClassmateBoard?(ClassmateBoardMessage(studentId: classmate, change: .stroke(batch)))
+                    }
+                }
+                for shape in DemoBoard.shapes(background: .squares, paperColor: .blue) {
+                    hubClient.onClassmateBoard?(ClassmateBoardMessage(studentId: classmate, change: .shape(shape)))
+                }
             default:
                 break
             }

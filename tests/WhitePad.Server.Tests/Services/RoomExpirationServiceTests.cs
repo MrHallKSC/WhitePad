@@ -178,6 +178,7 @@ public class RoomExpirationServiceTests
             public Task ReceiveText(TextUpdate update) => Task.CompletedTask;
             public Task StudentInputModeChanged(StudentInputModeChanged message) => Task.CompletedTask;
             public Task RoomFrozen(RoomFrozen message) => Task.CompletedTask;
+            public Task SpotlightChanged(SpotlightChanged message) => Task.CompletedTask;
             public Task ReceiveStrokeBatch(StrokeBatch batch) => Task.CompletedTask;
             public Task ReceiveShape(ShapeDrawn shape) => Task.CompletedTask;
             public Task ConfidenceChanged(ConfidenceChanged message) => Task.CompletedTask;

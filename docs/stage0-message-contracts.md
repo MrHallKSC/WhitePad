@@ -385,6 +385,45 @@ connection.on('RoomFrozen', (message: RoomFrozen) => {
 
 ---
 
+### SetSpotlight / SpotlightChanged ("Show to class") (built in 0.17.0)
+
+**Show one student's board, live, on every student's screen.**
+
+**Hub Methods:**
+```csharp
+// Teacher: studentId null stops showing. showName: students see whose board it is.
+public async Task SetSpotlight(string roomId, string? studentId, bool showName)
+
+// Student: "send me the board being shown" (after joining or reconnecting).
+public async Task RequestSpotlightBoard()
+```
+
+**Client Handler (Students and Teacher):**
+```typescript
+interface SpotlightChanged {
+  studentId: string | null;    // null = nothing shown
+  displayName: string | null;  // students get it only when showName is on
+  showName: boolean;
+}
+connection.on('SpotlightChanged', (message: SpotlightChanged) => {
+  // Students: show the board full screen (no drawing or typing meanwhile);
+  // the student being shown sees "Your board is on everyone's screen"
+});
+```
+
+**Notes:**
+- Kept in `Room.SpotlightStudentId` / `SpotlightShowName` (saved with the
+  room). Join and resume responses carry `spotlight`; a teacher (re)joining is
+  sent `SpotlightChanged`.
+- No board is stored: the server asks the shown student to replay
+  (`ResyncRequested`), and while they are shown it also sends their board
+  messages (`ReceiveStrokeBatch`, `ReceiveShape`, `StrokeUndone`,
+  `BoardCleared`, `ReceiveText`, `StudentInputModeChanged`) to the other
+  students. A student who joins or reconnects calls `RequestSpotlightBoard`.
+- Kicking the student, or them leaving for good, stops the spotlight.
+
+---
+
 ### ClearAll (Teacher â†’ Server â†’ Students)
 
 **Clear all student boards.**
@@ -857,6 +896,7 @@ connection.onclose((error) => {
 | `ClearBoard` | Server â†’ Client | Server | Student(s) | Clear board command |
 | `SetLock` | Client â†’ Server â†’ Client | Teacher | Students | Lock/unlock input |
 | `SetFreeze` / `RoomFrozen` | Client â†’ Server â†’ Client | Teacher | Students | Pens down (optional countdown) |
+| `SetSpotlight` / `SpotlightChanged` | Client â†’ Server â†’ Client | Teacher | Students | Show one board to the class |
 | `KickParticipant` | Client â†’ Server â†’ Client | Teacher | Student | Disconnect student |
 | `RotateJoinToken` | Client â†’ Server | Teacher | Server | Generate new token |
 | `CreateRoom` | Client â†’ Server | Teacher | Server | Create new room |

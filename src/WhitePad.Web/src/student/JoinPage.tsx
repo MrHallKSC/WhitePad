@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { spotlightFrom, type Spotlight } from './hooks/useSpotlight';
 import { pensDownFromJoin, type PensDownState } from '../shared/pensDown';
 import { HubConnection } from '@microsoft/signalr';
 import { JoinRoomResponse } from '../shared/types/messages';
@@ -33,6 +34,7 @@ interface JoinPageProps {
     displayName: string;
     isLocked: boolean;
     pensDown?: PensDownState;
+    spotlight?: Spotlight | null;
     currentQuestion: string | null;
     joinToken?: string | null;
   }) => void;
@@ -83,6 +85,7 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
         displayName: response.displayName!,
         isLocked: response.isLocked ?? false,
         pensDown: pensDownFromJoin(response),
+        spotlight: spotlightFrom(response.spotlight),
         currentQuestion: response.currentQuestion ?? null,
         joinToken: response.joinToken,
       });

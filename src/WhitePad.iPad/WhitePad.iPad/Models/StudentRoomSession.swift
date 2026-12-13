@@ -34,6 +34,10 @@ final class StudentRoomSession: ObservableObject {
     @Published private(set) var inputMode: InputMode = .draw
     /// The typed answer (kept when switching back to drawing).
     @Published private(set) var text = ""
+    /// The board the teacher is showing to the class (maybe this student's own).
+    @Published private(set) var spotlight: Spotlight?
+    /// That board, built from the messages forwarded while it is shown.
+    @Published private(set) var spotlightBoard = SpotlightBoard()
     @Published var currentQuestion: String?
     @Published var hasAnswered = false
     @Published var confidenceLevel: ConfidenceLevel = .none
@@ -58,6 +62,7 @@ final class StudentRoomSession: ObservableObject {
         studentSessionToken: String? = nil,
         isFrozen: Bool = false,
         freezeCountdownSeconds: Int = 0,
+        spotlight: SpotlightChanged? = nil,
         sleep: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         },
@@ -77,10 +82,21 @@ final class StudentRoomSession: ObservableObject {
 
         wireHubEvents()
         applyPensDown(isFrozen: isFrozen, countdownSeconds: freezeCountdownSeconds)
+        applySpotlight(spotlight, fetchBoard: true)
     }
 
-    /// Locked (this student or everyone) or pens down: no drawing or typing.
-    var isInputBlocked: Bool { isLocked || isPensDown }
+    /// Watching a classmate's board that the teacher is showing to the class.
+    var isWatchingSpotlight: Bool {
+        guard let spotlight else { return false }
+        return spotlight.studentId != studentId
+    }
+
+    /// This student's board is the one on everyone's screen.
+    var isOwnBoardSpotlighted: Bool { spotlight?.studentId == studentId }
+
+    /// Locked (this student or everyone), pens down, or watching a classmate's
+    /// board on screen: no drawing or typing.
+    var isInputBlocked: Bool { isLocked || isPensDown || isWatchingSpotlight }
 
     /// Builds the session from a successful join response.
     static func make(
@@ -106,7 +122,8 @@ final class StudentRoomSession: ObservableObject {
             hubClient: hubClient,
             studentSessionToken: response.studentSessionToken,
             isFrozen: response.roomSettings?.isFrozen ?? false,
-            freezeCountdownSeconds: response.freezeCountdownSeconds ?? 0
+            freezeCountdownSeconds: response.freezeCountdownSeconds ?? 0,
+            spotlight: response.spotlight
         )
     }
 
@@ -173,6 +190,8 @@ final class StudentRoomSession: ObservableObject {
                 hasAnswered = false
             }
             hubClient.startListening()
+            // Board messages sent while offline were lost: fetch the board on screen again.
+            applySpotlight(response.spotlight, fetchBoard: true)
 
             if !isSameStudent {
                 // A new seat starts blank on the teacher's side: send our state again.
@@ -358,6 +377,31 @@ final class StudentRoomSession: ObservableObject {
         }
     }
 
+    // MARK: - Spotlight
+
+    /// Follows the board the teacher is showing. A new board starts blank and
+    /// fills in as its student replays it; fetchBoard asks for that replay
+    /// (needed after joining or reconnecting, not when the teacher starts it,
+    /// as the server asks for it then).
+    private func applySpotlight(_ message: SpotlightChanged?, fetchBoard: Bool) {
+        let next = Spotlight(message)
+        if next?.studentId != spotlight?.studentId {
+            spotlightBoard = SpotlightBoard()
+        }
+        spotlight = next
+
+        if fetchBoard, let next, next.studentId != studentId {
+            Task { [weak self] in
+                try? await self?.hubClient.requestSpotlightBoard()
+            }
+        }
+    }
+
+    private func applyClassmateBoard(_ message: ClassmateBoardMessage) {
+        guard let spotlight, message.studentId == spotlight.studentId, spotlight.studentId != studentId else { return }
+        spotlightBoard.apply(message.change)
+    }
+
     // MARK: - Pens down
 
     /// Follows the teacher's Pens down. With a countdown the student can carry
@@ -401,13 +445,26 @@ final class StudentRoomSession: ObservableObject {
         }
 
         hubClient.onBoardCleared = { [weak self] message in
-            guard let self, message.studentId == self.studentId else { return }
+            guard let self else { return }
+            if message.studentId == self.spotlight?.studentId, message.studentId != self.studentId {
+                self.spotlightBoard.apply(.clear)
+                return
+            }
+            guard message.studentId == self.studentId else { return }
             // The teacher cleared this board: the drawing and the typed answer.
             self.textSendTask?.cancel()
             self.textSendTask = nil
             self.text = ""
             self.lastSentText = ""
             self.boardClearRevision += 1
+        }
+
+        hubClient.onSpotlightChanged = { [weak self] message in
+            self?.applySpotlight(message, fetchBoard: false)
+        }
+
+        hubClient.onClassmateBoard = { [weak self] message in
+            self?.applyClassmateBoard(message)
         }
 
         hubClient.onRoomFrozen = { [weak self] message in

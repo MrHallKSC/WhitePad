@@ -217,6 +217,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             Question = room.CurrentQuestion
         });
 
+        await Clients.Caller.SpotlightChanged(ToSpotlightChanged(room, forTeacher: true));
         await Clients.Caller.RoomFrozen(new RoomFrozen
         {
             IsFrozen = room.Settings.IsFrozen,
@@ -296,6 +297,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
             FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
+            Spotlight = room.SpotlightStudentId == null ? null : ToSpotlightChanged(room, forTeacher: false),
             JoinToken = room.JoinToken
         };
     }
@@ -339,6 +341,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
             FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
+            Spotlight = room.SpotlightStudentId == null ? null : ToSpotlightChanged(room, forTeacher: false),
             JoinToken = room.JoinToken
         };
     }
@@ -369,8 +372,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         // Keep the room alive against the expiration sweep while drawing.
         room.LastActivityAt = DateTime.UtcNow;
 
-        // Send to teacher only
+        // Send to the teacher (and the class, while this board is spotlighted)
         await Clients.Group(TeacherGroup(room.RoomId)).ReceiveStrokeBatch(batch);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveStrokeBatch(batch);
     }
 
     // Student sends shape
@@ -396,8 +400,9 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         var shapeDrawn = ToShapeDrawn(shape);
 
-        // Send to teacher only
+        // Send to the teacher (and the class, while this board is spotlighted)
         await Clients.Group(TeacherGroup(room.RoomId)).ReceiveShape(shapeDrawn);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveShape(shapeDrawn);
     }
 
     // Student switches between drawing and typing their answer.
@@ -413,11 +418,13 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         if (room == null || student == null) return;
 
         student.InputMode = inputMode;
-        await Clients.Group(TeacherGroup(room.RoomId)).StudentInputModeChanged(new StudentInputModeChanged
+        var message = new StudentInputModeChanged
         {
             StudentId = student.StudentId,
             InputMode = inputMode
-        });
+        };
+        await Clients.Group(TeacherGroup(room.RoomId)).StudentInputModeChanged(message);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.StudentInputModeChanged(message);
     }
 
     // Student's typed answer (the whole text). Not kept on the server: like the
@@ -432,11 +439,13 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             text = text[..MaxTextLength];
 
         room.LastActivityAt = DateTime.UtcNow;
-        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveText(new TextUpdate
+        var update = new TextUpdate
         {
             StudentId = student.StudentId,
             Text = text
-        });
+        };
+        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveText(update);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveText(update);
     }
 
     // Student sets confidence level
@@ -501,6 +510,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         };
 
         await Clients.Group(TeacherGroup(room.RoomId)).StrokeUndone(message);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.StrokeUndone(message);
     }
 
     // Student clears their board
@@ -526,6 +536,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         };
 
         await Clients.Group(TeacherGroup(room.RoomId)).BoardCleared(message);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.BoardCleared(message);
     }
 
     // Teacher locks individual student
@@ -654,6 +665,53 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         {
             await Clients.Client(connectionId).Kicked();
         }
+
+        await EndSpotlightIfShowingAsync(Clients, room, studentId);
+    }
+
+    // Teacher shows one student's board on every student's screen (studentId
+    // null ends it). The board isn't kept here: the student is asked to replay
+    // it, and while it is shown their board messages go to the class as well.
+    public async Task SetSpotlight(string roomId, string? studentId, bool showName)
+    {
+        var room = await GetAuthorizedTeacherRoomAsync(roomId);
+        if (room == null) return;
+
+        Student? student = null;
+        if (!string.IsNullOrEmpty(studentId))
+        {
+            student = room.FindParticipant(s => s.StudentId == studentId);
+            if (student == null)
+            {
+                _logger.LogWarning("Spotlight: student not found: {StudentId}", studentId);
+                return;
+            }
+        }
+
+        _logger.LogInformation("Teacher {Action} spotlight in room {RoomId}", student == null ? "ended" : "set", roomId);
+        room.SpotlightStudentId = student?.StudentId;
+        room.SpotlightShowName = student != null && showName;
+        await SendSpotlightAsync(Clients, room);
+
+        if (student != null && student.IsConnected && !string.IsNullOrEmpty(student.ConnectionId))
+        {
+            await Clients.Client(student.ConnectionId).ResyncRequested();
+        }
+    }
+
+    // A student who has just joined or come back asks for the spotlighted
+    // board: its student replays it (to the teacher and the class).
+    public async Task RequestSpotlightBoard()
+    {
+        var (room, student) = await GetRoomAndStudentByConnectionIdAsync(Context.ConnectionId);
+        if (room == null || student == null || room.SpotlightStudentId == null) return;
+        if (room.SpotlightStudentId == student.StudentId) return;
+
+        var shown = room.FindParticipant(s => s.StudentId == room.SpotlightStudentId);
+        if (shown != null && shown.IsConnected && !string.IsNullOrEmpty(shown.ConnectionId))
+        {
+            await Clients.Client(shown.ConnectionId).ResyncRequested();
+        }
     }
 
     // Teacher clears a specific student's board
@@ -684,6 +742,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         // Notify teacher to clear this student's tile
         await Clients.Group(TeacherGroup(roomId)).BoardCleared(boardCleared);
+        if (SpotlightViewers(room, student) is { } viewers) await viewers.BoardCleared(boardCleared);
         _logger.LogInformation("Sent BoardCleared notification for student {StudentId}", studentId);
     }
 
@@ -710,6 +769,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
             // Notify teacher to clear this student's tile
             await Clients.Group(TeacherGroup(roomId)).BoardCleared(boardCleared);
+            if (SpotlightViewers(room, student) is { } viewers) await viewers.BoardCleared(boardCleared);
         }
 
         _logger.LogInformation("Sent BoardCleared notifications for all students in room {RoomId}", roomId);
@@ -866,6 +926,10 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             };
 
             await _hubContext.Clients.Group(TeacherGroup(roomId)).ParticipantLeft(leftMessage);
+            if (await _roomStateManager.GetRoomAsync(roomId) is { } room)
+            {
+                await EndSpotlightIfShowingAsync(_hubContext.Clients, room, studentId);
+            }
 
             _logger.LogInformation("Removed disconnected student {StudentId} from room {RoomId} after grace period", studentId, roomId);
         }
@@ -937,6 +1001,40 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         IsLocked = student.IsLocked,
         IsConnected = student.IsConnected
     };
+
+    // While a student's board is spotlighted, the other students get its messages too.
+    private IWhiteboardClient? SpotlightViewers(Room room, Student student) =>
+        room.SpotlightStudentId == student.StudentId
+            ? Clients.GroupExcept(StudentsGroup(room.RoomId), [student.ConnectionId])
+            : null;
+
+    private static SpotlightChanged ToSpotlightChanged(Room room, bool forTeacher)
+    {
+        var student = room.SpotlightStudentId == null
+            ? null
+            : room.FindParticipant(s => s.StudentId == room.SpotlightStudentId);
+        return new SpotlightChanged
+        {
+            StudentId = student?.StudentId,
+            DisplayName = student != null && (forTeacher || room.SpotlightShowName) ? student.DisplayName : null,
+            ShowName = student != null && room.SpotlightShowName
+        };
+    }
+
+    private static async Task SendSpotlightAsync(IHubClients<IWhiteboardClient> clients, Room room)
+    {
+        await clients.Group(TeacherGroup(room.RoomId)).SpotlightChanged(ToSpotlightChanged(room, forTeacher: true));
+        await clients.Group(StudentsGroup(room.RoomId)).SpotlightChanged(ToSpotlightChanged(room, forTeacher: false));
+    }
+
+    // The spotlighted student left the room: stop showing their board.
+    private static async Task EndSpotlightIfShowingAsync(IHubClients<IWhiteboardClient> clients, Room room, string studentId)
+    {
+        if (room.SpotlightStudentId != studentId) return;
+        room.SpotlightStudentId = null;
+        room.SpotlightShowName = false;
+        await SendSpotlightAsync(clients, room);
+    }
 
     private static ShapeDrawn ToShapeDrawn(Shape shape) => new()
     {

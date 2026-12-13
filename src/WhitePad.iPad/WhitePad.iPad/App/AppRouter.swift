@@ -14,7 +14,8 @@ final class AppRouter: ObservableObject {
     init(
         accounts: SchoolAccountStore = InMemorySchoolAccountStore(),
         schoolSignIn: SchoolSignIn? = nil,
-        makeHubClient: (@MainActor (URL, String?) -> WhiteboardHubClientProtocol)? = nil
+        makeHubClient: (@MainActor (URL, String?) -> WhiteboardHubClientProtocol)? = nil,
+        demoScene: DemoScene? = DemoScene.fromEnvironment()
     ) {
         self.accounts = accounts
         self.schoolSignIn = schoolSignIn ?? SchoolSignIn()
@@ -22,8 +23,14 @@ final class AppRouter: ObservableObject {
             WhiteboardHubClient(serverBaseURL: server, accessToken: token)
         }
 
-        // Screenshot runs in CI open straight onto a sample board (DemoMode.swift).
-        if let scene = DemoScene.fromEnvironment() {
+        // Screenshot runs in CI open straight onto a join screen or a sample
+        // board (DemoMode.swift).
+        switch demoScene {
+        case nil, .join:
+            break
+        case .joinName:
+            phase = .resolvingJoinLink(DemoScene.joinLink)
+        case let scene?:
             phase = .joined(DemoBoard.session(for: scene))
         }
     }

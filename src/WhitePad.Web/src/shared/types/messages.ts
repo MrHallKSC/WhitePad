@@ -33,6 +33,8 @@ export interface JoinRoomResponse {
   currentQuestion?: string | null;
   /** Seconds left before Pens down takes effect (roomSettings.isFrozen is already true). */
   freezeCountdownSeconds?: number;
+  /** The board being shown to the class, if any. */
+  spotlight?: SpotlightChanged | null;
   /** The room's current join token (changes when the teacher makes a new join code). */
   joinToken?: string | null;
   error?: string;
@@ -118,6 +120,14 @@ export interface StudentInputModeChanged {
 }
 
 /** "Pens down": the teacher froze (or unfroze) the room. */
+/** Spotlight: one student's board shown on every student's screen (studentId null: none). */
+export interface SpotlightChanged {
+  studentId?: string | null;
+  /** Sent to students only when the teacher shows the name. */
+  displayName?: string | null;
+  showName: boolean;
+}
+
 export interface RoomFrozen {
   isFrozen: boolean;
   /** Seconds students get to finish before pens go down (0: straight away). */

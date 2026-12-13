@@ -12,6 +12,8 @@ public class JoinRoomResponse
     // Seconds left before Pens down takes effect (RoomSettings.IsFrozen is
     // already true while it runs); 0 when there is no countdown.
     public int FreezeCountdownSeconds { get; set; }
+    // The board being shown to the class, if any (spotlight).
+    public SpotlightChanged? Spotlight { get; set; }
     // The room's current join token, which changes if the teacher makes a new
     // join code: clients keep it for rejoining later.
     public string? JoinToken { get; set; }

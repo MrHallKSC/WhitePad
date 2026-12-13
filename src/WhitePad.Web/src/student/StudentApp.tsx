@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { spotlightFrom, type Spotlight } from './hooks/useSpotlight';
 import { PENS_UP, pensDownFromJoin, type PensDownState } from '../shared/pensDown';
 import { useSearchParams } from 'react-router-dom';
 import { HubConnection } from '@microsoft/signalr';
@@ -17,6 +18,8 @@ type StudentSession = {
   isLocked: boolean;
   /** "Pens down" for the room, with any countdown. */
   pensDown?: PensDownState;
+  /** The board the teacher is showing to the class, if any. */
+  spotlight?: Spotlight | null;
   currentQuestion: string | null;
   /** The room's current join token, if the server sent it. */
   joinToken?: string | null;
@@ -85,6 +88,7 @@ function StudentApp() {
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [initialIsLocked, setInitialIsLocked] = useState(false);
   const [initialPensDown, setInitialPensDown] = useState<PensDownState>(PENS_UP);
+  const [initialSpotlight, setInitialSpotlight] = useState<Spotlight | null>(null);
   const [initialQuestion, setInitialQuestion] = useState<string | null>(null);
   const [showKickedModal, setShowKickedModal] = useState(false);
   const [hasAttemptedResume, setHasAttemptedResume] = useState(false);
@@ -110,6 +114,7 @@ function StudentApp() {
     setDisplayName(session.displayName);
     setInitialIsLocked(session.isLocked);
     setInitialPensDown(session.pensDown ?? PENS_UP);
+    setInitialSpotlight(session.spotlight ?? null);
     setInitialQuestion(session.currentQuestion);
     setSessionVersion(v => v + 1);
     studentSessionTokenRef.current = session.studentSessionToken;
@@ -192,6 +197,7 @@ function StudentApp() {
         displayName: response.displayName,
         isLocked: response.isLocked ?? false,
         pensDown: pensDownFromJoin(response),
+        spotlight: spotlightFrom(response.spotlight),
         currentQuestion: response.currentQuestion ?? null,
         joinToken: response.joinToken,
       });
@@ -251,6 +257,7 @@ function StudentApp() {
           displayName: response.displayName,
           isLocked: response.isLocked ?? false,
         pensDown: pensDownFromJoin(response),
+        spotlight: spotlightFrom(response.spotlight),
           currentQuestion: response.currentQuestion ?? null,
           joinToken: response.joinToken,
         });
@@ -326,6 +333,7 @@ function StudentApp() {
         connection={connection}
         initialIsLocked={initialIsLocked}
         initialPensDown={initialPensDown}
+        initialSpotlight={initialSpotlight}
         initialQuestion={initialQuestion}
         sessionVersion={sessionVersion}
       />

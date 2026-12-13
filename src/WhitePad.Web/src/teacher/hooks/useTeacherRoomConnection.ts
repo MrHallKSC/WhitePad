@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { SpotlightChanged } from '../../shared/types/messages';
 import { PENS_UP, pensDownFromMessage, type PensDownState } from '../../shared/pensDown';
 import { HubConnection } from '@microsoft/signalr';
 import { ConnectionStatus, createSignalRConnection } from '../../services/signalr';
@@ -45,6 +46,8 @@ type TeacherRoomConnectionState = {
   /** "Pens down" is on for the room. */
   /** Pens down, with the countdown if one is running. */
   pensDown: PensDownState;
+  /** The board shown on every student's screen, if any. */
+  spotlight: SpotlightChanged | null;
 };
 
 export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionState {
@@ -55,6 +58,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
   const [pensDown, setPensDown] = useState<PensDownState>(PENS_UP);
+  const [spotlight, setSpotlight] = useState<SpotlightChanged | null>(null);
   const connectionRef = useRef<HubConnection | null>(null);
 
   useEffect(() => {
@@ -67,9 +71,14 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     setStatus('connecting');
     setCurrentQuestion(null);
     setPensDown(PENS_UP);
+    setSpotlight(null);
 
     conn.on(HubEvents.RoomFrozen, (message: RoomFrozen) => {
       setPensDown(pensDownFromMessage(message));
+    });
+
+    conn.on(HubEvents.SpotlightChanged, (message: SpotlightChanged) => {
+      setSpotlight(message.studentId ? message : null);
     });
 
     conn.on(HubEvents.QuestionChanged, (message: QuestionChanged) => {
@@ -278,5 +287,6 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     status,
     currentQuestion,
     pensDown,
+    spotlight,
   };
 }

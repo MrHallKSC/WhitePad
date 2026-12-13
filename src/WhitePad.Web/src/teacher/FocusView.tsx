@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import type { Student } from '../shared/types/messages';
 import BoardCanvas from './BoardCanvas';
-import { ChevronLeftIcon, ChevronRightIcon, ClearIcon, CloseIcon, DownloadIcon, LockIcon, MoreIcon, UnlockIcon } from './icons';
+import {
+  ChevronLeftIcon, ChevronRightIcon, ClearIcon, CloseIcon, DownloadIcon, LockIcon, MoreIcon, SpotlightIcon, UnlockIcon,
+} from './icons';
 import { MenuButton } from './Menu';
 import { StudentAction, StudentBadges, studentMenuItems } from './StudentTile';
 import type { TeacherBoardState } from './teacherBoardState';
@@ -14,13 +16,17 @@ interface FocusViewProps {
   index: number;
   count: number;
   showAnswered: boolean;
+  /** This board is on every student's screen (spotlight). */
+  isSpotlighted?: boolean;
   onStep: (delta: -1 | 1) => void;
   onClose: () => void;
   onAction: (action: StudentAction, studentId: string) => void;
 }
 
 /** One student's board, large, with the students either side a key press away. */
-function FocusView({ student, board, name, index, count, showAnswered, onStep, onClose, onAction }: FocusViewProps) {
+function FocusView({
+  student, board, name, index, count, showAnswered, isSpotlighted = false, onStep, onClose, onAction,
+}: FocusViewProps) {
   const act = (action: StudentAction) => onAction(action, student.studentId);
 
   useEffect(() => {
@@ -45,9 +51,19 @@ function FocusView({ student, board, name, index, count, showAnswered, onStep, o
         </button>
         <div className="td-focus-title">
           <h2>{name}</h2>
-          <StudentBadges student={student} showAnswered={showAnswered} />
+          <StudentBadges student={student} showAnswered={showAnswered} isSpotlighted={isSpotlighted} />
         </div>
         <div className="td-focus-actions">
+          <button
+            type="button"
+            className={`td-btn ${isSpotlighted ? 'td-btn-spotlight' : ''}`}
+            onClick={() => act(isSpotlighted ? 'unspotlight' : 'spotlight')}
+            aria-pressed={isSpotlighted}
+            title={isSpotlighted ? "Take this board off students' screens" : "Show this board on every student's screen"}
+          >
+            <SpotlightIcon size={18} />
+            <span>{isSpotlighted ? 'Stop showing' : 'Show to class'}</span>
+          </button>
           <button type="button" className="td-btn" onClick={() => act(student.isLocked ? 'unlock' : 'lock')}>
             {student.isLocked ? <UnlockIcon size={18} /> : <LockIcon size={18} />}
             <span>{student.isLocked ? 'Unlock' : 'Lock'}</span>
@@ -60,7 +76,7 @@ function FocusView({ student, board, name, index, count, showAnswered, onStep, o
             <DownloadIcon size={18} />
             <span>Download</span>
           </button>
-          <MenuButton className="td-icon-btn" label={`More actions for ${name}`} items={studentMenuItems(student, act, false)}>
+          <MenuButton className="td-icon-btn" label={`More actions for ${name}`} items={studentMenuItems(student, act, false, isSpotlighted)}>
             <MoreIcon size={18} />
           </MenuButton>
         </div>

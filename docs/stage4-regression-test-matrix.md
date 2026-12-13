@@ -150,6 +150,22 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 5. Students see a 10-second countdown and can keep writing; Cancel removes it; Pens down now puts pens down straight away.
 6. Typing stops ("Typing is locked by your teacher"); answers stay readable.
 
+### R1-9 Show to Class (spotlight) and the iPad Join Screens
+- Steps (iPads in Safari and the app, plus a laptop):
+1. Teacher picks "Show to class" on a tile (or in the large view); the student keeps drawing, undoes, switches to typing, clears.
+2. Teacher presses "Show name", then "Hide name".
+3. A watching student refreshes (Safari) or loses Wi-Fi briefly (app); a new student joins.
+4. Teacher refreshes the dashboard; then "Stop showing".
+5. Show a student, then kick them.
+6. In the iPad app: paste a join link (Paste button), Continue, type a name, Join; then a bad link; then "Use a different link".
+- Expected:
+1. Every other student sees that board full screen, live, and can't draw or type; the student shown sees "Your board is on everyone's screen" and carries on working.
+2. Students' title changes from "Look at this answer" to "{name}'s answer" and back.
+3. They see the board again straight away.
+4. The banner and "On screens" badge come back after the refresh; Stop showing returns everyone to their own board, untouched.
+5. The spotlight ends for everyone.
+6. Friendly screens (no room id or token shown); the bad link shows a clear message; the name screen shows only the server's name.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

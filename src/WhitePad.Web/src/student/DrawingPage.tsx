@@ -1,4 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { useSpotlight, type Spotlight } from './hooks/useSpotlight';
+import BoardCanvas from '../teacher/BoardCanvas';
 import { PENS_UP, pensDownFromMessage, usePensDownCountdown, type PensDownState } from '../shared/pensDown';
 import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
@@ -10,7 +12,7 @@ import { renderStroke } from '../shared/utils/strokeRenderer';
 import { debugLog } from '../shared/utils/debugLog';
 import { HubEvents, HubMethods } from '../shared/constants/hubContract';
 import Toolbar, { ToolType } from './Toolbar';
-import { CheckIcon, HandIcon, LockIcon } from './icons';
+import { CheckIcon, HandIcon, LockIcon, SpotlightIcon } from './icons';
 import { useStrokeHistory } from './hooks/useStrokeHistory';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
@@ -34,6 +36,8 @@ interface DrawingPageProps {
   initialIsLocked?: boolean;
   /** "Pens down" (and any countdown) when the session was (re)confirmed. */
   initialPensDown?: PensDownState;
+  /** The board the teacher was showing to the class when the session was (re)confirmed. */
+  initialSpotlight?: Spotlight | null;
   initialQuestion?: string | null;
   // Bumped by StudentApp each time the server (re)confirms this session.
   sessionVersion?: number;
@@ -96,6 +100,7 @@ function DrawingPage({
   roomId,
   initialIsLocked = false,
   initialPensDown = PENS_UP,
+  initialSpotlight = null,
   initialQuestion = null,
   sessionVersion = 0,
 }: DrawingPageProps) {
@@ -140,6 +145,9 @@ function DrawingPage({
   const [pensDown, setPensDown] = useState<PensDownState>(initialPensDown);
   const countdownSeconds = usePensDownCountdown(pensDown);
   const isFrozen = pensDown.isFrozen && countdownSeconds === 0;
+  // Spotlight: a classmate's board (or this one) shown on every student's screen.
+  const { spotlight, board: spotlightBoard } = useSpotlight(connection, initialSpotlight, studentId, sessionVersion);
+  const isWatchingSpotlight = spotlight !== null && spotlight.studentId !== studentId;
 
   const {
     isLocked,
@@ -150,8 +158,9 @@ function DrawingPage({
     resetKey: sessionVersion,
   });
 
-  // Locked (this student or everyone) or pens down: no drawing or typing.
-  const isClassroomLocked = isLocked || isFrozen;
+  // Locked (this student or everyone), pens down, or watching a classmate's
+  // board on screen: no drawing or typing.
+  const isClassroomLocked = isLocked || isFrozen || isWatchingSpotlight;
 
   // Undo/redo state
   const strokesRef = useRef<Map<string, StoredStroke>>(restored.strokes);
@@ -1239,6 +1248,21 @@ function DrawingPage({
             aria-label="Your answer"
             spellCheck
           />
+        )}
+        {spotlight && spotlight.studentId === studentId && (
+          <div className="spotlight-own" role="status">
+            <SpotlightIcon size={18} />
+            <span>Your board is on everyone's screen</span>
+          </div>
+        )}
+        {isWatchingSpotlight && (
+          <div className="spotlight-overlay" role="dialog" aria-modal="true" aria-label="Board shown by your teacher">
+            <p className="spotlight-title">
+              <SpotlightIcon size={22} />
+              <span>{spotlight.displayName ? `${spotlight.displayName}'s answer` : 'Look at this answer'}</span>
+            </p>
+            <BoardCanvas board={spotlightBoard} className="spotlight-board" />
+          </div>
         )}
         {pensDown.isFrozen && countdownSeconds > 0 && (
           <div className="freeze-countdown" role="status" aria-label={`Pens down in ${countdownSeconds} seconds`}>
