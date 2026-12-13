@@ -7,6 +7,12 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.11.1] - 2026-12-13
+
+### Changed
+- The teacher's start page (before creating a room) links to the server
+  status page and the connection check; both open in a new tab.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added
