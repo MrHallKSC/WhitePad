@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Opens the app straight onto a sample board with no server, so CI can take
 /// simulator screenshots of the drawing screen (see .github/workflows/ipad.yml).
@@ -33,6 +36,10 @@ enum DemoScene: String, CaseIterable, Sendable {
     case pensDown = "pens-down"
     /// The teacher is showing a classmate's board to the class.
     case spotlight
+    /// The teacher's picture (blank axes) behind the board, with a question.
+    case picture
+    /// Pens down with a 2-minute timer.
+    case timer
     /// The first join screen (paste the link).
     case join
     /// The second join screen (type your name), sign-in off.
@@ -43,7 +50,11 @@ enum DemoScene: String, CaseIterable, Sendable {
     }
 
     var question: String? {
-        self == .question ? "Sketch y = x² and mark where it crosses y = 4" : nil
+        switch self {
+        case .question: return "Sketch y = x² and mark where it crosses y = 4"
+        case .picture: return "Sketch y = x² on the axes"
+        default: return nil
+        }
     }
 
     /// The link the join-name scene opens. The server can't exist (.invalid),
@@ -87,6 +98,7 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     var onRoomFrozen: ((RoomFrozen) -> Void)?
     var onSpotlightChanged: ((SpotlightChanged) -> Void)?
     var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
+    var onConfidenceChanged: ((ConfidenceChanged) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     func joinRoom(roomId: String, joinToken: String, displayName: String) async throws -> JoinRoomResponse {
@@ -128,7 +140,9 @@ enum DemoBoard {
             ),
             isLocked: scene == .locked,
             currentQuestion: scene.question,
-            hubClient: hubClient
+            hubClient: hubClient,
+            pictureId: scene == .picture ? "demo-picture" : nil,
+            loadPicture: { _ in DemoBoard.pictureData() }
         )
         if scene == .question || scene == .leftHanded {
             session.confidenceLevel = .green
@@ -141,6 +155,8 @@ enum DemoBoard {
             switch scene {
             case .countdown:
                 hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true, countdownSeconds: 60))
+            case .timer:
+                hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true, countdownSeconds: 120))
             case .pensDown:
                 hubClient.onRoomFrozen?(RoomFrozen(isFrozen: true))
             case .spotlight:
@@ -161,6 +177,41 @@ enum DemoBoard {
         return session
     }
 
+    /// The picture in the picture scene: blank axes, as a teacher might send
+    /// for "sketch the graph". Drawn on the device (no image files in the app).
+    static func pictureData() -> Data {
+        #if canImport(UIKit)
+        let size = CGSize(width: 800, height: 600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let cg = context.cgContext
+            cg.setStrokeColor(UIColor(white: 0.55, alpha: 1).cgColor)
+            cg.setLineWidth(1)
+            for step in stride(from: 100.0, through: 700.0, by: 50.0) {
+                cg.move(to: CGPoint(x: step, y: 60)); cg.addLine(to: CGPoint(x: step, y: 540))
+            }
+            for step in stride(from: 60.0, through: 540.0, by: 40.0) {
+                cg.move(to: CGPoint(x: 100, y: step)); cg.addLine(to: CGPoint(x: 700, y: step))
+            }
+            cg.strokePath()
+            cg.setStrokeColor(UIColor.black.cgColor)
+            cg.setLineWidth(3)
+            cg.move(to: CGPoint(x: 90, y: 500)); cg.addLine(to: CGPoint(x: 710, y: 500))
+            cg.move(to: CGPoint(x: 400, y: 550)); cg.addLine(to: CGPoint(x: 400, y: 50))
+            cg.strokePath()
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 28, weight: .semibold)]
+            ("x" as NSString).draw(at: CGPoint(x: 715, y: 480), withAttributes: attributes)
+            ("y" as NSString).draw(at: CGPoint(x: 410, y: 30), withAttributes: attributes)
+        }
+        return image.pngData() ?? Data()
+        #else
+        return Data()
+        #endif
+    }
+
     /// A wave and a hand-written underline.
     static func strokes(paperColor: PaperColor) -> [DrawingStroke] {
         let wave = (0...40).map { index -> StrokePoint in
@@ -179,6 +230,16 @@ enum DemoBoard {
             DrawingStroke(id: "demo-wave", points: wave, color: "#000000", lineWidth: 4, paperColor: paperColor),
             DrawingStroke(id: "demo-underline", points: underline, color: "#2563EB", lineWidth: 6, paperColor: paperColor),
         ]
+    }
+
+    /// y = x² sketched on the picture scene's axes (origin at the board's
+    /// centre bottom area, matching the picture's 4:3 layout).
+    static func parabola(paperColor: PaperColor) -> [DrawingStroke] {
+        let curve = (0...50).map { index -> StrokePoint in
+            let x = -1 + 2 * Double(index) / 50
+            return StrokePoint(x: 0.5 + x * 0.3, y: 0.833 - x * x * 0.6, pressure: 0.45 + 0.15 * (1 - abs(x)))
+        }
+        return [DrawingStroke(id: "demo-parabola", points: curve, color: "#2563EB", lineWidth: 5, paperColor: paperColor)]
     }
 
     static func shapes(background: BackgroundType, paperColor: PaperColor) -> [WhiteboardShape] {

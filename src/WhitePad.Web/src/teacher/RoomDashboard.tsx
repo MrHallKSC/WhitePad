@@ -7,13 +7,18 @@ import ConnectionBanner from '../shared/components/ConnectionBanner';
 import { useLatest } from '../shared/hooks/useLatest';
 import { APP_BUILD_TIME, formatVersion } from '../shared/version';
 import { useTeacherRoomConnection } from './hooks/useTeacherRoomConnection';
-import { PENS_DOWN_COUNTDOWN_SECONDS, usePensDownCountdown } from '../shared/pensDown';
+import { formatCountdown, PENS_DOWN_CHOICES, pensDownChoiceLabel, usePensDownCountdown } from '../shared/pensDown';
+import { pictureUrl, useBoardPicture } from '../shared/boardPicture';
+import { BoardPictureContext } from './BoardCanvas';
 import { downloadAllBoards, downloadBoard } from './boardDownloads';
 import ConfidenceBar from './ConfidenceBar';
 import { anonymousNames, arrangeStudents, Confidence, CONFIDENCE_LABELS, TileSize, TileSort, useDashboardPrefs } from './dashboardPrefs';
 import FocusView from './FocusView';
 import {
+  ChevronDownIcon,
   ClearIcon,
+  ImageIcon,
+  NextIcon,
   DownloadIcon,
   EyeOffIcon,
   GridIcon,
@@ -35,7 +40,7 @@ import {
 } from './icons';
 import JoinView from './JoinView';
 import { MenuButton, MenuEntry } from './Menu';
-import QuestionDialog from './QuestionDialog';
+import QuestionDialog, { QuestionDialogMode, QuestionToSend } from './QuestionDialog';
 import { schoolFeatureNote, useServerSettings } from '../shared/serverSettings';
 import { currentReturnUrl, signInUrl, signOut, useAccount } from '../shared/account';
 import StudentTile, { StudentAction } from './StudentTile';
@@ -66,7 +71,11 @@ function RoomDashboard({
   onLeaveRoom,
   onJoinCodeChanged,
 }: RoomDashboardProps) {
-  const { connection, students, boards, error, status, currentQuestion, pensDown, spotlight } = useTeacherRoomConnection(roomId);
+  const {
+    connection, students, boards, error, status, currentQuestion, currentPictureId, pensDown, spotlight,
+  } = useTeacherRoomConnection(roomId);
+  // The picture behind every board's ink, loaded once for all the tiles.
+  const picture = useBoardPicture(currentPictureId);
   const spotlightId = spotlight?.studentId ?? null;
   const isFrozen = pensDown.isFrozen;
   // Pens down with a countdown: students are still finishing.
@@ -79,7 +88,7 @@ function RoomDashboard({
   const account = useAccount(signInOn);
   const [filter, setFilter] = useState<Confidence | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [questionOpen, setQuestionOpen] = useState(false);
+  const [questionMode, setQuestionMode] = useState<QuestionDialogMode | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
@@ -93,8 +102,9 @@ function RoomDashboard({
   const allLocked = students.length > 0 && students.every(s => s.isLocked);
   const answeredCount = students.filter(s => s.hasAnswered).length;
   const hasQuestion = !!currentQuestion?.trim();
+  const hasPicture = !!currentPictureId;
 
-  const live = useLatest({ connection, students, boards, names });
+  const live = useLatest({ connection, students, boards, names, picture });
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -123,7 +133,7 @@ function RoomDashboard({
   }, [showNotice]);
 
   const handleStudentAction = useCallback((action: StudentAction, studentId: string) => {
-    const { students: current, boards: currentBoards, names: currentNames } = live.current;
+    const { students: current, boards: currentBoards, names: currentNames, picture: currentPicture } = live.current;
     const student = current.find(s => s.studentId === studentId);
     if (!student) return;
     const name = currentNames.get(studentId) ?? student.displayName;
@@ -151,7 +161,7 @@ function RoomDashboard({
         return;
       case 'download':
         // Files keep real names even while names are hidden on screen.
-        void run('save the image', () => downloadBoard(student, currentBoards[studentId]));
+        void run('save the image', () => downloadBoard(student, currentBoards[studentId], currentPicture));
         return;
       case 'remove':
         if (!confirm(`Remove ${name} from the room?\n\nTheir board is closed on their device.`)) return;
@@ -191,15 +201,28 @@ function RoomDashboard({
   };
 
   // "Pens down": nobody can draw or type, and students' screens ask them to look
-  // up. With the countdown on, students first get a few seconds to finish.
+  // up. With a time chosen (the menu beside it), students first see a
+  // countdown and can finish: a timer for the task.
   // Pressed again (also during the countdown) it lets them carry on.
   const handleFreeze = () => {
-    const countdown = !isFrozen && prefs.pensDownCountdown ? PENS_DOWN_COUNTDOWN_SECONDS : 0;
+    const countdown = isFrozen ? 0 : prefs.pensDownSeconds;
     void run(
       isFrozen ? 'let students carry on' : 'put pens down',
       () => invoke(HubMethods.SetFreeze, roomId, !isFrozen, countdown),
     );
   };
+
+  // Picking a time starts it straight away and is remembered for next time.
+  const pensDownItems: MenuEntry[] = PENS_DOWN_CHOICES.map(seconds => ({
+    label: pensDownChoiceLabel(seconds),
+    hint: seconds === 0 ? 'Pens down now' : 'Students see the countdown, then pens go down',
+    icon: seconds === 0 ? <HandIcon size={18} /> : <TimerIcon size={18} />,
+    checked: prefs.pensDownSeconds === seconds,
+    onSelect: () => {
+      updatePrefs({ pensDownSeconds: seconds });
+      void run('put pens down', () => invoke(HubMethods.SetFreeze, roomId, true, seconds));
+    },
+  }));
 
   const handlePensDownNow = () => {
     void run('put pens down', () => invoke(HubMethods.SetFreeze, roomId, true, 0));
@@ -212,7 +235,7 @@ function RoomDashboard({
 
   const handleDownloadAll = () => {
     setDownloading(true);
-    void run('save the boards', () => downloadAllBoards(roomName, students, boards))
+    void run('save the boards', () => downloadAllBoards(roomName, students, boards, picture))
       .finally(() => setDownloading(false));
   };
 
@@ -224,8 +247,8 @@ function RoomDashboard({
     onLeaveRoom();
   };
 
-  const sendQuestion = async (question: string | null) => {
-    await invoke(HubMethods.SetQuestion, roomId, question);
+  const sendQuestion = async ({ question, pictureId, startFresh }: QuestionToSend) => {
+    await invoke(HubMethods.UpdateQuestion, roomId, question, pictureId, startFresh);
   };
 
   // Spotlight: one student's board on every student's screen.
@@ -241,7 +264,7 @@ function RoomDashboard({
   };
 
   const clearQuestion = () => {
-    void run('remove the question', () => sendQuestion(null));
+    void run('remove the question', () => sendQuestion({ question: null, pictureId: null, startFresh: false }));
   };
 
   const moreItems: MenuEntry[] = [
@@ -258,13 +281,6 @@ function RoomDashboard({
       icon: <TableIcon size={18} />,
       onSelect: () => undefined,
       disabled: true,
-    },
-    {
-      label: 'Countdown before Pens down',
-      hint: `Students get ${PENS_DOWN_COUNTDOWN_SECONDS} seconds to finish`,
-      icon: <TimerIcon size={18} />,
-      onSelect: () => updatePrefs({ pensDownCountdown: !prefs.pensDownCountdown }),
-      checked: prefs.pensDownCountdown,
     },
     {
       label: 'Hide names',
@@ -352,10 +368,23 @@ function RoomDashboard({
             <QrIcon size={18} />
             <span className="td-code">{joinToken}</span>
           </button>
-          <button type="button" className="td-btn" onClick={() => setQuestionOpen(true)}>
-            <QuestionIcon size={18} />
-            <span>{hasQuestion ? 'Edit question' : 'Ask a question'}</span>
-          </button>
+          {hasQuestion || hasPicture ? (
+            <button
+              type="button"
+              className="td-btn"
+              onClick={() => setQuestionMode('next')}
+              title="Clear every board and ask the next question"
+            >
+              <NextIcon size={18} />
+              <span>Next question</span>
+            </button>
+          ) : (
+            <button type="button" className="td-btn" onClick={() => setQuestionMode('ask')}>
+              <QuestionIcon size={18} />
+              <span>Ask a question</span>
+            </button>
+          )}
+          <div className="td-split">
           <button
             type="button"
             className={`td-btn ${isFrozen ? 'td-btn-frozen' : ''}`}
@@ -365,15 +394,25 @@ function RoomDashboard({
               ? 'Cancel the countdown: students carry on'
               : isFrozen
                 ? 'Let students draw and type again'
-                : prefs.pensDownCountdown
-                  ? `Give students ${PENS_DOWN_COUNTDOWN_SECONDS} seconds to finish, then stop all drawing and typing`
+                : prefs.pensDownSeconds > 0
+                  ? `Give students ${pensDownChoiceLabel(prefs.pensDownSeconds)} to finish, then stop all drawing and typing`
                   : 'Stop all drawing and typing, and ask students to look up'}
           >
             {isCountingDown ? <TimerIcon size={18} /> : <HandIcon size={18} />}
             <span className="td-freeze-label">
-              {isCountingDown ? `Pens down in ${countdownSeconds}` : isFrozen ? 'Pens up' : 'Pens down'}
+              {isCountingDown
+                ? `Pens down in ${formatCountdown(countdownSeconds)}`
+                : isFrozen
+                  ? 'Pens up'
+                  : prefs.pensDownSeconds > 0 ? `Pens down in ${formatCountdown(prefs.pensDownSeconds)}` : 'Pens down'}
             </span>
           </button>
+          {!isFrozen && (
+            <MenuButton className="td-btn td-split-more" label="Pens down after…" title="Give students time first" items={pensDownItems}>
+              <ChevronDownIcon size={16} />
+            </MenuButton>
+          )}
+          </div>
           <button type="button" className="td-btn" onClick={handleLockAll}>
             {allLocked ? <UnlockIcon size={18} /> : <LockIcon size={18} />}
             <span>{allLocked ? 'Unlock all' : 'Lock all'}</span>
@@ -388,7 +427,7 @@ function RoomDashboard({
         <div className="td-frozen-banner" role="status">
           <TimerIcon size={18} />
           <p className="td-frozen-text">
-            Pens down in {countdownSeconds}: students can see the countdown and are finishing their answers.
+            Pens down in {formatCountdown(countdownSeconds)}: students can see the countdown and are finishing their answers.
           </p>
           <button type="button" className="td-btn small" onClick={handleFreeze}>Cancel</button>
           <button type="button" className="td-btn small primary" onClick={handlePensDownNow}>Pens down now</button>
@@ -416,18 +455,27 @@ function RoomDashboard({
         </div>
       )}
 
-      {hasQuestion && (
+      {(hasQuestion || hasPicture) && (
         <div className="td-question-banner" role="status">
-          <QuestionIcon size={18} />
-          <p className="td-question-text">{currentQuestion}</p>
-          <span className="td-question-answered">
-            <strong>{answeredCount}</strong> of {students.length} answered
-          </span>
-          <button type="button" className="td-btn small" onClick={() => setQuestionOpen(true)}>Edit</button>
+          {currentPictureId
+            ? <img className="td-question-picture" src={pictureUrl(currentPictureId)} alt="" />
+            : <QuestionIcon size={18} />}
+          <p className="td-question-text">
+            {hasQuestion ? currentQuestion : (
+              <span className="td-question-picture-only"><ImageIcon size={16} /> Picture on every student's board</span>
+            )}
+          </p>
+          {hasQuestion && (
+            <span className="td-question-answered">
+              <strong>{answeredCount}</strong> of {students.length} answered
+            </span>
+          )}
+          <button type="button" className="td-btn small" onClick={() => setQuestionMode('edit')}>Edit</button>
           <button type="button" className="td-btn small" onClick={clearQuestion}>Remove</button>
         </div>
       )}
 
+      <BoardPictureContext.Provider value={picture}>
       {viewMode === 'join' ? (
         <JoinView
           joinToken={joinToken}
@@ -525,8 +573,17 @@ function RoomDashboard({
         />
       )}
 
-      {questionOpen && (
-        <QuestionDialog current={hasQuestion ? currentQuestion : null} onSend={sendQuestion} onClose={() => setQuestionOpen(false)} />
+      </BoardPictureContext.Provider>
+
+      {questionMode && (
+        <QuestionDialog
+          roomId={roomId}
+          mode={questionMode}
+          currentQuestion={hasQuestion ? currentQuestion : null}
+          currentPictureId={currentPictureId}
+          onSend={sendQuestion}
+          onClose={() => setQuestionMode(null)}
+        />
       )}
 
       {notice && (

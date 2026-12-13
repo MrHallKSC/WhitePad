@@ -361,7 +361,8 @@ connection.on('RoomLocked', (isLocked: boolean) => {
 
 **Hub Method (Teacher -> Server):**
 ```csharp
-// countdownSeconds 0-60: students see a countdown and can carry on until it ends.
+// countdownSeconds 0-600 (up to 10 minutes; 0-60 before 0.18.0): students see a
+// countdown (a timer, for longer ones) and can carry on until it ends.
 public async Task SetFreeze(string roomId, bool isFrozen, int countdownSeconds)
 ```
 
@@ -421,6 +422,55 @@ connection.on('SpotlightChanged', (message: SpotlightChanged) => {
   `BoardCleared`, `ReceiveText`, `StudentInputModeChanged`) to the other
   students. A student who joins or reconnects calls `RequestSpotlightBoard`.
 - Kicking the student, or them leaving for good, stops the spotlight.
+
+---
+
+### UpdateQuestion / QuestionChanged (question, picture, next question) (built in 0.18.0)
+
+**Set or clear the question and the picture on every board; optionally start fresh.**
+
+**Hub Method (Teacher -> Server):**
+```csharp
+// question: null or empty clears it. pictureId: from the picture upload (below),
+// null for none. startFresh ("Next question"): clear every board, reset answered
+// and confidence, stop Show to class and lift Pens down (locks stay).
+public async Task UpdateQuestion(string roomId, string? question, string? pictureId, bool startFresh)
+```
+`SetQuestion(roomId, question)` still works (keeps the picture, no fresh start).
+
+**Client Handlers:**
+```typescript
+interface QuestionChanged {
+  question: string | null;
+  pictureId: string | null;   // draw /api/pictures/{pictureId} behind the ink
+}
+connection.on('QuestionChanged', (message: QuestionChanged) => {
+  // Show the question; load and draw the picture under the ink.
+  // Answered resets only when the question or picture changed.
+});
+
+// startFresh also sends each student their own confidence ("none").
+connection.on('ConfidenceChanged', (message: { studentId: string; confidenceLevel: string }) => {});
+```
+
+**Pictures (HTTP, not the hub):**
+- `POST /api/rooms/{roomId}/pictures`, header `X-Teacher-Token` (never in the
+  URL; with sign-in on, the room's owner too), body a JPEG or PNG (at most 3 MB;
+  the dashboard shrinks it to 1600 px first). Answers `{ pictureId }`.
+- `GET /api/pictures/{pictureId}`: the picture (the id is 32 random hex digits;
+  cached privately for a day).
+- The server keeps a room's current picture and one draft, in memory and in
+  `pictures/` beside the rooms file, so they survive restarts. Replaced and
+  unused pictures are deleted.
+- Placement: the picture is fitted inside a 4:3 board, centred, and placed in
+  normalised board coordinates like the strokes, so the ink lines up with it
+  on every screen. It is drawn under the ink (multiply over the paper); the
+  eraser leaves it alone.
+
+**Notes:**
+- Kept in `Room.Question` / `Room.PictureId` (saved with the room). Join and
+  resume responses carry `currentQuestion` and `currentPictureId`; a teacher
+  (re)joining gets both.
 
 ---
 
@@ -896,6 +946,7 @@ connection.onclose((error) => {
 | `ClearBoard` | Server â†’ Client | Server | Student(s) | Clear board command |
 | `SetLock` | Client â†’ Server â†’ Client | Teacher | Students | Lock/unlock input |
 | `SetFreeze` / `RoomFrozen` | Client â†’ Server â†’ Client | Teacher | Students | Pens down (optional countdown) |
+| `UpdateQuestion` / `QuestionChanged` | Client â†’ Server â†’ Client | Teacher | Students | Question, picture, next question |
 | `SetSpotlight` / `SpotlightChanged` | Client â†’ Server â†’ Client | Teacher | Students | Show one board to the class |
 | `KickParticipant` | Client â†’ Server â†’ Client | Teacher | Student | Disconnect student |
 | `RotateJoinToken` | Client â†’ Server | Teacher | Server | Generate new token |

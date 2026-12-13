@@ -16,13 +16,17 @@ public sealed class RoomExpirationService : BackgroundService
     private readonly IHubContext<WhiteboardHub, IWhiteboardClient> _hubContext;
     private readonly ILogger<RoomExpirationService> _logger;
     private readonly TimeSpan _expiration;
+    private readonly BoardPictureStore? _pictures;
+    private int _sweeps;
 
     public RoomExpirationService(
         IRoomStateManager roomStateManager,
         IHubContext<WhiteboardHub, IWhiteboardClient> hubContext,
         IConfiguration configuration,
-        ILogger<RoomExpirationService> logger)
+        ILogger<RoomExpirationService> logger,
+        BoardPictureStore? pictures = null)
     {
+        _pictures = pictures;
         _roomStateManager = roomStateManager;
         _hubContext = hubContext;
         _logger = logger;
@@ -67,6 +71,17 @@ public sealed class RoomExpirationService : BackgroundService
         foreach (var room in rooms.Where(r => r.LastActivityAt < cutoff).ToList())
         {
             await ExpireRoomAsync(room);
+        }
+
+        // Delete pictures no room shows any more. Not on the first sweep, which
+        // can run before saved rooms are restored (their pictures would look unused).
+        if (_pictures != null && _sweeps++ > 0)
+        {
+            var inUse = (await _roomStateManager.GetAllRoomsAsync())
+                .Select(r => r.PictureId)
+                .OfType<string>()
+                .ToHashSet();
+            _pictures.RemoveUnused(inUse, DateTime.UtcNow);
         }
     }
 

@@ -1,11 +1,12 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { useSpotlight, type Spotlight } from './hooks/useSpotlight';
-import BoardCanvas from '../teacher/BoardCanvas';
-import { PENS_UP, pensDownFromMessage, usePensDownCountdown, type PensDownState } from '../shared/pensDown';
+import BoardCanvas, { BoardPictureContext } from '../teacher/BoardCanvas';
+import { formatCountdown, PENS_UP, pensDownFromMessage, usePensDownCountdown, type PensDownState } from '../shared/pensDown';
+import { drawPicture, useBoardPicture } from '../shared/boardPicture';
 import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { StrokeBatcher } from '../shared/utils/strokeBatching';
 import {
-  StrokePoint, StrokeBatch, Shape, QuestionChanged, BackgroundType, PaperColor, InputMode, RoomFrozen, MAX_TEXT_LENGTH,
+  StrokePoint, StrokeBatch, Shape, QuestionChanged, ConfidenceChanged, BackgroundType, PaperColor, InputMode, RoomFrozen, MAX_TEXT_LENGTH,
 } from '../shared/types/messages';
 import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
@@ -39,6 +40,8 @@ interface DrawingPageProps {
   /** The board the teacher was showing to the class when the session was (re)confirmed. */
   initialSpotlight?: Spotlight | null;
   initialQuestion?: string | null;
+  /** The teacher's picture behind the board, if any (shared/boardPicture.ts). */
+  initialPictureId?: string | null;
   // Bumped by StudentApp each time the server (re)confirms this session.
   sessionVersion?: number;
 }
@@ -102,6 +105,7 @@ function DrawingPage({
   initialPensDown = PENS_UP,
   initialSpotlight = null,
   initialQuestion = null,
+  initialPictureId = null,
   sessionVersion = 0,
 }: DrawingPageProps) {
 
@@ -135,6 +139,11 @@ function DrawingPage({
   const [currentPaperColor, setCurrentPaperColor] = useState<PaperColor>(restored.paperColor);
   const [confidenceLevel, setConfidenceLevel] = useState<'none' | 'red' | 'amber' | 'green'>(restored.confidence);
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(initialQuestion);
+  // The teacher's picture, behind this board's ink (on the background canvas,
+  // so the eraser leaves it alone).
+  const [pictureId, setPictureId] = useState<string | null>(initialPictureId);
+  const picture = useBoardPicture(pictureId);
+  const pictureRef = useLatest(picture);
   const [hasAnswered, setHasAnswered] = useState(restored.hasAnswered);
   // Drawing or typing the answer, and the typed answer.
   const [inputMode, setInputMode] = useState<InputMode>(restored.inputMode);
@@ -198,6 +207,7 @@ function DrawingPage({
   const confidenceLevelRef = useLatest(confidenceLevel);
   const hasAnsweredRef = useLatest(hasAnswered);
   const currentQuestionRef = useLatest(currentQuestion);
+  const pictureIdRef = useLatest(pictureId);
 
   // ---- Keeping the board in this browser (see boardStore.ts) ----
   // Set once the teacher removes this student: nothing more is saved.
@@ -272,10 +282,10 @@ function DrawingPage({
     };
   }, [connection, roomId]);
 
-  // Redraw background canvas when background changes
+  // Redraw background canvas when background (or the teacher's picture) changes
   useEffect(() => {
     renderBackgroundCanvas();
-  }, [currentBackground, currentPaperColor]);
+  }, [currentBackground, currentPaperColor, picture]);
 
   useEffect(() => {
     if (isLockedRef.current) return;
@@ -374,7 +384,8 @@ function DrawingPage({
   useEffect(() => {
     if (sessionVersion === 0) return;
     setCurrentQuestion(initialQuestion);
-  }, [initialQuestion, sessionVersion]);
+    setPictureId(initialPictureId);
+  }, [initialQuestion, initialPictureId, sessionVersion]);
 
   // Resend the whole board to the teacher: clear their copy, then the paper,
   // every stroke and shape still in history, and any stroke being drawn now.
@@ -462,13 +473,24 @@ function DrawingPage({
   // Listen for teacher question updates
   useEffect(() => {
     const handleQuestionChanged = (message: QuestionChanged) => {
+      // The same question and picture again keeps "Answered"; a new one, or
+      // starting fresh, resets it.
+      if (message.startFresh || message.question !== currentQuestionRef.current || (message.pictureId ?? null) !== pictureIdRef.current) {
+        setHasAnswered(false);
+      }
       setCurrentQuestion(message.question ?? null);
-      setHasAnswered(false);
+      setPictureId(message.pictureId ?? null);
+    };
+    // "Next question" puts everyone's confidence back to not set.
+    const handleConfidenceChanged = (message: ConfidenceChanged) => {
+      if (message.studentId === studentIdRef.current) setConfidenceLevel(message.confidenceLevel);
     };
 
     connection.on(HubEvents.QuestionChanged, handleQuestionChanged);
+    connection.on(HubEvents.ConfidenceChanged, handleConfidenceChanged);
     return () => {
       connection.off(HubEvents.QuestionChanged, handleQuestionChanged);
+      connection.off(HubEvents.ConfidenceChanged, handleConfidenceChanged);
     };
   }, [connection]);
 
@@ -629,6 +651,7 @@ function DrawingPage({
 
     if (backgroundType === 'none') {
       ctx.restore();
+      if (pictureRef.current) drawPicture(ctx, pictureRef.current, width, height);
       return;
     }
 
@@ -681,6 +704,7 @@ function DrawingPage({
     }
 
     ctx.restore();
+    if (pictureRef.current) drawPicture(ctx, pictureRef.current, width, height);
   };
 
   // Render background on separate background canvas
@@ -1261,16 +1285,27 @@ function DrawingPage({
               <SpotlightIcon size={22} />
               <span>{spotlight.displayName ? `${spotlight.displayName}'s answer` : 'Look at this answer'}</span>
             </p>
-            <BoardCanvas board={spotlightBoard} className="spotlight-board" />
+            <BoardPictureContext.Provider value={picture}>
+              <BoardCanvas board={spotlightBoard} className="spotlight-board" />
+            </BoardPictureContext.Provider>
           </div>
         )}
         {pensDown.isFrozen && countdownSeconds > 0 && (
-          <div className="freeze-countdown" role="status" aria-label={`Pens down in ${countdownSeconds} seconds`}>
-            <div className="freeze-countdown-message">
-              <span className="freeze-countdown-number" aria-hidden="true">{countdownSeconds}</span>
+          <div className="freeze-countdown" role="status" aria-label={`Pens down in ${formatCountdown(countdownSeconds)}`}>
+            <div className={`freeze-countdown-message ${countdownSeconds > 60 ? 'is-long' : ''}`}>
+              <span className="freeze-countdown-number" aria-hidden="true">{formatCountdown(countdownSeconds)}</span>
               <span className="freeze-countdown-text">
-                <strong>Pens down soon</strong>
-                <span>Finish your answer</span>
+                {countdownSeconds > 60 ? (
+                  <>
+                    <strong>Time left</strong>
+                    <span>Pens down when it ends</span>
+                  </>
+                ) : (
+                  <>
+                    <strong>Pens down soon</strong>
+                    <span>Finish your answer</span>
+                  </>
+                )}
               </span>
             </div>
           </div>

@@ -17,6 +17,8 @@ export const HubMethods = {
   UndoStroke: 'UndoStroke',
   ClearBoard: 'ClearBoard',
   SetQuestion: 'SetQuestion',
+  /** (roomId, question, pictureId, startFresh): startFresh is "Next question". */
+  UpdateQuestion: 'UpdateQuestion',
   SetAnswered: 'SetAnswered',
   Ping: 'Ping',
   NewJoinCode: 'NewJoinCode',

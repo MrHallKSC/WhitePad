@@ -1,5 +1,4 @@
 <!-- A copy of CLAUDE.md for other coding agents (Codex and others read AGENTS.md). Keep the two the same. -->
-
 # WhitePad - Real-Time Collaborative Whiteboard
 
 ## Project Overview
@@ -33,7 +32,7 @@ teacher clear controls). Stage 4 has shipped:
   the Pencil wins, fingers ignored once the Pencil is used (`TouchArbiter.swift`)
 - Reconnects: students resume as themselves after drops/refreshes; teacher refresh
   restores every board; the iPad app reconnects and replays its board
-- Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`)
+- Rooms survive server restarts (saved to `Room:StateFile`, `data/rooms.json`; board pictures in `data/pictures/`)
 - Web students keep their board through a refresh (saved in the browser, `student/boardStore.ts`)
 - Optional staff code to create rooms (`Room:StaffCode`)
 - Docker deployment behind Cloudflare (trusted certificate, no LAN/cert setup needed)
@@ -67,8 +66,9 @@ teacher clear controls). Stage 4 has shipped:
   `boardRender.drawTypedAnswer`) and Pens down (`SetFreeze` → `RoomFrozen`, kept in
   `RoomSettings.IsFrozen`, enforced on the student devices like lock). Answers stay
   readable when locked or pens down (teachers cold-call students to explain them).
-  Optional 10-second countdown before Pens down (`countdownSeconds`; teacher's More menu
-  option, `dashboardPrefs`; counted on each device from the seconds sent:
+  Optional countdown before Pens down, 10 seconds to 5 minutes, shown as a timer
+  (`countdownSeconds`, up to 600; picked from the Pens down button's menu and remembered,
+  `dashboardPrefs`; counted on each device from the seconds sent:
   `shared/pensDown.ts`, `StudentRoomSession.applyPensDown`)
 - Show to class (server 0.17.0, iPad app 0.5.0): the teacher shows one student's board,
   live, on every student's screen (`SetSpotlight` → `SpotlightChanged`, kept in
@@ -79,6 +79,17 @@ teacher clear controls). Stage 4 has shipped:
   `Features/Whiteboard/SpotlightView.swift` (boards drawn by `BoardDrawing.swift`)
 - iPad join screens redesigned (app 0.5.0): paste the link (Paste button), then name or
   school sign-in on one card; demo scenes `join` / `join-name` for CI screenshots
+- Next question and board pictures (server 0.18.0, iPad app 0.6.0): `UpdateQuestion`
+  (question, picture, `startFresh`: clears every board, resets answered and confidence,
+  ends Show to class and Pens down; locks stay). The teacher's picture (diagram, graph,
+  screenshot) goes behind every student's ink. Pictures are the one board item the
+  server holds: uploaded by the dashboard (`POST /api/rooms/{id}/pictures`,
+  `X-Teacher-Token` header), served at `/api/pictures/{id}`, the room's current one plus
+  a draft, saved in `pictures/` beside the rooms file (`Services/BoardPictureStore.cs`,
+  `BoardPictureEndpoints.cs`). Placed in normalised board coordinates (fitted in a 4:3
+  board) so ink lines up on every screen; drawn under the ink, the eraser leaves it.
+  Web: `shared/boardPicture.ts`; iPad: `BoardPicture` (`HubMessages.swift`),
+  `BoardDrawing.swift`; demo scenes `picture` / `timer`
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; rest of Stage 5 (rename tiles).

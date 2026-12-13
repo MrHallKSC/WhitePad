@@ -7,6 +7,37 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.18.0] - 2026-12-13
+
+### Added
+- Next question. Once a question (or picture) is out, the top bar's button
+  becomes "Next question": type the new question and send it with "Start
+  fresh" ticked to clear every board (drawings and typed answers), reset
+  answered and confidence (on the devices too), and end Show to class and
+  Pens down in one go. Locks stay. Untick it to keep the boards.
+- Pictures on every board. Add a picture to a question (choose a file, drag
+  one in or paste a screenshot): a diagram, graph or worksheet extract goes
+  behind every student's ink, in the same place on every screen, on the
+  tiles, the large view, downloads and Show to class. The eraser only removes
+  ink. The banner shows a thumbnail, with Edit and Remove. The dashboard
+  shrinks the picture (1600 px) before sending it.
+- Pens down timer. The arrow beside Pens down offers straight away, 10 or 30
+  seconds, 1, 2 or 5 minutes; the choice is remembered. Longer countdowns
+  show students a "Time left" timer (m:ss); pens go down when it ends.
+- Hub: `UpdateQuestion(roomId, question, pictureId, startFresh)`;
+  `QuestionChanged` and the join/resume responses carry the picture id;
+  students are sent `ConfidenceChanged` when their confidence is reset.
+  `SetFreeze` accepts countdowns up to 600 seconds.
+- HTTP: `POST /api/rooms/{roomId}/pictures` (teacher token in the
+  `X-Teacher-Token` header; JPEG or PNG, 3 MB at most) and
+  `GET /api/pictures/{id}`. The server keeps a room's current picture and one
+  draft, in memory and in `pictures/` beside the rooms file (so Docker's
+  `/app/data` volume), and deletes replaced or unused ones.
+
+### Changed
+- The countdown option moved from the More menu to the Pens down button's
+  menu. A saved "10-second countdown" setting carries over.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added

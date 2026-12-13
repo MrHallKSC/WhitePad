@@ -1,8 +1,29 @@
 import { useEffect, useState } from 'react';
 import type { JoinRoomResponse, RoomFrozen } from './types/messages';
 
-/** How long students get to finish when the teacher has the countdown on. */
-export const PENS_DOWN_COUNTDOWN_SECONDS = 10;
+/**
+ * The times a teacher can give students before pens go down (0: straight
+ * away). The longer ones double as a timer for a task.
+ */
+export const PENS_DOWN_CHOICES = [0, 10, 30, 60, 120, 300] as const;
+
+/** The server's limit (WhiteboardHub.MaxFreezeCountdownSeconds). */
+export const MAX_PENS_DOWN_SECONDS = 600;
+
+/** A countdown as shown: "45" under a minute, "4:05" from a minute up. */
+export function formatCountdown(seconds: number): string {
+  if (seconds < 60) return String(seconds);
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** "Straight away", "10 seconds", "1 minute", "5 minutes". */
+export function pensDownChoiceLabel(seconds: number): string {
+  if (seconds <= 0) return 'Straight away';
+  if (seconds < 60) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
 
 /**
  * "Pens down" for the room. With a countdown, isFrozen is already true but

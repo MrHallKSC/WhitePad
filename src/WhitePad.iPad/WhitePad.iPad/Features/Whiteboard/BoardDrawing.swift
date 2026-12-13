@@ -1,4 +1,27 @@
 import SwiftUI
+import UIKit
+
+/// The teacher's picture, decoded and ready to draw.
+struct ResolvedBoardPicture {
+    let image: Image
+    let size: CGSize
+}
+
+/// Decodes the teacher's picture once (a board redraws on every Pencil movement).
+@MainActor
+final class BoardPictureImages {
+    static let shared = BoardPictureImages()
+    private var cached: (id: String, picture: ResolvedBoardPicture)?
+
+    func resolve(_ picture: BoardPicture?) -> ResolvedBoardPicture? {
+        guard let picture else { return nil }
+        if let cached, cached.id == picture.id { return cached.picture }
+        guard let uiImage = UIImage(data: picture.data) else { return nil }
+        let resolved = ResolvedBoardPicture(image: Image(uiImage: uiImage), size: uiImage.size)
+        cached = (picture.id, resolved)
+        return resolved
+    }
+}
 
 /// Draws a board in a SwiftUI Canvas, the same way everywhere: the student's
 /// own board (NativeWhiteboardView) and a classmate's board shown by the
@@ -66,10 +89,35 @@ enum BoardDrawing {
         context.stroke(path, with: .color(Color(hex: paperColor.lineHex)), lineWidth: 0.7 * max(scale, 0.5))
     }
 
-    static func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize, lineWidthScale: Double = 1) {
+    /// The teacher's picture, on the paper: multiplied in, so a white page
+    /// takes on the paper colour and the pattern shows through.
+    static func draw(picture: ResolvedBoardPicture, in context: inout GraphicsContext, size: CGSize) {
+        let fraction = BoardPicture.rect(imageWidth: picture.size.width, imageHeight: picture.size.height)
+        let rect = CGRect(
+            x: fraction.minX * size.width,
+            y: fraction.minY * size.height,
+            width: fraction.width * size.width,
+            height: fraction.height * size.height
+        )
+        var pictureContext = context
+        pictureContext.blendMode = .multiply
+        pictureContext.draw(picture.image, in: rect)
+    }
+
+    /// `erases`: the eraser takes ink away (drawing on a layer of ink over the
+    /// teacher's picture) instead of painting the paper colour.
+    static func draw(
+        stroke: DrawingStroke,
+        in context: inout GraphicsContext,
+        size: CGSize,
+        lineWidthScale: Double = 1,
+        erases: Bool = false
+    ) {
         // Same smoothing and pressure widths as the web renderer (StrokeGeometry).
+        var context = context
+        if stroke.isEraser && erases { context.blendMode = .clear }
         let shading = GraphicsContext.Shading.color(
-            stroke.isEraser ? Color(hex: stroke.paperColor.hex) : Color(hex: stroke.color)
+            stroke.isEraser ? (erases ? .black : Color(hex: stroke.paperColor.hex)) : Color(hex: stroke.color)
         )
         let baseWidth = abs(stroke.lineWidth) * lineWidthScale
 

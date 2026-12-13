@@ -55,6 +55,8 @@ public class Room
     public DateTime LastActivityAt { get; set; }
     public int StudentCounter { get; set; } = 0; // For auto-naming students
     public string? CurrentQuestion { get; set; }
+    // The picture on every student's board with the question (BoardPictureStore), or null.
+    public string? PictureId { get; set; }
     // Spotlight: the student whose board is on every student's screen (null:
     // none), and whether their name is shown with it.
     public string? SpotlightStudentId { get; set; }

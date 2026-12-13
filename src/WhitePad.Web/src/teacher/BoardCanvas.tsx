@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { renderBoard } from './boardRender';
+import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+import { BoardPictureImage, renderBoard } from './boardRender';
 import { EMPTY_TEACHER_BOARD, TeacherBoardState } from './teacherBoardState';
+
+/** The room's picture (behind every board's ink): set once for a whole grid of boards. */
+export const BoardPictureContext = createContext<BoardPictureImage>(null);
 
 interface BoardCanvasProps {
   board?: TeacherBoardState;
@@ -15,13 +18,14 @@ interface BoardCanvasProps {
 function BoardCanvas({ board = EMPTY_TEACHER_BOARD, className = '' }: BoardCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const picture = useContext(BoardPictureContext);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    renderBoard(ctx, board, canvas.width, canvas.height);
-  }, [board]);
+    renderBoard(ctx, board, canvas.width, canvas.height, picture);
+  }, [board, picture]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;

@@ -9,6 +9,7 @@ public class JoinRoomResponse
     public RoomSettings? RoomSettings { get; set; }
     public bool IsLocked { get; set; }
     public string? CurrentQuestion { get; set; }
+    public string? CurrentPictureId { get; set; }
     // Seconds left before Pens down takes effect (RoomSettings.IsFrozen is
     // already true while it runs); 0 when there is no countdown.
     public int FreezeCountdownSeconds { get; set; }

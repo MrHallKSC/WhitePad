@@ -891,6 +891,7 @@ body {
   place-items: center;
   min-width: 48px;
   height: 48px;
+  padding: 0 10px;
   border-radius: 999px;
   background: #f59e0b;
   color: #fff;
@@ -902,6 +903,15 @@ body {
 .freeze-countdown-text {
   display: flex;
   flex-direction: column;
+}
+
+/* A timer of more than a minute: calmer until the last minute. */
+.freeze-countdown-message.is-long {
+  border-color: #6366f1;
+}
+
+.freeze-countdown-message.is-long .freeze-countdown-number {
+  background: #4f46e5;
 }
 
 .freeze-countdown-text strong {

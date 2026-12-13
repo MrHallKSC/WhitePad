@@ -1,6 +1,6 @@
 import type { Student } from '../shared/types/messages';
 import { createZip } from '../shared/zip';
-import { BOARD_ASPECT, renderBoard } from './boardRender';
+import { BOARD_ASPECT, BoardPictureImage, renderBoard } from './boardRender';
 import { EMPTY_TEACHER_BOARD, TeacherBoardState, TeacherBoardStates } from './teacherBoardState';
 
 /** Width of a downloaded board image, in pixels (height follows the board's 4:3 shape). */
@@ -45,18 +45,18 @@ export function boardFileNames(students: Pick<Student, 'displayName'>[], when: D
   return uniqueNames(students.map(s => safeFileName(s.displayName))).map(name => `${name} ${stamp}`);
 }
 
-function renderBoardCanvas(board: TeacherBoardState): HTMLCanvasElement {
+function renderBoardCanvas(board: TeacherBoardState, picture?: BoardPictureImage): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = DOWNLOAD_WIDTH;
   canvas.height = Math.round(DOWNLOAD_WIDTH / BOARD_ASPECT);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot draw images.');
-  renderBoard(ctx, board, canvas.width, canvas.height);
+  renderBoard(ctx, board, canvas.width, canvas.height, picture);
   return canvas;
 }
 
-export function boardToPng(board: TeacherBoardState): Promise<Blob> {
-  const canvas = renderBoardCanvas(board);
+export function boardToPng(board: TeacherBoardState, picture?: BoardPictureImage): Promise<Blob> {
+  const canvas = renderBoardCanvas(board, picture);
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Could not make the image.'))), 'image/png');
   });
@@ -75,9 +75,14 @@ export function saveBlob(blob: Blob, fileName: string): void {
 }
 
 /** Saves one student's board as a PNG named after them and the time. */
-export async function downloadBoard(student: Student, board: TeacherBoardState | undefined, when = new Date()): Promise<void> {
+export async function downloadBoard(
+  student: Student,
+  board: TeacherBoardState | undefined,
+  picture?: BoardPictureImage,
+  when = new Date(),
+): Promise<void> {
   const [name] = boardFileNames([student], when);
-  saveBlob(await boardToPng(board ?? EMPTY_TEACHER_BOARD), `${name}.png`);
+  saveBlob(await boardToPng(board ?? EMPTY_TEACHER_BOARD, picture), `${name}.png`);
 }
 
 /** Saves every student's board in one zip named after the room and the time. */
@@ -85,12 +90,13 @@ export async function downloadAllBoards(
   roomName: string,
   students: Student[],
   boards: TeacherBoardStates,
+  picture?: BoardPictureImage,
   when = new Date(),
 ): Promise<void> {
   const names = boardFileNames(students, when);
   const entries = [];
   for (const [i, student] of students.entries()) {
-    const png = await boardToPng(boards[student.studentId] ?? EMPTY_TEACHER_BOARD);
+    const png = await boardToPng(boards[student.studentId] ?? EMPTY_TEACHER_BOARD, picture);
     entries.push({ name: `${names[i]}.png`, data: new Uint8Array(await png.arrayBuffer()), modified: when });
   }
   const zip = createZip(entries);

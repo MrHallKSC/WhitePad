@@ -31,6 +31,8 @@ export interface JoinRoomResponse {
   roomSettings?: RoomSettings;
   isLocked?: boolean;
   currentQuestion?: string | null;
+  /** The picture on every student's board with the question (shared/boardPicture.ts). */
+  currentPictureId?: string | null;
   /** Seconds left before Pens down takes effect (roomSettings.isFrozen is already true). */
   freezeCountdownSeconds?: number;
   /** The board being shown to the class, if any. */
@@ -101,6 +103,10 @@ export interface StudentLocked {
 
 export interface QuestionChanged {
   question: string | null;
+  /** The picture on every student's board (GET /api/pictures/{id}), or null. */
+  pictureId?: string | null;
+  /** "Next question" with Start fresh: reset answered even if nothing else changed. */
+  startFresh?: boolean;
 }
 
 /** Drawing or typing the answer. */

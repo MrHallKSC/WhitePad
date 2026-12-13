@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   countdownSecondsLeft,
+  formatCountdown,
+  MAX_PENS_DOWN_SECONDS,
+  PENS_DOWN_CHOICES,
+  pensDownChoiceLabel,
   PENS_UP,
   pensDownFromJoin,
   pensDownFromMessage,
@@ -34,5 +38,22 @@ describe('pens down countdown', () => {
     }, now);
     expect(countdownSecondsLeft(state, now)).toBe(4);
     expect(pensDownFromJoin({ success: true }, now)).toEqual(PENS_UP);
+  });
+});
+
+describe('pens down times', () => {
+  it('shows seconds under a minute and minutes:seconds from a minute', () => {
+    expect(formatCountdown(9)).toBe('9');
+    expect(formatCountdown(59)).toBe('59');
+    expect(formatCountdown(60)).toBe('1:00');
+    expect(formatCountdown(125)).toBe('2:05');
+    expect(formatCountdown(300)).toBe('5:00');
+  });
+
+  it('labels each choice, all within the server limit', () => {
+    expect(PENS_DOWN_CHOICES.map(pensDownChoiceLabel)).toEqual([
+      'Straight away', '10 seconds', '30 seconds', '1 minute', '2 minutes', '5 minutes',
+    ]);
+    expect(Math.max(...PENS_DOWN_CHOICES)).toBeLessThanOrEqual(MAX_PENS_DOWN_SECONDS);
   });
 });
