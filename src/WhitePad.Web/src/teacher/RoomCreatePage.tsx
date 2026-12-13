@@ -2,47 +2,37 @@ import { useEffect, useState } from 'react';
 import { HubConnection } from '@microsoft/signalr';
 import { createSignalRConnection } from '../services/signalr';
 import { CreateRoomResponse } from '../shared/types/messages';
-import Modal from '../shared/components/Modal';
 import { HubMethods } from '../shared/constants/hubContract';
 import { storeTeacherToken } from './teacherTokenStore';
-import { fetchStaffCodeRequired, hubErrorMessage, readRememberedStaffCode, rememberStaffCode } from './staffCode';
+import { CalendarIcon, ClassIcon, SchoolIcon } from './icons';
+import { DEFAULT_ROOM_SETTINGS, fetchRoomSettings, RoomSettings, schoolFeatureNote } from './roomSettings';
+import { hubErrorMessage, readRememberedStaffCode, rememberStaffCode } from './staffCode';
 
 interface RoomCreatePageProps {
   onRoomCreated: (roomId: string, roomName: string, joinToken: string, joinUrl: string) => void;
 }
 
 function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
-  const [isModalOpen, setIsModalOpen] = useState(false);
   const [roomName, setRoomName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [staffCodeRequired, setStaffCodeRequired] = useState(false);
   const [staffCode, setStaffCode] = useState(readRememberedStaffCode);
   const [rememberCode, setRememberCode] = useState(true);
+  const [settings, setSettings] = useState<RoomSettings>(DEFAULT_ROOM_SETTINGS);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchStaffCodeRequired().then(required => {
-      if (!cancelled) setStaffCodeRequired(required);
+    void fetchRoomSettings().then(result => {
+      if (cancelled) return;
+      setSettings(result);
+      if (result.staffCodeRequired) setStaffCodeRequired(true);
     });
     return () => {
       cancelled = true;
     };
   }, []);
-
-  const handleOpenModal = () => {
-    setIsModalOpen(true);
-    setRoomName('');
-    setError(null);
-  };
-
-  const handleCloseModal = () => {
-    if (!isCreating) {
-      setIsModalOpen(false);
-      setRoomName('');
-      setError(null);
-    }
-  };
+  const schoolNote = schoolFeatureNote(settings);
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,38 +91,26 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
   };
 
   return (
-    <>
-      <div className="create-room-container">
-        <h1>WhitePad Teacher</h1>
-        <button
-          type="button"
-          className="create-room-btn"
-          onClick={handleOpenModal}
-        >
-          Create Room
-        </button>
-        <nav className="create-room-links" aria-label="Server tools">
-          <a href="/status" target="_blank" rel="noopener">Server status</a>
-          <span aria-hidden="true">·</span>
-          <a href="/check" target="_blank" rel="noopener">Connection check</a>
-        </nav>
-      </div>
+    <div className="td-page td-centred td-start">
+      <main className="td-card td-start-card">
+        <p className="td-brand">WhitePad</p>
+        <h1>Start a room</h1>
+        <p className="td-muted">Students join with a QR code or a short code, and you see every board live.</p>
 
-      <Modal isOpen={isModalOpen} onClose={handleCloseModal} title="Create New Room">
-        <form onSubmit={handleCreateRoom}>
+        <form onSubmit={handleCreateRoom} className="td-start-form">
           <div className="form-group">
-            <label htmlFor="roomName">Room Name</label>
+            <label htmlFor="roomName">Room name</label>
             <input
               id="roomName"
               type="text"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
-              placeholder="e.g., Math Class - Period 3"
+              placeholder="e.g. 10X Maths, Period 3"
               disabled={isCreating}
               autoFocus
               maxLength={100}
             />
-            <p className="form-hint">This name will be shown to students and on the projector</p>
+            <p className="form-hint">Students see this name when they join.</p>
           </div>
 
           {staffCodeRequired && (
@@ -160,28 +138,51 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
             </div>
           )}
 
-          {error && <p className="error-message">{error}</p>}
+          {error && <p className="error-message" role="alert">{error}</p>}
 
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={handleCloseModal}
-              disabled={isCreating}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="button primary"
-              disabled={isCreating || !roomName.trim() || (staffCodeRequired && !staffCode.trim())}
-            >
-              {isCreating ? 'Creating...' : 'Create Room'}
+          <button
+            type="submit"
+            className="td-btn primary large"
+            disabled={isCreating || !roomName.trim() || (staffCodeRequired && !staffCode.trim())}
+          >
+            {isCreating ? 'Creating…' : 'Create room'}
+          </button>
+        </form>
+
+        <section className="td-school" aria-label="Your classes">
+          <div className="td-school-head">
+            <h2>Your classes</h2>
+            <button type="button" className="td-btn small" disabled title={schoolNote}>
+              <SchoolIcon size={16} />
+              <span>Sign in with school account</span>
             </button>
           </div>
-        </form>
-      </Modal>
-    </>
+          <div className="td-school-options">
+            <button type="button" className="td-school-option" disabled title={schoolNote}>
+              <CalendarIcon size={20} />
+              <span>
+                <strong>Start your current lesson</strong>
+                <small>The class on your timetable now</small>
+              </span>
+            </button>
+            <button type="button" className="td-school-option" disabled title={schoolNote}>
+              <ClassIcon size={20} />
+              <span>
+                <strong>Choose a class</strong>
+                <small>Your teaching groups and tutor group</small>
+              </span>
+            </button>
+          </div>
+          <p className="td-school-note">{schoolNote}.</p>
+        </section>
+      </main>
+
+      <nav className="td-start-links" aria-label="Server tools">
+        <a href="/status" target="_blank" rel="noopener">Server status</a>
+        <span aria-hidden="true">·</span>
+        <a href="/check" target="_blank" rel="noopener">Connection check</a>
+      </nav>
+    </div>
   );
 }
 

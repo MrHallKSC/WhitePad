@@ -42,9 +42,13 @@ teacher clear controls). Stage 4 has shipped:
   eight paper colours (visual-stress tints), left-handed layout, Pencil double-tap/squeeze.
   The iPad app's CI saves simulator screenshots of it (`ipad-screenshots` artifact,
   `WHITEPAD_DEMO` in `App/DemoMode.swift`)
+- Teacher dashboard redesign: one top bar, Boards / Join switch, tiles in three sizes
+  with sort and confidence filter, large view (← →), hide names, board downloads
+  (PNG per student, zip of all, made in the browser: `teacher/boardDownloads.ts`,
+  `shared/zip.ts`). Planned school features (Stage 11) show greyed out until
+  `SchoolData:Enabled` is on and they are built (`teacher/roomSettings.ts`)
 
-**Next**: teacher dashboard redesign (with board downloads); Entra sign-in behind an
-off-by-default setting (Stage 10); school data, e.g. class picker and class lists (Stage 11,
+**Next**: Entra sign-in behind an off-by-default setting (Stage 10); school data, e.g. class picker and class lists (Stage 11,
 needs the school server); real-iPad test session; Stage 5 (freeze, spotlight, text mode).
 
 ### Running the application
@@ -128,7 +132,9 @@ src/WhitePad.Server/          ASP.NET Core + SignalR
   Monitoring/                 /health, /api/status (ServerStatus), ServerMetrics, Docker health check
   Models/                     Room, Student, StrokeBatch, Shape, Messages/*
 src/WhitePad.Web/src/         React + TypeScript (Vite)
-  teacher/                    RoomCreatePage, RoomDashboard (JoinMode / ViewerMode), StudentTile,
+  teacher/                    RoomCreatePage, RoomDashboard (top bar, boards, JoinView, FocusView),
+                              StudentTile, BoardCanvas + boardRender (draws a board at any size),
+                              boardDownloads, dashboardPrefs, Menu,
                               hooks/useTeacherRoomConnection (board state, reconnect), teacherTokenStore
   student/                    StudentApp (join/resume), JoinPage, DrawingPage, Toolbar, hooks/
   status/                     /status page (server totals)

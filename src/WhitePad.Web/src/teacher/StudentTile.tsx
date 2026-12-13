@@ -1,380 +1,110 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
-import { HubConnection } from '@microsoft/signalr';
-import { Student } from '../shared/types/messages';
-import { renderShape } from '../shared/utils/shapeRenderer';
-import { renderStroke } from '../shared/utils/strokeRenderer';
-import { HubMethods } from '../shared/constants/hubContract';
-import { EMPTY_TEACHER_BOARD, isEraserBatch, TeacherBoardState } from './teacherBoardState';
-import { paperFor } from '../shared/paper';
+import { memo, useCallback, useState } from 'react';
+import type { Student } from '../shared/types/messages';
+import BoardCanvas from './BoardCanvas';
+import { confidenceOf, CONFIDENCE_LABELS } from './dashboardPrefs';
+import { CheckIcon, ClearIcon, DownloadIcon, ExpandIcon, LockIcon, MoreIcon, RemoveUserIcon, UnlockIcon, WifiOffIcon } from './icons';
+import { MenuButton, MenuEntry, MenuList } from './Menu';
+import type { TeacherBoardState } from './teacherBoardState';
 
-interface StudentTileProps {
-  student: Student;
-  boardState?: TeacherBoardState;
-  connection: HubConnection | null;
-  roomId: string;
-  isFocused?: boolean;
-  isFocusActive?: boolean;
-  onRequestFocus?: (studentId: string) => void;
-  onExitFocus?: () => void;
+export type StudentAction = 'focus' | 'lock' | 'unlock' | 'clear' | 'download' | 'remove';
+
+/** The actions on one student, as menu entries (the tile menu and the focus view share them). */
+export function studentMenuItems(student: Student, act: (action: StudentAction) => void, includeFocus: boolean): MenuEntry[] {
+  return [
+    ...(includeFocus ? [{ label: 'Show large', icon: <ExpandIcon size={18} />, onSelect: () => act('focus') }] : []),
+    student.isLocked
+      ? { label: 'Unlock', icon: <UnlockIcon size={18} />, onSelect: () => act('unlock') }
+      : { label: 'Lock', icon: <LockIcon size={18} />, onSelect: () => act('lock') },
+    { label: 'Clear board', icon: <ClearIcon size={18} />, onSelect: () => act('clear') },
+    { label: 'Download image', icon: <DownloadIcon size={18} />, onSelect: () => act('download') },
+    'divider',
+    { label: 'Remove from room', icon: <RemoveUserIcon size={18} />, onSelect: () => act('remove'), danger: true },
+  ];
 }
 
-interface ContextMenuPosition {
-  x: number;
-  y: number;
-}
-
-function StudentTile({
-  student,
-  boardState = EMPTY_TEACHER_BOARD,
-  connection,
-  roomId,
-  isFocused = false,
-  isFocusActive = false,
-  onRequestFocus,
-  onExitFocus,
-}: StudentTileProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasWrapperRef = useRef<HTMLDivElement>(null);
-  const [contextMenu, setContextMenu] = useState<ContextMenuPosition | null>(null);
-
-  const drawBackground = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
-    const paperColor = paperFor(boardState.paperColor).fill;
-    ctx.fillStyle = paperColor;
-    ctx.fillRect(0, 0, width, height);
-
-    if (boardState.backgroundType === 'none') {
-      return;
-    }
-
-    ctx.save();
-    const markColor = { stroke: paperFor(boardState.paperColor).line, dot: paperFor(boardState.paperColor).dot };
-    ctx.strokeStyle = markColor.stroke;
-    ctx.lineWidth = 0.5;
-
-    const spacing = 35;
-    switch (boardState.backgroundType) {
-      case 'dotted':
-        ctx.fillStyle = markColor.dot;
-        for (let x = spacing; x < width; x += spacing) {
-          for (let y = spacing; y < height; y += spacing) {
-            ctx.beginPath();
-            ctx.arc(x, y, 1.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        break;
-      case 'lined':
-        for (let y = spacing; y < height; y += spacing) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-          ctx.stroke();
-        }
-        break;
-      case 'squares':
-        for (let x = spacing; x < width; x += spacing) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
-          ctx.stroke();
-        }
-        for (let y = spacing; y < height; y += spacing) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-          ctx.stroke();
-        }
-        break;
-    }
-
-    ctx.restore();
-  }, [boardState.backgroundType, boardState.paperColor]);
-
-  const redrawCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const lineWidthScale = isFocused ? 1 : 0.4;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawBackground(ctx, canvas.width, canvas.height);
-
-    // Redraw strokes and shapes in the order the student created them.
-    boardState.drawOrder.forEach((id) => {
-      const batch = boardState.strokes[id];
-      if (batch) {
-        if (batch.points.length === 0) return;
-
-        renderStroke(
-          ctx,
-          batch.points,
-          { color: batch.color, lineWidth: batch.lineWidth, isEraser: isEraserBatch(batch) },
-          canvas.width,
-          canvas.height,
-          {
-            eraserMode: 'paint',
-            paperColor: paperFor(batch.paperColor ?? boardState.paperColor).fill,
-            lineWidthScale,
-          }
-        );
-        return;
-      }
-
-      const shape = boardState.shapes[id];
-      if (shape) {
-        renderShape(ctx, shape, canvas.width, canvas.height, { lineWidthScale });
-      }
-    });
-  }, [boardState, drawBackground, isFocused]);
-
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setContextMenu({
-      x: e.clientX,
-      y: e.clientY,
-    });
-  };
-
-  const handleCloseContextMenu = () => {
-    setContextMenu(null);
-  };
-
-  const handleRequestFocus = () => {
-    if (!onRequestFocus) return;
-    onRequestFocus(student.studentId);
-    setContextMenu(null);
-  };
-
-  const handleExitFocus = () => {
-    if (!onExitFocus) return;
-    onExitFocus();
-    setContextMenu(null);
-  };
-
-  const handleLockToggle = async () => {
-    if (!connection) return;
-
-    try {
-      if (student.isLocked) {
-        await connection.invoke(HubMethods.UnlockStudent, roomId, student.studentId);
-      } else {
-        await connection.invoke(HubMethods.LockStudent, roomId, student.studentId);
-      }
-    } catch (err) {
-      console.error('Failed to toggle lock:', err);
-    }
-    setContextMenu(null);
-  };
-
-  const handleKick = async () => {
-    if (!connection) return;
-
-    try {
-      await connection.invoke(HubMethods.KickStudent, roomId, student.studentId);
-    } catch (err) {
-      console.error('Failed to kick student:', err);
-    }
-    setContextMenu(null);
-  };
-
-  const handleClear = async () => {
-    if (!connection) return;
-
-    if (!confirm(`Clear ${student.displayName}'s board? This cannot be undone.`)) {
-      setContextMenu(null);
-      return;
-    }
-
-    try {
-      await connection.invoke(HubMethods.ClearStudentBoard, roomId, student.studentId);
-    } catch (err) {
-      console.error('Failed to clear student board:', err);
-    }
-    setContextMenu(null);
-  };
-
-  const handleResizeCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    const wrapper = canvasWrapperRef.current;
-    if (!canvas || !wrapper) return;
-
-    const rect = wrapper.getBoundingClientRect();
-    const availableWidth = Math.max(1, Math.floor(rect.width));
-    const availableHeight = Math.max(1, Math.floor(rect.height));
-    const aspectRatio = 4 / 3;
-
-    let width = availableWidth;
-    let height = Math.floor(width / aspectRatio);
-    if (height > availableHeight) {
-      height = availableHeight;
-      width = Math.floor(height * aspectRatio);
-    }
-
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      redrawCanvas();
-    }
-  }, [redrawCanvas]);
-
-  // Close context menu when clicking anywhere
-  useEffect(() => {
-    if (contextMenu) {
-      const handleClick = () => handleCloseContextMenu();
-      document.addEventListener('click', handleClick);
-      return () => document.removeEventListener('click', handleClick);
-    }
-  }, [contextMenu]);
-
-  useEffect(() => {
-    const wrapper = canvasWrapperRef.current;
-    if (!wrapper) return;
-
-    handleResizeCanvas();
-
-    if (typeof ResizeObserver === 'undefined') {
-      const handleWindowResize = () => handleResizeCanvas();
-      window.addEventListener('resize', handleWindowResize);
-      return () => window.removeEventListener('resize', handleWindowResize);
-    }
-
-    const observer = new ResizeObserver(() => handleResizeCanvas());
-    observer.observe(wrapper);
-    return () => observer.disconnect();
-  }, [handleResizeCanvas, isFocused]);
-
-  useEffect(() => {
-    redrawCanvas();
-  }, [redrawCanvas]);
-
-  // The tile already redraws whenever its board or size changes. The only other
-  // way it can go blank is the browser discarding the canvas backing store
-  // (GPU memory pressure, long-hidden tabs). Redraw when the browser restores
-  // it, and when the tab becomes visible again. (This replaces a loop that read
-  // tile pixels back from the GPU every 50ms: ~560 forced readbacks a second
-  // with 28 students, for a check that only mattered after such a discard.)
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const handleContextRestored = () => redrawCanvas();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') redrawCanvas();
-    };
-
-    canvas.addEventListener('contextrestored', handleContextRestored);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      canvas.removeEventListener('contextrestored', handleContextRestored);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [redrawCanvas]);
-
+/** Small labels for a student's state: confidence, answered, locked, offline. */
+export function StudentBadges({ student, showAnswered }: { student: Student; showAnswered: boolean }) {
+  const confidence = confidenceOf(student);
   return (
-    <>
-      <div
-        className={`student-tile ${student.isLocked ? 'locked' : ''} ${student.isConnected === false ? 'offline' : ''} ${isFocused ? 'focused' : ''} ${isFocusActive && !isFocused ? 'hidden' : ''}`}
-        onContextMenu={handleContextMenu}
-        onDoubleClick={() => {
-          if (!isFocused) handleRequestFocus();
-        }}
-      >
-        {isFocused && (
-          <div className="focus-controls">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={handleExitFocus}
-            >
-              Back to Class View
-            </button>
-            <div className="focus-controls-actions">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={handleLockToggle}
-              >
-                {student.isLocked ? 'Unlock' : 'Lock'}
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={handleClear}
-              >
-                Clear Board
-              </button>
-              <button
-                type="button"
-                className="button danger"
-                onClick={handleKick}
-              >
-                Kick
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="student-tile-header">
-          {student.isLocked && '🔒 '}{student.displayName}
-          {student.isConnected === false && (
-            <span className="student-tile-offline-label">Offline</span>
-          )}
-        </div>
-        <div className="student-canvas-wrapper" ref={canvasWrapperRef}>
-          <canvas
-            ref={canvasRef}
-            className="student-canvas"
-            width={200}
-            height={150}
-          />
-        </div>
-        {student.confidenceLevel && student.confidenceLevel !== 'none' && (
-          <div
-            className={`confidence-indicator ${student.confidenceLevel}`}
-            title={`Confidence: ${student.confidenceLevel}`}
-          />
-        )}
-      </div>
-
-      {contextMenu && (
-        <div
-          className="context-menu"
-          style={{ top: `${contextMenu.y}px`, left: `${contextMenu.x}px` }}
-        >
-          <button
-            type="button"
-            className="context-menu-item"
-            onClick={isFocused ? handleExitFocus : handleRequestFocus}
-          >
-            {isFocused ? 'Back to Class View' : 'Focus Student'}
-          </button>
-          <button
-            type="button"
-            className="context-menu-item"
-            onClick={handleLockToggle}
-          >
-            {student.isLocked ? 'Unlock' : 'Lock'}
-          </button>
-          <button
-            type="button"
-            className="context-menu-item"
-            onClick={handleClear}
-          >
-            Clear Board
-          </button>
-          <button
-            type="button"
-            className="context-menu-item kick"
-            onClick={handleKick}
-          >
-            Kick
-          </button>
-        </div>
+    <span className="td-badges">
+      {confidence !== 'none' && (
+        <span className={`td-badge td-conf ${confidence}`} title={`Confidence: ${CONFIDENCE_LABELS[confidence]}`}>
+          <span className="td-conf-dot" aria-hidden="true" />
+          <span className="td-badge-text">{CONFIDENCE_LABELS[confidence]}</span>
+        </span>
       )}
-    </>
+      {showAnswered && student.hasAnswered && (
+        <span className="td-badge td-badge-answered" title="Answered the question">
+          <CheckIcon size={14} />
+          <span className="td-badge-text">Answered</span>
+        </span>
+      )}
+      {student.isLocked && (
+        <span className="td-badge td-badge-locked" title="Locked">
+          <LockIcon size={14} />
+          <span className="td-badge-text">Locked</span>
+        </span>
+      )}
+      {student.isConnected === false && (
+        <span className="td-badge td-badge-offline" title="Offline: the board will update when they reconnect">
+          <WifiOffIcon size={14} />
+          <span className="td-badge-text">Offline</span>
+        </span>
+      )}
+    </span>
   );
 }
 
-export default StudentTile;
+interface StudentTileProps {
+  student: Student;
+  board?: TeacherBoardState;
+  /** The name to show (may be "Student 3" while names are hidden). */
+  name: string;
+  showAnswered: boolean;
+  onAction: (action: StudentAction, studentId: string) => void;
+}
+
+function StudentTile({ student, board, name, showAnswered, onAction }: StudentTileProps) {
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+  const act = (action: StudentAction) => onAction(action, student.studentId);
+  const items = studentMenuItems(student, act, true);
+  const confidence = confidenceOf(student);
+
+  const classes = [
+    'td-tile',
+    `conf-${confidence}`,
+    student.isLocked ? 'is-locked' : '',
+    student.isConnected === false ? 'is-offline' : '',
+  ].filter(Boolean).join(' ');
+
+  return (
+    <div
+      className={classes}
+      data-student-id={student.studentId}
+      onContextMenu={event => {
+        event.preventDefault();
+        setMenuAt({ x: event.clientX, y: event.clientY });
+      }}
+    >
+      <button
+        type="button"
+        className="td-tile-open"
+        onClick={() => act('focus')}
+        aria-label={`Show ${name}'s board large`}
+      >
+        <BoardCanvas board={board} />
+      </button>
+      <div className="td-tile-footer">
+        <span className="td-tile-name" title={name}>{name}</span>
+        <StudentBadges student={student} showAnswered={showAnswered} />
+        <MenuButton className="td-icon-btn td-tile-more" label={`Actions for ${name}`} title="Actions" items={items}>
+          <MoreIcon size={18} />
+        </MenuButton>
+      </div>
+      {menuAt && <MenuList items={items} label={`Actions for ${name}`} onClose={closeMenu} at={menuAt} />}
+    </div>
+  );
+}
+
+export default memo(StudentTile);

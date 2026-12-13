@@ -7,6 +7,54 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.13.0] - 2026-12-13
+
+### Changed
+- New teacher dashboard. One screen with a slim top bar showing the room name,
+  how many have joined (and how many are offline), a Boards / Join switch, the
+  join code, Ask a question, Lock all / Unlock all and a More menu. Controls
+  that were spread over the header, a panel at the bottom and right-click
+  menus are now in one place.
+- Boards fill the screen in small, medium or large tiles, and can be sorted by
+  joining order, name or confidence. Each tile shows small labels: confidence,
+  answered, locked or offline. Students who need help are outlined in red.
+  Actions are in a ⋯ menu on each tile (right-click still works): Show large,
+  Lock, Clear board, Download image, Remove from room.
+- Confidence bar: counts for Need help, Unsure, Got it and Not set. Click one
+  to show only those students.
+- While a question is set, it shows in a banner with how many have answered,
+  plus Edit and Remove.
+- Large view: click a board to see it full screen. Arrow buttons or the ← →
+  keys step through the class; Esc goes back.
+- The join screen is laid out for the projector: a big QR code, the join code
+  and who has joined. New join code is on this screen.
+- Lines and the paper pattern on tiles are drawn in proportion to the board
+  and sharp on high-resolution screens. Thin pen lines no longer look faint on
+  small tiles.
+- New start page: type the room name (and the staff code, if the server needs
+  one) straight on the page; there's no pop-up any more.
+- Icons are drawn in the page, so they no longer show as boxes on PCs without
+  emoji fonts.
+
+### Added
+- Download image: saves one student's board as a full-size PNG, with the paper
+  colour and pattern. The file is named after the student and the time, e.g.
+  `Ada 2026-12-13 10-42.png`.
+- Download all boards (More menu): saves a zip of every board, e.g.
+  `10X Maths 2026-12-13 10-42.zip`. Names are cleaned up for file names, and
+  repeated names get (2), (3)…. Everything is made in the browser; nothing is
+  stored on the server.
+- Hide names (More menu): tiles say "Student 1, 2…", for showing the boards on
+  the projector. Downloads still use real names.
+- Planned school features are shown greyed out, ready for when WhitePad runs
+  on the school server:
+  - on the start page: Your classes (start your current lesson, choose a class)
+    and Sign in with school account;
+  - on the dashboard: Pick a student, Who's missing, and Confidence summary.
+- New server setting `SchoolData:Enabled` (off by default; in Docker
+  `SchoolData__Enabled`). It is sent to the pages at `/api/room-settings` and
+  will switch those features on once they are built.
+
 ## [0.12.1] - 2026-12-13
 
 ### Changed

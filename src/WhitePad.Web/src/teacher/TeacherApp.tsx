@@ -56,20 +56,17 @@ function TeacherApp() {
   }
 
   return (
-    <>
-      <RoomDashboard
-        key={roomId}
-        roomId={roomId}
-        roomName={room.roomName}
-        joinToken={room.joinToken}
-        joinUrl={room.joinUrl}
-        viewMode={viewMode}
-        onViewModeChange={handleViewModeChange}
-        onLeaveRoom={handleLeaveRoom}
-        onJoinCodeChanged={handleJoinCodeChanged}
-      />
-      <VersionBadge />
-    </>
+    <RoomDashboard
+      key={roomId}
+      roomId={roomId}
+      roomName={room.roomName}
+      joinToken={room.joinToken}
+      joinUrl={room.joinUrl}
+      viewMode={viewMode}
+      onViewModeChange={handleViewModeChange}
+      onLeaveRoom={handleLeaveRoom}
+      onJoinCodeChanged={handleJoinCodeChanged}
+    />
   );
 }
 

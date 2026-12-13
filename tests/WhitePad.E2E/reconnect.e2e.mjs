@@ -8,6 +8,7 @@
 // ones until restored, like Wi-Fi dropping. Chromium's own offline emulation
 // is not used because it does not reliably close open WebSockets.
 import net from 'node:net';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const QUESTION = 'What is 7 x 8?';
@@ -68,7 +69,7 @@ async function waitFor(description, check, timeoutMs = 15000) {
 }
 
 const tile = (teacher, name) =>
-  teacher.locator('.student-tile', { has: teacher.locator('.student-tile-header', { hasText: name }) });
+  teacher.locator('.td-tile', { has: teacher.locator('.td-tile-name', { hasText: name }) });
 
 // Counts opaque, clearly non-paper pixels on a student's tile in the teacher
 // view. (Opaque matters: a wiped canvas is transparent black, not ink.)
@@ -98,15 +99,33 @@ async function drawStroke(student) {
 const bannerText = page =>
   page.locator('.connection-banner').textContent({ timeout: 500 }).catch(() => null);
 const isLockedOnTeacher = async (teacher, name) =>
-  (await tile(teacher, name).getAttribute('class')).split(/\s+/).includes('locked');
+  (await tile(teacher, name).getAttribute('class')).split(/\s+/).includes('is-locked');
 
 async function tileMenu(teacher, name, item) {
   await tile(teacher, name).click({ button: 'right' });
-  await teacher.locator('.context-menu').getByRole('button', { name: item, exact: true }).click();
+  await teacher.locator('.td-menu').getByRole('menuitem', { name: item, exact: true }).click();
 }
 
 const isOffline = async (teacher, name) =>
-  (await tile(teacher, name).locator('.student-tile-offline-label').count()) > 0;
+  (await tile(teacher, name).locator('.td-badge-offline').count()) > 0;
+
+// File names in a zip, from its central directory.
+function zipEntryNames(zip) {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (end < 0) throw new Error('not a zip file');
+  const count = zip.readUInt16LE(end + 10);
+  const names = [];
+  let at = zip.readUInt32LE(end + 16);
+  for (let i = 0; i < count; i++) {
+    if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error('broken zip directory');
+    const nameLength = zip.readUInt16LE(at + 28);
+    const extra = zip.readUInt16LE(at + 30);
+    const comment = zip.readUInt16LE(at + 32);
+    names.push(zip.subarray(at + 46, at + 46 + nameLength).toString('utf8'));
+    at += 46 + nameLength + extra + comment;
+  }
+  return names;
+}
 
 // ---------- suite ----------
 export async function runReconnectSuite({ serverPort, graceSeconds, restartServer, headed = false }) {
@@ -163,19 +182,18 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
   try {
     let joinPath;
 
-    await step('Teacher creates a room (staff code needed; a wrong one is refused) and opens viewer mode', async () => {
+    await step('Teacher creates a room (staff code needed; a wrong one is refused) and opens the boards', async () => {
       await teacher.goto(`${proxies.teacher.origin}/teacher`);
-      await teacher.getByRole('button', { name: 'Create Room' }).click();
       await teacher.locator('#roomName').fill('E2E reconnect');
       await teacher.locator('#staffCode').fill('wrong-code');
-      await teacher.locator('form').getByRole('button', { name: 'Create Room' }).click();
+      await teacher.getByRole('button', { name: 'Create room' }).click();
       await teacher.locator('.error-message', { hasText: "isn't right" }).waitFor({ timeout: 5000 });
       await teacher.locator('#staffCode').fill('E2E-STAFF-CODE'); // case doesn't matter
-      await teacher.locator('form').getByRole('button', { name: 'Create Room' }).click();
-      const joinUrl = new URL(await teacher.locator('.join-url-small').textContent());
+      await teacher.getByRole('button', { name: 'Create room' }).click();
+      const joinUrl = new URL(await teacher.locator('.td-join-url').textContent());
       joinPath = `${joinUrl.pathname}${joinUrl.search}`;
-      await teacher.getByRole('button', { name: 'Switch to Teacher Viewer Mode' }).click();
-      await teacher.locator('.viewer-mode-container').waitFor();
+      await teacher.getByRole('button', { name: 'Boards', exact: true }).click();
+      await teacher.locator('.td-boards').waitFor();
     });
 
     await step('Alice and Bob join and their strokes reach the teacher', async () => {
@@ -213,10 +231,10 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
     });
 
     await step('Teacher asks a question and students see it', async () => {
-      await teacher.getByRole('button', { name: 'Ask a Question' }).click();
-      await teacher.locator('.question-textarea').fill(QUESTION);
-      await teacher.locator('.question-send-btn').click();
-      await teacher.locator('.modal-close').click();
+      await teacher.getByRole('button', { name: 'Ask a question' }).click();
+      await teacher.locator('#question').fill(QUESTION);
+      await teacher.getByRole('button', { name: 'Ask the class' }).click();
+      await teacher.locator('.td-question-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
       await alice.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
       await bob.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
     });
@@ -287,7 +305,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await expectBobLocked('after teacher reconnect');
 
       await teacher.reload();
-      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      await teacher.locator('.td-boards').waitFor({ timeout: 10000 });
       await sleep(1000);
       await expectBobLocked('after teacher refresh');
 
@@ -308,12 +326,12 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       const aliceInk = await inkOnTile(teacher, 'Alice');
       const bobInk = await inkOnTile(teacher, 'Bob');
       await teacher.reload();
-      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      await teacher.locator('.td-boards').waitFor({ timeout: 10000 });
       await waitFor('both tiles redrawn', async () =>
         (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9 && (await inkOnTile(teacher, 'Bob')) >= bobInk * 0.9);
-      const tiles = await teacher.locator('.student-tile').count();
+      const tiles = await teacher.locator('.td-tile').count();
       if (tiles !== 2) throw new Error(`expected 2 tiles, found ${tiles}`);
-      await teacher.locator('.question-status-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
+      await teacher.locator('.td-question-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
     });
 
     // ---- student refresh ----
@@ -336,7 +354,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       // ...and her replay gives the teacher the same board, not a blank tile.
       await waitFor('Alice tile still has her drawing', async () =>
         (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
-      const tiles = await teacher.locator('.student-tile').count();
+      const tiles = await teacher.locator('.td-tile').count();
       if (tiles !== 2) throw new Error(`expected 2 tiles, found ${tiles}`);
       await alice.locator('.question-banner-text', { hasText: QUESTION }).waitFor({ timeout: 5000 });
       await drawStroke(alice);
@@ -359,7 +377,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
 
     // ---- class-wide lock applies to late joiners ----
     await step('Lock all: a student who joins afterwards starts locked; Unlock all frees everyone', async () => {
-      await teacher.getByRole('button', { name: /Lock All Students/ }).click();
+      await teacher.getByRole('button', { name: 'Lock all' }).click();
       await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });
       await bob.locator('.locked-overlay').waitFor({ timeout: 5000 });
 
@@ -370,7 +388,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Carol shown locked on teacher', async () =>
         (await tile(teacher, 'Carol').count()) === 1 && (await isLockedOnTeacher(teacher, 'Carol')));
 
-      await teacher.getByRole('button', { name: /Unlock All Students/ }).click();
+      await teacher.getByRole('button', { name: 'Unlock all' }).click();
       for (const page of [alice, bob, carol]) {
         await page.locator('.locked-overlay').waitFor({ state: 'detached', timeout: 5000 });
       }
@@ -399,7 +417,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       // reload it: now the room, students, lock state and drawings can only
       // come from the restored server and the students replaying their boards.
       await teacher.reload();
-      await teacher.locator('.viewer-mode-container').waitFor({ timeout: 10000 });
+      await teacher.locator('.td-boards').waitFor({ timeout: 10000 });
       for (const name of ['Alice', 'Bob', 'Carol']) {
         await waitFor(`${name} online on the reloaded dashboard`, async () =>
           (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)), 20000);
@@ -419,11 +437,11 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
 
     // ---- new join code (a photo of the QR code got shared) ----
     await step('New join code: the old link stops working, the new one works, students already in stay', async () => {
-      await teacher.getByRole('button', { name: 'Back to Join Mode' }).click();
+      await teacher.getByRole('button', { name: 'Join', exact: true }).click();
       teacher.once('dialog', dialog => dialog.accept());
       await teacher.getByRole('button', { name: 'New join code' }).click();
-      await teacher.locator('.new-join-code-note').waitFor({ timeout: 5000 });
-      const newUrl = new URL(await teacher.locator('.join-url-small').textContent());
+      await teacher.locator('.td-note').waitFor({ timeout: 5000 });
+      const newUrl = new URL(await teacher.locator('.td-join-url').textContent());
       const newPath = `${newUrl.pathname}${newUrl.search}`;
       if (newPath === joinPath) throw new Error('join link did not change');
 
@@ -450,8 +468,8 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await dave.getByRole('button', { name: 'Join Session' }).click();
       await dave.locator('canvas.drawing-canvas').waitFor({ timeout: 10000 });
 
-      await teacher.getByRole('button', { name: 'Switch to Teacher Viewer Mode' }).click();
-      await teacher.locator('.viewer-mode-container').waitFor();
+      await teacher.getByRole('button', { name: 'Boards', exact: true }).click();
+      await teacher.locator('.td-grid').waitFor();
       for (const name of ['Alice', 'Bob', 'Carol', 'Dave']) {
         await waitFor(`${name} online`, async () =>
           (await tile(teacher, name).count()) === 1 && !(await isOffline(teacher, name)));
@@ -459,6 +477,37 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       if ((await tile(teacher, 'Mallory').count()) !== 0) throw new Error('Mallory got in with the old link');
       await drawStroke(bob);
       await waitFor("Bob's new stroke reaches the teacher", async () => (await inkOnTile(teacher, 'Bob')) > 0);
+    });
+
+    // ---- large view and downloads ----
+    await step('Large view: open a board, step to the next student and back, Escape closes it', async () => {
+      await tile(teacher, 'Alice').getByRole('button', { name: /board large/ }).click();
+      const focus = teacher.locator('.td-focus');
+      await focus.locator('h2', { hasText: 'Alice' }).waitFor({ timeout: 5000 });
+      await teacher.keyboard.press('ArrowRight');
+      await waitFor('the next student shown', async () =>
+        !(await focus.locator('h2').textContent()).includes('Alice'), 5000);
+      await teacher.keyboard.press('ArrowLeft');
+      await focus.locator('h2', { hasText: 'Alice' }).waitFor({ timeout: 5000 });
+      await teacher.keyboard.press('Escape');
+      await focus.waitFor({ state: 'detached', timeout: 5000 });
+    });
+
+    await step('Download all boards: a zip with one image per student, named after them and the time', async () => {
+      await teacher.getByRole('button', { name: 'More', exact: true }).click();
+      const [download] = await Promise.all([
+        teacher.waitForEvent('download', { timeout: 15000 }),
+        teacher.getByRole('menuitem', { name: /Download all boards/ }).click(),
+      ]);
+      if (!/^E2E reconnect \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.zip$/.test(download.suggestedFilename())) {
+        throw new Error(`unexpected zip name: ${download.suggestedFilename()}`);
+      }
+      const names = zipEntryNames(await readFile(await download.path()));
+      for (const name of ['Alice', 'Bob', 'Carol', 'Dave']) {
+        if (!names.some(n => new RegExp(`^${name} \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}\\.png$`).test(n))) {
+          throw new Error(`no image for ${name} in ${names.join(', ')}`);
+        }
+      }
     });
   } finally {
     await browser.close();

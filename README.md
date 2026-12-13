@@ -41,6 +41,7 @@ Deployment and housekeeping
 - Server status page (`/status`) and a Docker health check (`/health`)
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
 - Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
+- Teacher dashboard with the boards front and centre: one top bar for every control, tiles in three sizes, sort and confidence filter, a large view to step through the class, a join screen for the projector, hide names for projecting, and downloads (one board as a PNG, or all boards as a zip)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
 
 ## Stack
@@ -57,9 +58,10 @@ Deployment and housekeeping
 - Live teacher grid of student boards
 - Tools: pen, eraser, line, rectangle, circle, arrow, L-axes, cross-axes
 - 12 colours, 5 thicknesses, Apple Pencil pressure
-- Backgrounds: none, dotted, lined, square grid; paper colours: white, buff
+- Backgrounds: none, dotted, lined, square grid; eight paper colours (white, buff and visual-stress tints)
 - Undo/redo (Ctrl+Z/Y), clear board (student and teacher, individual or all)
-- Confidence traffic lights and a teacher confidence summary
+- Confidence traffic lights; the teacher sees counts and can show only one level
+- Download a student's board as a PNG, or every board as a zip, named after the student and the time
 - Classroom lock, kick, per-student clear
 - New join code: stops an old QR code or link working, students already in the room stay
 - Question mode
@@ -113,14 +115,15 @@ docker run -p 8080:8080 -e PublicHostname=your.host.name \
 The container serves HTTP on port 8080 (put HTTPS in front of it, e.g. a
 Cloudflare tunnel). `PublicHostname` is the address put in join links and QR
 codes. `Room__StaffCode` (optional, recommended on a public server) is the code
-teachers type to create a room. Rooms are saved in `/app/data` (mount a volume there) so a restart or
+teachers type to create a room. `SchoolData__Enabled` (off by default) is for the school server:
+class lists and school sign-in, shown greyed out until it is on (and those features are built). Rooms are saved in `/app/data` (mount a volume there) so a restart or
 update doesn't end lessons: teachers and students reconnect to the same room
 and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
 tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
 pull requests build the image and check it starts healthy.
 
 The image has a health check (`/health`), so Docker/Unraid show it as healthy
-or unhealthy. `/status` (or click the version label on the teacher screen)
+or unhealthy. `/status` (or Server status on the teacher start page and More menu)
 shows rooms, connected teachers and students, messages per second and memory.
 `/check` tests a device's connection (open it on a school iPad to see whether the
 network blocks WebSockets) and can copy a report for IT.
