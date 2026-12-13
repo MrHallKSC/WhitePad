@@ -589,6 +589,46 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await carol.locator('textarea.type-area').fill('x = 4');
     });
 
+    await step('Board shape: tiles show each board at its own shape; rotating keeps a drawn board\'s shape, an empty one follows the screen', async () => {
+      // The board margin colour (shared/boardShape.ts), at a point on Bob's tile.
+      const tilePixel = (fx, fy) => tile(teacher, 'Bob').locator('canvas').evaluate((canvas, [x, y]) => {
+        const { data } = canvas.getContext('2d').getImageData(
+          Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1);
+        return [data[0], data[1], data[2]];
+      }, [fx, fy]);
+      const isMargin = ([r, g, b]) => r === 0xe3 && g === 0xe6 && b === 0xeb;
+      const boardShape = async () => {
+        const box = await bob.locator('canvas.drawing-canvas').boundingBox();
+        return box.width / box.height;
+      };
+
+      // Bob's window is wider than 4:3: his tile has margins above and below.
+      await waitFor('Bob\'s tile shows a wide board', async () =>
+        isMargin(await tilePixel(0.5, 0.01)) && !isMargin(await tilePixel(0.01, 0.5)));
+
+      // He draws, then turns his iPad round: the board keeps its shape.
+      await drawStroke(bob);
+      await waitFor('Bob\'s stroke reaches the teacher', async () => (await inkOnTile(teacher, 'Bob')) > 0);
+      const landscape = await boardShape();
+      await bob.setViewportSize({ width: 700, height: 1000 });
+      await waitFor('Bob\'s board keeps its shape on the portrait screen', async () => {
+        const box = await bob.locator('canvas.drawing-canvas').boundingBox();
+        return box.width <= 700 && Math.abs(box.width / box.height - landscape) < 0.02;
+      });
+      if (!isMargin(await tilePixel(0.5, 0.01))) throw new Error('Bob\'s tile should still show a wide board');
+
+      // Cleared, the board takes the portrait shape, on his screen and the tile.
+      teacher.once('dialog', dialog => dialog.accept());
+      await tileMenu(teacher, 'Bob', 'Clear board');
+      await waitFor('Bob\'s empty board takes the portrait shape', async () => Math.abs((await boardShape()) - 0.7) < 0.05);
+      await waitFor('Bob\'s tile shows a portrait board', async () =>
+        isMargin(await tilePixel(0.02, 0.5)) && !isMargin(await tilePixel(0.5, 0.5)));
+
+      await bob.setViewportSize({ width: 1280, height: 860 });
+      await waitFor('Bob\'s board is wide again', async () => (await boardShape()) > 1.3);
+      await waitFor('Bob\'s tile shows a wide board again', async () => isMargin(await tilePixel(0.5, 0.01)));
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {

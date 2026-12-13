@@ -65,6 +65,8 @@ export interface ParticipantJoined {
   displayName: string;
   connectedAt: string;
   inputMode: string;
+  /** The board's shape (width / height); null until the device says. */
+  boardAspect?: number | null;
   hasAnswered?: boolean;
   confidenceLevel?: 'none' | 'red' | 'amber' | 'green';
   isLocked?: boolean;
@@ -132,6 +134,14 @@ export interface SpotlightChanged {
   /** Sent to students only when the teacher shows the name. */
   displayName?: string | null;
   showName: boolean;
+  /** The shown board's shape (width / height), if known. */
+  boardAspect?: number | null;
+}
+
+/** A student's board changed shape (shared/boardShape.ts). */
+export interface BoardAspectChanged {
+  studentId: string;
+  aspect: number;
 }
 
 export interface RoomFrozen {

@@ -25,12 +25,12 @@ struct BoardPicture: Equatable {
     let data: Data
 
     /// Where the picture sits, as fractions of the board (like stroke points):
-    /// as large as fits on a 4:3 board, centred. The same on every screen, so
-    /// a label written next to part of the picture stays next to it on the
+    /// as large as fits on the board (of the given shape, width / height),
+    /// centred, never stretched. The teacher draws each board at its own shape,
+    /// so a label written next to part of the picture stays next to it on the
     /// teacher's tile (web: shared/boardPicture.ts, pictureRect).
-    static func rect(imageWidth: Double, imageHeight: Double) -> CGRect {
-        guard imageWidth > 0, imageHeight > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
-        let boardAspect = 4.0 / 3.0
+    static func rect(imageWidth: Double, imageHeight: Double, boardAspect: Double) -> CGRect {
+        guard imageWidth > 0, imageHeight > 0, boardAspect > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
         let imageAspect = imageWidth / imageHeight
         if imageAspect >= boardAspect {
             let height = boardAspect / imageAspect
@@ -39,6 +39,51 @@ struct BoardPicture: Equatable {
         let width = imageAspect / boardAspect
         return CGRect(x: (1 - width) / 2, y: 0, width: width, height: 1)
     }
+}
+
+/// Board shape: each board has the shape (width / height) of the screen it was
+/// started on, since its points are fractions of the board. The teacher's
+/// tiles draw each board at its own shape, and turning the iPad round
+/// mid-answer fits the board onto the new screen (with margins) instead of
+/// stretching it. An empty board takes the screen's shape.
+/// (web: shared/boardShape.ts)
+enum BoardShape {
+    /// Shapes the server accepts (WhiteboardHub.SetBoardAspect).
+    static let aspectRange: ClosedRange<Double> = 0.25...4
+
+    static func isValid(_ aspect: Double) -> Bool {
+        aspect.isFinite && aspectRange.contains(aspect)
+    }
+
+    /// The largest rect of the board's shape that fits the area, centred.
+    static func fit(area: CGSize, aspect: Double) -> CGRect {
+        guard area.width > 0, area.height > 0, aspect > 0 else { return .zero }
+        let areaAspect = area.width / area.height
+        if abs(areaAspect - aspect) / aspect < 0.001 {
+            return CGRect(origin: .zero, size: area)
+        }
+        if areaAspect > aspect {
+            let width = area.height * aspect
+            return CGRect(x: (area.width - width) / 2, y: 0, width: width, height: area.height)
+        }
+        let height = area.width / aspect
+        return CGRect(x: 0, y: (area.height - height) / 2, width: area.width, height: height)
+    }
+
+    /// The board's shape after the screen changed: an empty board (nothing
+    /// drawn, nothing to redo) takes the screen's shape; one with ink keeps its own.
+    static func next(current: Double?, screenAspect: Double, boardHasInk: Bool) -> Double? {
+        guard isValid(screenAspect) else { return current }
+        if let current, boardHasInk { return current }
+        if let current, abs(current - screenAspect) < 1e-6 { return current }
+        return screenAspect
+    }
+}
+
+/// A student's board changed shape (to the teacher, and to classmates while shown).
+struct BoardAspectChanged: Decodable, Equatable {
+    let studentId: String
+    let aspect: Double
 }
 
 /// The Pens down countdown as shown: "45" under a minute, "4:05" from a minute

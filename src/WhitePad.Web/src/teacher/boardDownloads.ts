@@ -1,6 +1,7 @@
 import type { Student } from '../shared/types/messages';
 import { createZip } from '../shared/zip';
-import { BOARD_ASPECT, BoardPictureImage, renderBoard } from './boardRender';
+import { BoardPictureImage, renderBoard } from './boardRender';
+import { boardAspectOr } from '../shared/boardShape';
 import { EMPTY_TEACHER_BOARD, TeacherBoardState, TeacherBoardStates } from './teacherBoardState';
 
 /** Width of a downloaded board image, in pixels (height follows the board's 4:3 shape). */
@@ -46,9 +47,11 @@ export function boardFileNames(students: Pick<Student, 'displayName'>[], when: D
 }
 
 function renderBoardCanvas(board: TeacherBoardState, picture?: BoardPictureImage): HTMLCanvasElement {
+  // At the board's own shape, its long side DOWNLOAD_WIDTH: no margins.
   const canvas = document.createElement('canvas');
-  canvas.width = DOWNLOAD_WIDTH;
-  canvas.height = Math.round(DOWNLOAD_WIDTH / BOARD_ASPECT);
+  const aspect = boardAspectOr(board.aspect);
+  canvas.width = aspect >= 1 ? DOWNLOAD_WIDTH : Math.round(DOWNLOAD_WIDTH * aspect);
+  canvas.height = aspect >= 1 ? Math.round(DOWNLOAD_WIDTH / aspect) : DOWNLOAD_WIDTH;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot draw images.');
   renderBoard(ctx, board, canvas.width, canvas.height, picture);

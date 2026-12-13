@@ -29,6 +29,8 @@ body {
   top: 0;
   left: 0;
   overflow: hidden;
+  /* Margins round a board of another shape (rotated mid-answer): boardShape.ts */
+  background: #e3e6eb;
   display: flex;
   flex-direction: column;
 }

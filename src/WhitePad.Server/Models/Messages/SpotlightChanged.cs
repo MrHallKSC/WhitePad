@@ -8,4 +8,6 @@ public class SpotlightChanged
     public string? StudentId { get; set; }
     public string? DisplayName { get; set; }
     public bool ShowName { get; set; }
+    // The shown board's shape (width / height), null if not known.
+    public double? BoardAspect { get; set; }
 }

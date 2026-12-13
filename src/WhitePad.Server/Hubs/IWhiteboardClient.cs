@@ -19,6 +19,7 @@ public interface IWhiteboardClient
     Task Kicked();
     Task ReceiveText(TextUpdate update);
     Task StudentInputModeChanged(StudentInputModeChanged message);
+    Task BoardAspectChanged(BoardAspectChanged message);
     Task RoomFrozen(RoomFrozen message);
     Task SpotlightChanged(SpotlightChanged message);
 

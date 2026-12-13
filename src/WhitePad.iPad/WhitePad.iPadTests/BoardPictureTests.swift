@@ -145,19 +145,30 @@ final class BoardPictureTests: XCTestCase {
 
 final class BoardPictureLayoutTests: XCTestCase {
     func testPicturesFitThe4By3BoardCentredLikeTheWebApp() {
-        let wide = BoardPicture.rect(imageWidth: 1600, imageHeight: 600)
+        let wide = BoardPicture.rect(imageWidth: 1600, imageHeight: 600, boardAspect: 4.0 / 3.0)
         XCTAssertEqual(wide.minX, 0)
         XCTAssertEqual(wide.width, 1)
         XCTAssertEqual(wide.height, (4.0 / 3.0) / (1600.0 / 600.0), accuracy: 1e-9)
         XCTAssertEqual(wide.minY, (1 - wide.height) / 2, accuracy: 1e-9)
 
-        let tall = BoardPicture.rect(imageWidth: 600, imageHeight: 1200)
+        let tall = BoardPicture.rect(imageWidth: 600, imageHeight: 1200, boardAspect: 4.0 / 3.0)
         XCTAssertEqual(tall.minY, 0)
         XCTAssertEqual(tall.height, 1)
         XCTAssertEqual(tall.width, 0.5 / (4.0 / 3.0), accuracy: 1e-9)
 
-        XCTAssertEqual(BoardPicture.rect(imageWidth: 800, imageHeight: 600), CGRect(x: 0, y: 0, width: 1, height: 1))
-        XCTAssertEqual(BoardPicture.rect(imageWidth: 0, imageHeight: 0), CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(BoardPicture.rect(imageWidth: 800, imageHeight: 600, boardAspect: 4.0 / 3.0), CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(BoardPicture.rect(imageWidth: 0, imageHeight: 0, boardAspect: 4.0 / 3.0), CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    func testPicturesFitBoardsOfAnyShapeWithoutStretching() {
+        // A 4:3 picture on a portrait board: full width, centred up and down.
+        let portrait = BoardPicture.rect(imageWidth: 800, imageHeight: 600, boardAspect: 0.75)
+        XCTAssertEqual(portrait.width, 1)
+        XCTAssertEqual(portrait.height, 0.75 / (800.0 / 600.0), accuracy: 1e-9)
+        // On a newer iPad's wider board: full height, centred across.
+        let wide = BoardPicture.rect(imageWidth: 800, imageHeight: 600, boardAspect: 1.44)
+        XCTAssertEqual(wide.height, 1)
+        XCTAssertEqual(wide.width, (4.0 / 3.0) / 1.44, accuracy: 1e-9)
     }
 
     func testCountdownsShowMinutesFromAMinute() {

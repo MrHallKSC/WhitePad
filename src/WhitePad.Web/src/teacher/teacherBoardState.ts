@@ -1,6 +1,7 @@
 import {
   BackgroundType, BoardCleared, InputMode, PaperColor, Shape, ShapeDrawn, StrokeBatch, StrokeUndone,
 } from '../shared/types/messages';
+import { isBoardAspect } from '../shared/boardShape';
 
 export type TeacherBoardState = {
   strokes: Record<string, StrokeBatch>;
@@ -12,6 +13,9 @@ export type TeacherBoardState = {
   text: string;
   /** Which the student is doing: the tile shows the drawing or the typed answer. */
   inputMode: InputMode;
+  /** The board's shape (width / height) as the student's device reported it;
+   * missing for older iPad apps (drawn 4:3). shared/boardShape.ts */
+  aspect?: number;
 };
 
 export type TeacherBoardStates = Record<string, TeacherBoardState>;
@@ -153,6 +157,11 @@ export function applyTextToBoard(board: TeacherBoardState, text: string): Teache
 export function applyInputModeToBoard(board: TeacherBoardState, inputMode: string | undefined): TeacherBoardState {
   const mode: InputMode = inputMode === 'type' ? 'type' : 'draw';
   return board.inputMode === mode ? board : { ...board, inputMode: mode };
+}
+
+export function applyAspectToBoard(board: TeacherBoardState, aspect: number | null | undefined): TeacherBoardState {
+  if (!isBoardAspect(aspect) || board.aspect === aspect) return board;
+  return { ...board, aspect };
 }
 
 export function updateStudentBoard(

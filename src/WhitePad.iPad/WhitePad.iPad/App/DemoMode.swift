@@ -120,6 +120,7 @@ final class DemoHubClient: WhiteboardHubClientProtocol {
     func setInputMode(_ inputMode: String) async throws {}
     func sendText(_ text: String) async throws {}
     func requestSpotlightBoard() async throws {}
+    func setBoardAspect(_ aspect: Double) async throws {}
     func stop() {}
 }
 

@@ -18,6 +18,7 @@ import {
   QuestionChanged,
   TextUpdate,
   StudentInputModeChanged,
+  BoardAspectChanged,
   RoomFrozen,
 } from '../../shared/types/messages';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
@@ -25,6 +26,7 @@ import { readTeacherToken } from '../teacherTokenStore';
 import { hubErrorMessage } from '../staffCode';
 import {
   applyClearToBoard,
+  applyAspectToBoard,
   applyInputModeToBoard,
   applyShapeToBoard,
   applyTextToBoard,
@@ -107,7 +109,8 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         confidenceLevel: data.confidenceLevel ?? 'none',
         isConnected: data.isConnected ?? true,
       };
-      setBoards(prev => updateStudentBoard(prev, data.studentId, board => applyInputModeToBoard(board, data.inputMode)));
+      setBoards(prev => updateStudentBoard(prev, data.studentId, board =>
+        applyAspectToBoard(applyInputModeToBoard(board, data.inputMode), data.boardAspect)));
       // Update in place so a reconnecting student's tile doesn't jump to the end.
       setStudents(prev => (
         prev.some(existing => existing.studentId === student.studentId)
@@ -168,6 +171,10 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
 
     conn.on(HubEvents.ReceiveText, (update: TextUpdate) => {
       setBoards(prev => updateStudentBoard(prev, update.studentId, board => applyTextToBoard(board, update.text ?? '')));
+    });
+
+    conn.on(HubEvents.BoardAspectChanged, (message: BoardAspectChanged) => {
+      setBoards(prev => updateStudentBoard(prev, message.studentId, board => applyAspectToBoard(board, message.aspect)));
     });
 
     conn.on(HubEvents.StudentInputModeChanged, (message: StudentInputModeChanged) => {

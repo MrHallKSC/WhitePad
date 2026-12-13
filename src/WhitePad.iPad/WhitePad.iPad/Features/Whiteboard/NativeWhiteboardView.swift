@@ -44,7 +44,7 @@ struct NativeWhiteboardView: View {
 
     var body: some View {
         ZStack {
-            canvas
+            board
                 // The paper runs under the status bar; the controls stay clear of it.
                 .ignoresSafeArea()
 
@@ -451,6 +451,36 @@ struct NativeWhiteboardView: View {
             case .confidence: openPanel = .confidence
             case .inking: isInking = true
             default: break
+            }
+        }
+    }
+
+    /// Drawn on, or anything to redo: the board keeps its shape (BoardShape).
+    private var boardHasInk: Bool { !drawOrder.isEmpty || !undoneItems.isEmpty }
+
+    /// The board at its own shape, fitted onto the screen: it fills the screen
+    /// unless the iPad was turned round mid-answer (then plain margins).
+    private var board: some View {
+        GeometryReader { geometry in
+            let screen = geometry.size
+            let rect = BoardShape.fit(
+                area: screen,
+                aspect: session.boardAspect ?? (screen.height > 0 ? screen.width / screen.height : 1)
+            )
+            ZStack(alignment: .topLeading) {
+                Color(hex: "#E3E6EB")
+                canvas
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+            }
+            .onAppear {
+                session.updateBoardShape(screen: screen, boardHasInk: boardHasInk)
+            }
+            .onChange(of: screen) { _, newScreen in
+                session.updateBoardShape(screen: newScreen, boardHasInk: boardHasInk)
+            }
+            .onChange(of: boardHasInk) { _, hasInk in
+                session.updateBoardShape(screen: screen, boardHasInk: hasInk)
             }
         }
     }

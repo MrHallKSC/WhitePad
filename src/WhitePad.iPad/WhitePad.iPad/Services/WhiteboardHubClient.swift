@@ -35,6 +35,8 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     func sendText(_ text: String) async throws
     /// Asks for the board on screen (after joining or coming back during a spotlight).
     func requestSpotlightBoard() async throws
+    /// The board's shape (width / height): server 0.19.0+ (older ones ignore it).
+    func setBoardAspect(_ aspect: Double) async throws
     func stop()
 }
 
@@ -192,6 +194,10 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
 
     func requestSpotlightBoard() async throws {
         try await sendInvocation(target: "RequestSpotlightBoard")
+    }
+
+    func setBoardAspect(_ aspect: Double) async throws {
+        try await sendInvocation(target: "SetBoardAspect", arguments: [JSONValue.number(aspect)])
     }
 
     private func connect() async throws {
@@ -470,6 +476,11 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         case "receivetext":
             if let payload = message.arguments.first, let update = try? decoder.decode(TextUpdate.self, from: payload) {
                 onClassmateBoard?(ClassmateBoardMessage(studentId: update.studentId, change: .text(update.text ?? "")))
+            }
+        case "boardaspectchanged":
+            if let payload = message.arguments.first,
+               let changed = try? decoder.decode(BoardAspectChanged.self, from: payload) {
+                onClassmateBoard?(ClassmateBoardMessage(studentId: changed.studentId, change: .aspect(changed.aspect)))
             }
         case "studentinputmodechanged":
             if let payload = message.arguments.first,

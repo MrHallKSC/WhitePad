@@ -92,7 +92,11 @@ enum BoardDrawing {
     /// The teacher's picture, on the paper: multiplied in, so a white page
     /// takes on the paper colour and the pattern shows through.
     static func draw(picture: ResolvedBoardPicture, in context: inout GraphicsContext, size: CGSize) {
-        let fraction = BoardPicture.rect(imageWidth: picture.size.width, imageHeight: picture.size.height)
+        let fraction = BoardPicture.rect(
+            imageWidth: picture.size.width,
+            imageHeight: picture.size.height,
+            boardAspect: size.height > 0 ? size.width / size.height : 4.0 / 3.0
+        )
         let rect = CGRect(
             x: fraction.minX * size.width,
             y: fraction.minY * size.height,

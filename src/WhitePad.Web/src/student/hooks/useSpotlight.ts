@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HubConnection } from '@microsoft/signalr';
 import { HubEvents, HubMethods } from '../../shared/constants/hubContract';
 import type {
-  BoardCleared, ShapeDrawn, SpotlightChanged, StrokeBatch, StrokeUndone, StudentInputModeChanged, TextUpdate,
+  BoardAspectChanged, BoardCleared, ShapeDrawn, SpotlightChanged, StrokeBatch, StrokeUndone, StudentInputModeChanged, TextUpdate,
 } from '../../shared/types/messages';
 import {
-  applyClearToBoard, applyInputModeToBoard, applyShapeToBoard, applyStrokeBatchToBoard, applyTextToBoard,
+  applyAspectToBoard, applyClearToBoard, applyInputModeToBoard, applyShapeToBoard, applyStrokeBatchToBoard, applyTextToBoard,
   applyUndoToBoard, emptyTeacherBoard, TeacherBoardState,
 } from '../../teacher/teacherBoardState';
 
@@ -13,10 +13,14 @@ export interface Spotlight {
   studentId: string;
   /** Only when the teacher chose to show the name. */
   displayName: string | null;
+  /** The shown board's shape, if known. */
+  boardAspect?: number | null;
 }
 
 export function spotlightFrom(message: SpotlightChanged | null | undefined): Spotlight | null {
-  return message?.studentId ? { studentId: message.studentId, displayName: message.displayName ?? null } : null;
+  return message?.studentId
+    ? { studentId: message.studentId, displayName: message.displayName ?? null, boardAspect: message.boardAspect ?? null }
+    : null;
 }
 
 /**
@@ -38,7 +42,8 @@ export function useSpotlight(
 
   const show = useCallback((next: Spotlight | null) => {
     const id = next?.studentId ?? null;
-    if (id !== spotlightIdRef.current) setBoard(emptyTeacherBoard());
+    if (id !== spotlightIdRef.current) setBoard(applyAspectToBoard(emptyTeacherBoard(), next?.boardAspect));
+    else setBoard(b => applyAspectToBoard(b, next?.boardAspect));
     spotlightIdRef.current = id;
     setSpotlight(next);
   }, []);
@@ -55,6 +60,8 @@ export function useSpotlight(
     const onText = (message: TextUpdate) => update(message.studentId, b => applyTextToBoard(b, message.text ?? ''));
     const onMode = (message: StudentInputModeChanged) =>
       update(message.studentId, b => applyInputModeToBoard(b, message.inputMode));
+    const onAspect = (message: BoardAspectChanged) =>
+      update(message.studentId, b => applyAspectToBoard(b, message.aspect));
 
     connection.on(HubEvents.SpotlightChanged, onSpotlight);
     connection.on(HubEvents.ReceiveStrokeBatch, onStroke);
@@ -63,6 +70,7 @@ export function useSpotlight(
     connection.on(HubEvents.BoardCleared, onClear);
     connection.on(HubEvents.ReceiveText, onText);
     connection.on(HubEvents.StudentInputModeChanged, onMode);
+    connection.on(HubEvents.BoardAspectChanged, onAspect);
     return () => {
       connection.off(HubEvents.SpotlightChanged, onSpotlight);
       connection.off(HubEvents.ReceiveStrokeBatch, onStroke);
@@ -71,6 +79,7 @@ export function useSpotlight(
       connection.off(HubEvents.BoardCleared, onClear);
       connection.off(HubEvents.ReceiveText, onText);
       connection.off(HubEvents.StudentInputModeChanged, onMode);
+      connection.off(HubEvents.BoardAspectChanged, onAspect);
     };
   }, [connection, show]);
 
