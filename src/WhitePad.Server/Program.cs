@@ -70,10 +70,10 @@ app.MapHub<WhiteboardHub>("/hub/whiteboard");
 
 // For Docker/uptime checks: answers as long as the server is taking requests.
 app.MapGet("/health", () => new HealthResponse("ok", ServerStatus.Version));
+// Tells the teacher pages whether to ask for the staff code (not the code itself)
+// and whether school data is switched on.
+app.MapGet("/api/room-settings", (IConfiguration config) => RoomSettingsResponse.From(config));
 // Totals for the /status page (no room names, students or tokens).
-// Tells the create-room page whether to ask for the staff code (not the code itself).
-app.MapGet("/api/room-settings", (IConfiguration config) =>
-    new { staffCodeRequired = !string.IsNullOrEmpty(config["Room:StaffCode"]) });
 app.MapGet("/api/status", (IRoomStateManager rooms, ServerMetrics metrics) =>
     ServerStatus.BuildAsync(rooms, metrics, DateTime.UtcNow));
 

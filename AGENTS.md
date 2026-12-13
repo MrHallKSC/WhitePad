@@ -193,10 +193,13 @@ WhitePad.Web/
 │   ├── App.tsx                   # Router (/teacher, /join)
 │   ├── teacher/
 │   │   ├── TeacherApp.tsx        # Teacher root component
-│   │   ├── RoomCreatePage.tsx    # Create room button
-│   │   ├── RoomDashboard.tsx     # Main dashboard with student grid
-│   │   ├── StudentGrid.tsx       # Grid layout container
-│   │   └── StudentTile.tsx       # Individual student canvas (200x150px)
+│   │   ├── RoomCreatePage.tsx    # Start page: room name (+ staff code)
+│   │   ├── RoomDashboard.tsx     # Top bar, board grid, question banner
+│   │   ├── JoinView.tsx          # QR code and join code for the projector
+│   │   ├── FocusView.tsx         # One board large, ← → through the class
+│   │   ├── StudentTile.tsx       # One student's board, name and labels
+│   │   ├── BoardCanvas.tsx       # Draws a board at any size (boardRender.ts)
+│   │   └── boardDownloads.ts     # PNG / zip downloads (shared/zip.ts)
 │   ├── student/
 │   │   ├── StudentApp.tsx        # Student root component
 │   │   ├── JoinPage.tsx          # Loading state while joining

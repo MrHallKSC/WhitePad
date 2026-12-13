@@ -5,18 +5,6 @@
 
 const STORAGE_KEY = 'whitepad.staffCode';
 
-export async function fetchStaffCodeRequired(): Promise<boolean> {
-  try {
-    const response = await fetch('/api/room-settings', { cache: 'no-store' });
-    if (!response.ok) return false;
-    const settings = (await response.json()) as { staffCodeRequired?: boolean };
-    return settings.staffCodeRequired === true;
-  } catch {
-    // Unknown: don't block the form. The server still checks.
-    return false;
-  }
-}
-
 export function readRememberedStaffCode(storage: Storage = window.localStorage): string {
   try {
     return storage.getItem(STORAGE_KEY) ?? '';

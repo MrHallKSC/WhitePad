@@ -3,7 +3,7 @@
 ## Purpose
 Lock down join, lock-state, viewer-sync, iPad input, and iOS overlay regressions.
 
-Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join straight onto the canvas)
+Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 
 ## Automated Coverage
 - Backend (`dotnet test`), frontend unit (`npm test` in `src/WhitePad.Web`), browser
@@ -27,10 +27,10 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 2. Their tile appears on the teacher dashboard.
 
 ### R0-2 Late Joiner During Lock All
-- Preconditions: teacher has clicked Lock All Students.
+- Preconditions: teacher has clicked Lock all.
 - Steps:
 1. A new student joins.
-2. Teacher clicks Unlock All Students.
+2. Teacher clicks Unlock all.
 - Expected:
 1. The new student starts locked (overlay shown, no drawing).
 2. They can draw after unlock.
@@ -38,19 +38,19 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 ### R0-3 Lock All Is Classroom Freeze (Not Waiting Room)
 - Preconditions: student already in drawing mode.
 - Steps:
-1. Teacher clicks Lock All Students.
-2. Teacher clicks Unlock All Students.
+1. Teacher clicks Lock all.
+2. Teacher clicks Unlock all.
 - Expected:
 1. Student remains on drawing page with work visible.
 2. Overlay/lock warning shown.
 3. Drawing edits, toolbar actions, undo/redo/clear/confidence are blocked while locked.
 4. Interaction resumes after unlock.
 
-### R0-4 Viewer Sync When Teacher Starts in Join Mode
-- Preconditions: teacher remains in Join Mode.
+### R0-4 Boards Sync When Teacher Starts on the Join Screen
+- Preconditions: teacher stays on the Join screen.
 - Steps:
 1. Student draws several strokes/shapes.
-2. Teacher switches to Viewer Mode.
+2. Teacher switches to Boards.
 - Expected:
 1. Existing drawings are visible immediately.
 2. New drawings continue to appear in real-time.
@@ -87,7 +87,7 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 
 ### R1-4 New Join Code
 - Steps:
-1. With students in the room, teacher clicks New join code (Join Mode).
+1. With students in the room, teacher clicks New join code (Join screen).
 2. A new device tries the old QR code; another scans the new one.
 3. A student already in the room refreshes, and separately turns Wi-Fi off for over a minute and back on.
 - Expected:
@@ -116,6 +116,24 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 5. Double-tap swaps pen and eraser; squeeze shows or hides the tools.
 6. Every control is read out with its name and whether it is selected.
 
+### R1-7 Teacher Dashboard (projector and laptop)
+- Steps (Windows + Chrome and Edge, laptop screen and the classroom projector, 1024×768 too):
+1. Create a room; show the Join screen on the projector; students join.
+2. Switch to Boards; try Small, Medium and Large and each Sort; click a confidence count, then click it again.
+3. Ask a question; students tap Answer; Edit it, then Remove it.
+4. Open a tile's ⋯ menu and right-click a tile: Lock, Clear board, Download image, Remove from room.
+5. Click a board: step with ← → and the arrow buttons; Esc.
+6. More → Hide names, then Download all boards; open the zip.
+7. Lock all, then Unlock all; More → Clear all boards.
+- Expected:
+1. QR code and join code readable from the back of the room; joined names appear as students arrive.
+2. Tiles fill the width with no gaps; students marked Need help are outlined red; the filter shows only that level.
+3. Banner shows the question and "n of N answered".
+4. Each action works on that student only; the PNG is named `Name yyyy-mm-dd hh-mm.png` and shows the paper colour and pattern.
+5. Large view fills the screen and keeps up with live drawing.
+6. Tiles say Student 1, 2…; the zip has one image per student, named after them.
+7. Every student's board is locked/unlocked/cleared; all icons draw properly (no boxes).
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.
@@ -126,13 +144,13 @@ Last updated: December 12, 2026 (waiting room removed in 0.7.1; students join st
 
 ## Priority 2 (Pre-Release)
 
-### R2-1 Multi-Student Confidence Summary Layout
+### R2-1 Full Class on the Dashboard
 - Steps:
-1. Connect 6+ students with mixed confidence states.
-2. Open viewer mode.
+1. Connect 28 students with mixed confidence states, some locked, one offline.
+2. Open Boards at each tile size, on a laptop screen and the projector.
 - Expected:
-1. Confidence summary remains in header between room info and back button.
-2. Student grid and controls do not overlap.
+1. The top bar and confidence bar stay on one or two rows; nothing overlaps.
+2. Labels on tiles stay readable; scrolling the grid stays smooth.
 
 ### R2-2 Orientation Change on iPad
 - Steps:

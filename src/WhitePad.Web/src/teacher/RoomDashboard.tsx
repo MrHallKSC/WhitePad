@@ -1,9 +1,38 @@
-import JoinMode from './JoinMode';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HubConnectionState } from '@microsoft/signalr';
+import { QRCodeSVG } from 'qrcode.react';
 import { HubMethods } from '../shared/constants/hubContract';
 import type { NewJoinCodeResponse } from '../shared/types/messages';
-import ViewerMode from './ViewerMode';
-import { useTeacherRoomConnection } from './hooks/useTeacherRoomConnection';
 import ConnectionBanner from '../shared/components/ConnectionBanner';
+import { useLatest } from '../shared/hooks/useLatest';
+import { APP_BUILD_TIME, formatVersion } from '../shared/version';
+import { useTeacherRoomConnection } from './hooks/useTeacherRoomConnection';
+import { downloadAllBoards, downloadBoard } from './boardDownloads';
+import ConfidenceBar from './ConfidenceBar';
+import { anonymousNames, arrangeStudents, Confidence, CONFIDENCE_LABELS, TileSize, TileSort, useDashboardPrefs } from './dashboardPrefs';
+import FocusView from './FocusView';
+import {
+  ClearIcon,
+  DownloadIcon,
+  EyeOffIcon,
+  GridIcon,
+  LeaveIcon,
+  LockIcon,
+  MoreIcon,
+  PulseIcon,
+  QrIcon,
+  ListCheckIcon,
+  QuestionIcon,
+  ShuffleIcon,
+  TableIcon,
+  UnlockIcon,
+  UsersIcon,
+} from './icons';
+import JoinView from './JoinView';
+import { MenuButton, MenuEntry } from './Menu';
+import QuestionDialog from './QuestionDialog';
+import { schoolFeatureNote, useRoomSettings } from './roomSettings';
+import StudentTile, { StudentAction } from './StudentTile';
 
 export type ViewMode = 'join' | 'viewer';
 
@@ -18,6 +47,9 @@ interface RoomDashboardProps {
   onJoinCodeChanged: (joinToken: string, joinUrl: string) => void;
 }
 
+const SORT_LABELS: Record<TileSort, string> = { joined: 'Joining order', name: 'Name', confidence: 'Confidence' };
+const SIZE_LABELS: Record<TileSize, string> = { s: 'Small', m: 'Medium', l: 'Large' };
+
 function RoomDashboard({
   roomId,
   roomName,
@@ -29,53 +61,358 @@ function RoomDashboard({
   onJoinCodeChanged,
 }: RoomDashboardProps) {
   const { connection, students, boards, error, status, currentQuestion } = useTeacherRoomConnection(roomId);
+  const [prefs, updatePrefs] = useDashboardPrefs();
+  const schoolNote = schoolFeatureNote(useRoomSettings());
+  const [filter, setFilter] = useState<Confidence | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [questionOpen, setQuestionOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<number | null>(null);
 
-  const handleNewJoinCode = async () => {
-    if (!connection || status !== 'connected') {
+  const names = useMemo(
+    () => (prefs.hideNames ? anonymousNames(students) : new Map(students.map(s => [s.studentId, s.displayName]))),
+    [students, prefs.hideNames],
+  );
+  const shown = useMemo(() => arrangeStudents(students, prefs.sort, filter), [students, prefs.sort, filter]);
+  const offlineCount = students.filter(s => s.isConnected === false).length;
+  const allLocked = students.length > 0 && students.every(s => s.isLocked);
+  const answeredCount = students.filter(s => s.hasAnswered).length;
+  const hasQuestion = !!currentQuestion?.trim();
+
+  const live = useLatest({ connection, students, boards, names });
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 5000);
+  }, []);
+  useEffect(() => () => {
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+  }, []);
+
+  const invoke = useCallback(async <T = unknown,>(method: string, ...args: unknown[]): Promise<T> => {
+    const conn = live.current.connection;
+    if (!conn || conn.state !== HubConnectionState.Connected) {
       throw new Error('Not connected to the server. Try again in a moment.');
     }
-    const response: NewJoinCodeResponse = await connection.invoke(HubMethods.NewJoinCode, roomId);
+    return conn.invoke<T>(method, ...args);
+  }, [live]);
+
+  const run = useCallback(async (what: string, action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (err) {
+      console.error(`${what} failed:`, err);
+      showNotice(err instanceof Error && err.message.startsWith('Not connected') ? err.message : `Couldn't ${what}. Try again.`);
+    }
+  }, [showNotice]);
+
+  const handleStudentAction = useCallback((action: StudentAction, studentId: string) => {
+    const { students: current, boards: currentBoards, names: currentNames } = live.current;
+    const student = current.find(s => s.studentId === studentId);
+    if (!student) return;
+    const name = currentNames.get(studentId) ?? student.displayName;
+
+    switch (action) {
+      case 'focus':
+        setFocusedId(studentId);
+        return;
+      case 'lock':
+        void run(`lock ${name}`, () => invoke(HubMethods.LockStudent, roomId, studentId));
+        return;
+      case 'unlock':
+        void run(`unlock ${name}`, () => invoke(HubMethods.UnlockStudent, roomId, studentId));
+        return;
+      case 'clear':
+        if (!confirm(`Clear ${name}'s board? This can't be undone.`)) return;
+        void run(`clear ${name}'s board`, () => invoke(HubMethods.ClearStudentBoard, roomId, studentId));
+        return;
+      case 'download':
+        // Files keep real names even while names are hidden on screen.
+        void run('save the image', () => downloadBoard(student, currentBoards[studentId]));
+        return;
+      case 'remove':
+        if (!confirm(`Remove ${name} from the room?\n\nTheir board is closed on their device.`)) return;
+        void run(`remove ${name}`, () => invoke(HubMethods.KickStudent, roomId, studentId));
+        return;
+    }
+  }, [invoke, live, roomId, run]);
+
+  // Close the large view if that student leaves.
+  useEffect(() => {
+    if (focusedId && !students.some(s => s.studentId === focusedId)) setFocusedId(null);
+  }, [focusedId, students]);
+
+  const stepFocus = useCallback((delta: -1 | 1) => {
+    setFocusedId(current => {
+      if (shown.length === 0) return current;
+      const index = shown.findIndex(s => s.studentId === current);
+      const next = index < 0 ? 0 : (index + delta + shown.length) % shown.length;
+      return shown[next].studentId;
+    });
+  }, [shown]);
+  const closeFocus = useCallback(() => setFocusedId(null), []);
+
+  const handleNewJoinCode = async () => {
+    const response = await invoke<NewJoinCodeResponse>(HubMethods.NewJoinCode, roomId);
     if (!response.success || !response.joinToken || !response.joinUrl) {
       throw new Error(response.error || 'Could not make a new join code');
     }
     onJoinCodeChanged(response.joinToken, response.joinUrl);
   };
 
+  const handleLockAll = () => {
+    void run(allLocked ? 'unlock everyone' : 'lock everyone', async () => {
+      await invoke(allLocked ? HubMethods.UnlockAllStudents : HubMethods.LockAllStudents, roomId);
+      if (!allLocked && students.length === 0) showNotice('Locked: students who join now start locked.');
+    });
+  };
+
+  const handleClearAll = () => {
+    if (!confirm("Clear every student's board? This can't be undone.")) return;
+    void run('clear the boards', () => invoke(HubMethods.ClearAllBoards, roomId));
+  };
+
+  const handleDownloadAll = () => {
+    setDownloading(true);
+    void run('save the boards', () => downloadAllBoards(roomName, students, boards))
+      .finally(() => setDownloading(false));
+  };
+
+  const handleLeave = () => {
+    if (!confirm(
+      'Leave this room?\n\nStudents stay connected, but this screen can\'t get back into the room. ' +
+      'You can start a new room straight away.',
+    )) return;
+    onLeaveRoom();
+  };
+
+  const sendQuestion = async (question: string | null) => {
+    await invoke(HubMethods.SetQuestion, roomId, question);
+  };
+
+  const clearQuestion = () => {
+    void run('remove the question', () => sendQuestion(null));
+  };
+
+  const moreItems: MenuEntry[] = [
+    {
+      label: downloading ? 'Saving boards…' : 'Download all boards',
+      hint: 'A zip of images, one per student',
+      icon: <DownloadIcon size={18} />,
+      onSelect: handleDownloadAll,
+      disabled: students.length === 0 || downloading,
+    },
+    {
+      label: 'Confidence summary',
+      hint: schoolNote,
+      icon: <TableIcon size={18} />,
+      onSelect: () => undefined,
+      disabled: true,
+    },
+    {
+      label: 'Hide names',
+      hint: 'For showing the boards on the projector',
+      icon: <EyeOffIcon size={18} />,
+      onSelect: () => updatePrefs({ hideNames: !prefs.hideNames }),
+      checked: prefs.hideNames,
+    },
+    'divider',
+    { label: 'Clear all boards', icon: <ClearIcon size={18} />, onSelect: handleClearAll, danger: true, disabled: students.length === 0 },
+    'divider',
+    { label: 'Server status', icon: <PulseIcon size={18} />, onSelect: () => window.open('/status', '_blank', 'noopener') },
+    { label: 'Leave room', icon: <LeaveIcon size={18} />, onSelect: handleLeave },
+  ];
+
+  const built = new Date(APP_BUILD_TIME);
+  const versionFooter = (
+    <span title={Number.isNaN(built.getTime()) ? undefined : `Built ${built.toLocaleString()}`}>
+      WhitePad {formatVersion()}
+    </span>
+  );
+
   if (error) {
     return (
-      <div className="dashboard-container">
-        <p className="error-message">{error}</p>
-        <button type="button" className="button primary" onClick={onLeaveRoom}>
-          Create a new room
-        </button>
+      <div className="td-page td-centred">
+        <div className="td-card td-error-card">
+          <h1>This room has closed</h1>
+          <p className="error-message">{error}</p>
+          <button type="button" className="td-btn primary" onClick={onLeaveRoom}>Start a new room</button>
+        </div>
       </div>
     );
   }
 
+  const focusIndex = focusedId ? shown.findIndex(s => s.studentId === focusedId) : -1;
+  const focused = focusedId ? students.find(s => s.studentId === focusedId) : undefined;
+
   return (
-    <div className="dashboard-container">
+    <div className="td-page">
       <ConnectionBanner status={status} onRetry={() => window.location.reload()} />
-      {viewMode === 'join' && (
-        <JoinMode
-          roomName={roomName}
+
+      <header className="td-topbar">
+        <div className="td-room">
+          <h1 title={roomName}>{roomName}</h1>
+          <p className="td-room-meta">
+            <UsersIcon size={16} />
+            <span>{students.length} joined</span>
+            {offlineCount > 0 && <span className="td-room-offline">· {offlineCount} offline</span>}
+          </p>
+        </div>
+
+        <div className="td-segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={viewMode === 'viewer'} onClick={() => onViewModeChange('viewer')} title="Everyone's boards">
+            <GridIcon size={16} />
+            Boards
+          </button>
+          <button type="button" aria-pressed={viewMode === 'join'} onClick={() => onViewModeChange('join')} title="QR code and join code, for the projector">
+            <QrIcon size={16} />
+            Join
+          </button>
+        </div>
+
+        <div className="td-topbar-actions">
+          <button
+            type="button"
+            className="td-code-pill"
+            onClick={() => onViewModeChange('join')}
+            title="Show the QR code and join code large"
+            aria-label={`Join code ${joinToken}. Show it large`}
+          >
+            <QrIcon size={18} />
+            <span className="td-code">{joinToken}</span>
+          </button>
+          <button type="button" className="td-btn" onClick={() => setQuestionOpen(true)}>
+            <QuestionIcon size={18} />
+            <span>{hasQuestion ? 'Edit question' : 'Ask a question'}</span>
+          </button>
+          <button type="button" className="td-btn" onClick={handleLockAll}>
+            {allLocked ? <UnlockIcon size={18} /> : <LockIcon size={18} />}
+            <span>{allLocked ? 'Unlock all' : 'Lock all'}</span>
+          </button>
+          <MenuButton className="td-icon-btn" label="More" items={moreItems} footer={versionFooter}>
+            <MoreIcon size={20} />
+          </MenuButton>
+        </div>
+      </header>
+
+      {hasQuestion && (
+        <div className="td-question-banner" role="status">
+          <QuestionIcon size={18} />
+          <p className="td-question-text">{currentQuestion}</p>
+          <span className="td-question-answered">
+            <strong>{answeredCount}</strong> of {students.length} answered
+          </span>
+          <button type="button" className="td-btn small" onClick={() => setQuestionOpen(true)}>Edit</button>
+          <button type="button" className="td-btn small" onClick={clearQuestion}>Remove</button>
+        </div>
+      )}
+
+      {viewMode === 'join' ? (
+        <JoinView
           joinToken={joinToken}
           joinUrl={joinUrl}
           students={students}
-          onSwitchToViewer={() => onViewModeChange('viewer')}
+          names={names}
+          onShowBoards={() => onViewModeChange('viewer')}
           onNewJoinCode={handleNewJoinCode}
         />
+      ) : (
+        <main className="td-boards">
+          <div className="td-boards-toolbar">
+            <ConfidenceBar students={students} filter={filter} onFilter={setFilter} />
+            <div className="td-view-options">
+              <div className="td-school-tools" role="group" aria-label="Class tools (coming later)" title={schoolNote}>
+                <button type="button" className="td-btn small" disabled title={schoolNote}>
+                  <ShuffleIcon size={16} />
+                  <span>Pick a student</span>
+                </button>
+                <button type="button" className="td-btn small" disabled title={schoolNote}>
+                  <ListCheckIcon size={16} />
+                  <span>Who's missing</span>
+                </button>
+              </div>
+              <label className="td-select">
+                <span>Sort</span>
+                <select value={prefs.sort} onChange={e => updatePrefs({ sort: e.target.value as TileSort })}>
+                  {(Object.keys(SORT_LABELS) as TileSort[]).map(sort => (
+                    <option key={sort} value={sort}>{SORT_LABELS[sort]}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="td-segmented small" role="group" aria-label="Board size">
+                {(Object.keys(SIZE_LABELS) as TileSize[]).map(size => (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={prefs.tileSize === size}
+                    aria-label={`${SIZE_LABELS[size]} boards`}
+                    title={`${SIZE_LABELS[size]} boards`}
+                    onClick={() => updatePrefs({ tileSize: size })}
+                  >
+                    {size.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {students.length === 0 ? (
+            <div className="td-empty">
+              <div className="td-empty-qr"><QRCodeSVG value={joinUrl} size={180} level="M" marginSize={2} /></div>
+              <h2>No one has joined yet</h2>
+              <p>Students scan the QR code or enter the join code <strong className="td-code">{joinToken}</strong>.</p>
+              <button type="button" className="td-btn primary" onClick={() => onViewModeChange('join')}>
+                <QrIcon size={18} />
+                <span>Show the join screen</span>
+              </button>
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="td-empty">
+              <h2>No one is marked “{CONFIDENCE_LABELS[filter ?? 'none']}”</h2>
+              <button type="button" className="td-btn" onClick={() => setFilter(null)}>Show everyone</button>
+            </div>
+          ) : (
+            <div className={`td-grid size-${prefs.tileSize}`}>
+              {shown.map(student => (
+                <StudentTile
+                  key={student.studentId}
+                  student={student}
+                  board={boards[student.studentId]}
+                  name={names.get(student.studentId) ?? student.displayName}
+                  showAnswered={hasQuestion}
+                  onAction={handleStudentAction}
+                />
+              ))}
+            </div>
+          )}
+        </main>
       )}
-      {viewMode === 'viewer' && (
-        <ViewerMode
-          roomName={roomName}
-          roomId={roomId}
-          joinUrl={joinUrl}
-          students={students}
-          boards={boards}
-          connection={connection}
-          serverQuestion={currentQuestion}
-          onSwitchToJoin={() => onViewModeChange('join')}
+
+      {focused && (
+        <FocusView
+          student={focused}
+          board={boards[focused.studentId]}
+          name={names.get(focused.studentId) ?? focused.displayName}
+          index={Math.max(0, focusIndex)}
+          count={shown.length}
+          showAnswered={hasQuestion}
+          onStep={stepFocus}
+          onClose={closeFocus}
+          onAction={handleStudentAction}
         />
+      )}
+
+      {questionOpen && (
+        <QuestionDialog current={hasQuestion ? currentQuestion : null} onSend={sendQuestion} onClose={() => setQuestionOpen(false)} />
+      )}
+
+      {notice && (
+        <div className="td-toast" role="alert">
+          {notice}
+          <button type="button" className="td-toast-close" onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
+        </div>
       )}
     </div>
   );
