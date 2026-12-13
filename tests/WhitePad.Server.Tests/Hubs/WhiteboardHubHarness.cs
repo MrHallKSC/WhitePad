@@ -26,6 +26,7 @@ internal sealed class WhiteboardHubHarness
     public RecordingGroupManager Groups { get; } = new();
     public IConfiguration Configuration { get; }
     public StaffCodeGuard StaffCodes { get; } = new();
+    public BoardPictureStore Pictures { get; } = new();
     // What the hub uses for work that outlives a single call; records into the
     // same Invocations list as Clients.
     public IHubContext<WhiteboardHub, IWhiteboardClient> HubContext { get; }
@@ -42,7 +43,7 @@ internal sealed class WhiteboardHubHarness
     // user: who is signed in on this connection (school sign-in), if anyone.
     public WhiteboardHub CreateHub(string connectionId, ClaimsPrincipal? user = null)
     {
-        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext, StaffCodes)
+        var hub = new WhiteboardHub(State, NullLogger<WhiteboardHub>.Instance, Configuration, HubContext, StaffCodes, Pictures)
         {
             Clients = Clients,
             Groups = Groups,

@@ -15,10 +15,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
     // (the delayed grace-period removal) must send through the hub context.
     private readonly IHubContext<WhiteboardHub, IWhiteboardClient> _hubContext;
     private readonly StaffCodeGuard _staffCodeGuard;
+    private readonly BoardPictureStore _pictures;
     private const int MaxQuestionLength = 280;
     // Longest typed answer kept (a few paragraphs; well inside SignalR's message limit).
     internal const int MaxTextLength = 2000;
-    internal const int MaxFreezeCountdownSeconds = 60;
+    // Pens down can double as a timer ("you have 5 minutes"); up to 10 minutes.
+    internal const int MaxFreezeCountdownSeconds = 600;
     private const string EraserStrokeMarker = "-eraser-";
     private const string EraserColorSentinel = "__WHITEPAD_ERASER__";
     // How long a dropped student keeps their place (and teacher tile) before
@@ -33,9 +35,11 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         ILogger<WhiteboardHub> logger,
         IConfiguration configuration,
         IHubContext<WhiteboardHub, IWhiteboardClient> hubContext,
-        StaffCodeGuard staffCodeGuard)
+        StaffCodeGuard staffCodeGuard,
+        BoardPictureStore? pictures = null)
     {
         _staffCodeGuard = staffCodeGuard;
+        _pictures = pictures ?? new BoardPictureStore();
         _roomStateManager = roomStateManager;
         _logger = logger;
         _configuration = configuration;
@@ -214,7 +218,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         await Clients.Caller.QuestionChanged(new QuestionChanged
         {
-            Question = room.CurrentQuestion
+            Question = room.CurrentQuestion,
+            PictureId = room.PictureId
         });
 
         await Clients.Caller.SpotlightChanged(ToSpotlightChanged(room, forTeacher: true));
@@ -296,6 +301,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
+            CurrentPictureId = room.PictureId,
             FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
             Spotlight = room.SpotlightStudentId == null ? null : ToSpotlightChanged(room, forTeacher: false),
             JoinToken = room.JoinToken
@@ -340,6 +346,7 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             RoomSettings = room.Settings,
             IsLocked = student.IsLocked,
             CurrentQuestion = room.CurrentQuestion,
+            CurrentPictureId = room.PictureId,
             FreezeCountdownSeconds = room.Settings.FreezeCountdownSecondsLeft(DateTime.UtcNow),
             Spotlight = room.SpotlightStudentId == null ? null : ToSpotlightChanged(room, forTeacher: false),
             JoinToken = room.JoinToken
@@ -754,6 +761,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
+        await ClearAllBoardsAsync(room);
+    }
+
+    private async Task ClearAllBoardsAsync(Room room)
+    {
+        var roomId = room.RoomId;
         foreach (var student in room.SnapshotParticipants())
         {
             var boardCleared = new BoardCleared
@@ -836,7 +849,8 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         var message = new QuestionChanged
         {
-            Question = room.CurrentQuestion
+            Question = room.CurrentQuestion,
+            PictureId = room.PictureId
         };
 
         await Clients.Group(TeacherGroup(roomId)).QuestionChanged(message);
@@ -844,6 +858,83 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
 
         foreach (var student in room.SnapshotParticipants())
         {
+            await Clients.Group(TeacherGroup(roomId)).AnsweredChanged(new AnsweredChanged
+            {
+                StudentId = student.StudentId,
+                HasAnswered = false
+            });
+        }
+    }
+
+    // Teacher sends the question and picture students see on their boards
+    // (either may be null; pictureId comes from POST /api/rooms/{roomId}/pictures).
+    // startFresh is "Next question": every board is cleared, answered and
+    // confidence are reset, and Show to class and Pens down end, so the class
+    // starts the new question together.
+    public async Task UpdateQuestion(string roomId, string? question, string? pictureId, bool startFresh)
+    {
+        var room = await GetAuthorizedTeacherRoomAsync(roomId);
+        if (room == null) return;
+
+        if (!string.IsNullOrEmpty(pictureId) && !_pictures.BelongsTo(pictureId, roomId))
+        {
+            throw new HubException("That picture isn't available any more. Choose it again.");
+        }
+
+        var normalized = string.IsNullOrWhiteSpace(question) ? null : question.Trim();
+        if (normalized is { Length: > MaxQuestionLength }) normalized = normalized[..MaxQuestionLength];
+        var newPictureId = string.IsNullOrEmpty(pictureId) ? null : pictureId;
+
+        _logger.LogInformation("Teacher {Action} question in room {RoomId}", startFresh ? "starting the next" : "updating the", roomId);
+
+        if (startFresh)
+        {
+            await ClearAllBoardsAsync(room);
+
+            foreach (var student in room.SnapshotParticipants())
+            {
+                student.ConfidenceLevel = "none";
+                var confidence = new ConfidenceChanged { StudentId = student.StudentId, ConfidenceLevel = "none" };
+                await Clients.Group(TeacherGroup(roomId)).ConfidenceChanged(confidence);
+                if (!string.IsNullOrEmpty(student.ConnectionId))
+                {
+                    await Clients.Client(student.ConnectionId).ConfidenceChanged(confidence);
+                }
+            }
+
+            if (room.SpotlightStudentId != null)
+            {
+                room.SpotlightStudentId = null;
+                room.SpotlightShowName = false;
+                await SendSpotlightAsync(Clients, room);
+            }
+
+            if (room.Settings.IsFrozen)
+            {
+                room.Settings.IsFrozen = false;
+                room.Settings.FreezeCountdownEndsAt = null;
+                var unfrozen = new RoomFrozen { IsFrozen = false };
+                await Clients.Group(TeacherGroup(roomId)).RoomFrozen(unfrozen);
+                await Clients.Group(StudentsGroup(roomId)).RoomFrozen(unfrozen);
+            }
+        }
+
+        // Sending the same question and picture again (without Start fresh)
+        // keeps students' "answered"; anything new resets it.
+        var resetAnswered = startFresh || normalized != room.CurrentQuestion || newPictureId != room.PictureId;
+        room.CurrentQuestion = normalized;
+        room.PictureId = newPictureId;
+        room.LastActivityAt = DateTime.UtcNow;
+        _pictures.RemoveRoomPicturesExcept(roomId, newPictureId);
+
+        var message = new QuestionChanged { Question = normalized, PictureId = newPictureId, StartFresh = startFresh };
+        await Clients.Group(TeacherGroup(roomId)).QuestionChanged(message);
+        await Clients.Group(StudentsGroup(roomId)).QuestionChanged(message);
+
+        if (!resetAnswered) return;
+        foreach (var student in room.SnapshotParticipants())
+        {
+            student.HasAnswered = false;
             await Clients.Group(TeacherGroup(roomId)).AnsweredChanged(new AnsweredChanged
             {
                 StudentId = student.StudentId,

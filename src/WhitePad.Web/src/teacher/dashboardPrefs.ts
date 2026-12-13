@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { Student } from '../shared/types/messages';
+import { PENS_DOWN_CHOICES } from '../shared/pensDown';
 
 export type TileSize = 's' | 'm' | 'l';
 export type TileSort = 'joined' | 'name' | 'confidence';
@@ -11,15 +12,15 @@ export interface DashboardPrefs {
   sort: TileSort;
   /** Tiles say "Student 1, 2…" instead of names, for projecting the grid. */
   hideNames: boolean;
-  /** Pens down gives students a 10-second countdown to finish first. */
-  pensDownCountdown: boolean;
+  /** Seconds students get to finish when the teacher presses Pens down (0: straight away). */
+  pensDownSeconds: number;
 }
 
 export const DEFAULT_DASHBOARD_PREFS: DashboardPrefs = {
   tileSize: 'm',
   sort: 'joined',
   hideNames: false,
-  pensDownCountdown: false,
+  pensDownSeconds: 0,
 };
 
 const STORAGE_KEY = 'whitepad.dashboardPrefs';
@@ -35,13 +36,19 @@ export function loadDashboardPrefs(storage: Pick<Storage, 'getItem'> | null = sa
       tileSize: TILE_SIZES.includes(parsed.tileSize as TileSize) ? parsed.tileSize as TileSize : DEFAULT_DASHBOARD_PREFS.tileSize,
       sort: SORTS.includes(parsed.sort as TileSort) ? parsed.sort as TileSort : DEFAULT_DASHBOARD_PREFS.sort,
       hideNames: typeof parsed.hideNames === 'boolean' ? parsed.hideNames : DEFAULT_DASHBOARD_PREFS.hideNames,
-      pensDownCountdown: typeof parsed.pensDownCountdown === 'boolean'
-        ? parsed.pensDownCountdown
-        : DEFAULT_DASHBOARD_PREFS.pensDownCountdown,
+      pensDownSeconds: readPensDownSeconds(parsed),
     };
   } catch {
     return { ...DEFAULT_DASHBOARD_PREFS };
   }
+}
+
+// One of the offered times; the old on/off setting (0.16) meant 10 seconds.
+function readPensDownSeconds(parsed: Record<string, unknown>): number {
+  const seconds = parsed.pensDownSeconds;
+  if (typeof seconds === 'number' && (PENS_DOWN_CHOICES as readonly number[]).includes(seconds)) return seconds;
+  if (parsed.pensDownCountdown === true) return 10;
+  return DEFAULT_DASHBOARD_PREFS.pensDownSeconds;
 }
 
 export function saveDashboardPrefs(prefs: DashboardPrefs, storage: Pick<Storage, 'setItem'> | null = safeStorage()) {

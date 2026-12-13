@@ -140,7 +140,7 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 2. A student clears while typing; another clears while drawing.
 3. Teacher refreshes the dashboard; a student refreshes (Safari) or loses Wi-Fi briefly (app).
 4. Teacher presses Pens down; asks a student to read their answer out.
-5. Pens up; More → Countdown before Pens down; Pens down; then Cancel; then Pens down and Pens down now.
+5. Pens up; the arrow beside Pens down → "10 seconds"; then Cancel; then Pens down and Pens down now.
 6. Lock all while students are typing.
 - Expected:
 1. Tiles show the typed answers large and readable, within a second of typing; switching back shows the drawing, and the typed answer is still there.
@@ -165,6 +165,24 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 4. The banner and "On screens" badge come back after the refresh; Stop showing returns everyone to their own board, untouched.
 5. The spotlight ends for everyone.
 6. Friendly screens (no room id or token shown); the bad link shows a clear message; the name screen shows only the server's name.
+
+### R1-10 Next Question, Pens Down Timer and Board Pictures
+- Steps (iPads in Safari and the app, plus a laptop):
+1. Teacher asks a question; students draw, type, pick confidence and mark answered.
+2. Teacher presses "Next question", types a new question, adds a picture (choose a file, drag one in, or paste a screenshot), leaves "Start fresh" ticked, sends.
+3. Students draw over the picture, then use the eraser across it.
+4. Teacher refreshes the dashboard; a student refreshes (Safari) or loses Wi-Fi briefly (app); a new student joins; the server restarts.
+5. Teacher edits the question (Edit on the banner) and removes the picture; then sends a question with "Start fresh" unticked.
+6. Pens down after… → 2 minutes; students keep working; then Pens down now. Then 30 seconds and let it run out.
+7. Download one board and "all boards" with a picture showing; show a board to the class.
+- Expected:
+1. As before.
+2. Every board clears (drawings and typed answers), answered and confidence reset on tiles and devices, Show to class and Pens down end; locks stay. The picture appears behind every board, the same place on every screen, and on the tiles and the banner thumbnail.
+3. Ink lines up with the picture on the tiles and large view; the eraser removes ink only.
+4. The picture comes back everywhere.
+5. The picture goes from every board, the ink stays; without Start fresh the boards are kept.
+6. Students see "2:00 Time left" counting down (indigo), the teacher's button "Pens down in m:ss"; pens go down when it ends. The choice is remembered for the Pens down button.
+7. Downloads and the shown board include the picture under the ink.
 
 ### R1-3 Toolbar Popup Stability
 - Steps:

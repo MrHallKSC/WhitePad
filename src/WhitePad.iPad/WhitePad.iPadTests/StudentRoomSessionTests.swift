@@ -264,6 +264,7 @@ final class FakeHubClient: WhiteboardHubClientProtocol {
     var onRoomFrozen: ((RoomFrozen) -> Void)?
     var onSpotlightChanged: ((SpotlightChanged) -> Void)?
     var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
+    var onConfidenceChanged: ((ConfidenceChanged) -> Void)?
     var requestSpotlightBoardCount = 0
     var onConnectionLost: (() -> Void)?
 

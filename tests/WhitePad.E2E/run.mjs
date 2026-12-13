@@ -82,6 +82,8 @@ const stateFile = path.join(artifactsDir, 'rooms.json');
 fs.rmSync(stateFile, { force: true });
 const signInStateFile = path.join(artifactsDir, 'rooms-signin.json');
 fs.rmSync(signInStateFile, { force: true });
+// Board pictures are saved beside the rooms file.
+fs.rmSync(path.join(artifactsDir, 'pictures'), { recursive: true, force: true });
 
 // Run the built dll directly (one process, simple to stop). The Development
 // profile pins Kestrel to https://localhost:5001, so override that endpoint.

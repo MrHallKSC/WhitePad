@@ -43,7 +43,8 @@ type TeacherRoomConnectionState = {
   // Latest question from the server. Tracked here (always subscribed) because
   // the server sends it once on join, possibly before ViewerMode is mounted.
   currentQuestion: string | null;
-  /** "Pens down" is on for the room. */
+  /** The picture on every student's board with the question, if any. */
+  currentPictureId: string | null;
   /** Pens down, with the countdown if one is running. */
   pensDown: PensDownState;
   /** The board shown on every student's screen, if any. */
@@ -57,6 +58,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
+  const [currentPictureId, setCurrentPictureId] = useState<string | null>(null);
   const [pensDown, setPensDown] = useState<PensDownState>(PENS_UP);
   const [spotlight, setSpotlight] = useState<SpotlightChanged | null>(null);
   const connectionRef = useRef<HubConnection | null>(null);
@@ -70,6 +72,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     setError(null);
     setStatus('connecting');
     setCurrentQuestion(null);
+    setCurrentPictureId(null);
     setPensDown(PENS_UP);
     setSpotlight(null);
 
@@ -83,6 +86,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
 
     conn.on(HubEvents.QuestionChanged, (message: QuestionChanged) => {
       setCurrentQuestion(message.question ?? null);
+      setCurrentPictureId(message.pictureId ?? null);
     });
 
     // While re-joining after a reconnect, collects the students the server
@@ -286,6 +290,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     error,
     status,
     currentQuestion,
+    currentPictureId,
     pensDown,
     spotlight,
   };

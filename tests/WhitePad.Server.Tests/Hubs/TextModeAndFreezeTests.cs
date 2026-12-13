@@ -159,8 +159,9 @@ public class TextModeAndFreezeTests
 
     [Theory]
     [InlineData(-5, 0)]
-    [InlineData(600, 60)]
-    public async Task SetFreeze_CountdownIsKeptBetweenZeroAndAMinute(int asked, int expected)
+    [InlineData(300, 300)]
+    [InlineData(6000, 600)]
+    public async Task SetFreeze_CountdownIsKeptBetweenZeroAndTenMinutes(int asked, int expected)
     {
         var (harness, roomId, teacher, _, _) = await RoomWithStudentAsync();
 

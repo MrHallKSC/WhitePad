@@ -67,7 +67,7 @@ struct NativeWhiteboardView: View {
             }
 
             if session.isWatchingSpotlight, let spotlight = session.spotlight {
-                SpotlightView(spotlight: spotlight, board: session.spotlightBoard)
+                SpotlightView(spotlight: spotlight, board: session.spotlightBoard, picture: session.picture)
                     .transition(.opacity)
             }
         }
@@ -426,8 +426,12 @@ struct NativeWhiteboardView: View {
     private func showDemo(_ scene: DemoScene) {
         currentBackground = scene.background
         currentPaperColor = scene.paperColor
-        let demoStrokes = DemoBoard.strokes(paperColor: scene.paperColor)
-        let demoShapes = DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
+        let demoStrokes = scene == .picture
+            ? DemoBoard.parabola(paperColor: scene.paperColor)
+            : DemoBoard.strokes(paperColor: scene.paperColor)
+        let demoShapes = scene == .picture
+            ? []
+            : DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
         strokes = demoStrokes
         shapes = demoShapes
         drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
@@ -452,34 +456,19 @@ struct NativeWhiteboardView: View {
     }
 
     private var canvas: some View {
-        Canvas { context, size in
+        // The teacher's picture, if any: decoded once, not on every redraw.
+        let picture = BoardPictureImages.shared.resolve(session.picture)
+        return Canvas { context, size in
             drawBackground(in: &context, size: size)
 
-            for id in drawOrder {
-                if let stroke = strokes.first(where: { $0.id == id }) {
-                    draw(stroke: stroke, in: &context, size: size)
-                } else if let shape = shapes.first(where: { $0.shapeId == id }) {
-                    draw(shape: shape, in: &context, size: size)
+            if let picture {
+                // Ink on a layer of its own, so the eraser leaves the picture alone.
+                BoardDrawing.draw(picture: picture, in: &context, size: size)
+                context.drawLayer { layer in
+                    drawInk(in: &layer, size: size, erases: true)
                 }
-            }
-
-            if let recorder, let activeStrokeId = recorder.activeStrokeId, !recorder.activePoints.isEmpty {
-                draw(
-                    stroke: DrawingStroke(
-                        id: activeStrokeId,
-                        points: recorder.activePoints + predictedPoints,
-                        color: recorder.color,
-                        lineWidth: recorder.lineWidth,
-                        paperColor: currentPaperColor,
-                        isEraser: recorder.isEraser
-                    ),
-                    in: &context,
-                    size: size
-                )
-            }
-
-            if let shapeDraft {
-                draw(shape: shapeDraft, in: &context, size: size, isPreview: true)
+            } else {
+                drawInk(in: &context, size: size, erases: false)
             }
         }
         .overlay {
@@ -633,16 +622,20 @@ struct NativeWhiteboardView: View {
 
             TimelineView(.periodic(from: .now, by: 0.25)) { context in
                 let secondsLeft = max(1, Int(ceil(endsAt.timeIntervalSince(context.date))))
+                // Over a minute it's a timer for the task: calmer colours until the last minute.
+                let isLong = secondsLeft > 60
+                let tint = isLong ? Color(red: 0.31, green: 0.27, blue: 0.9) : Color.orange
                 HStack(spacing: 14) {
-                    Text("\(secondsLeft)")
+                    Text(PensDownTime.format(secondsLeft))
                         .font(.system(size: 26, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
+                        .padding(.horizontal, isLong ? 12 : 0)
                         .frame(minWidth: 48, minHeight: 48)
-                        .background(Circle().fill(Color.orange))
+                        .background(Capsule().fill(tint))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Pens down soon")
+                        Text(isLong ? "Time left" : "Pens down soon")
                             .font(.title3.weight(.bold))
-                        Text("Finish your answer")
+                        Text(isLong ? "Pens down when it ends" : "Finish your answer")
                             .font(.body)
                             .foregroundStyle(.secondary)
                     }
@@ -651,10 +644,10 @@ struct NativeWhiteboardView: View {
                 .padding(.trailing, 24)
                 .padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.background))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.orange, lineWidth: 2))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(tint, lineWidth: 2))
                 .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Pens down in \(secondsLeft) seconds. Finish your answer.")
+                .accessibilityLabel("Pens down in \(PensDownTime.format(secondsLeft)). Finish your answer.")
             }
             .padding(.bottom, 24)
         }
@@ -912,8 +905,39 @@ struct NativeWhiteboardView: View {
         BoardDrawing.drawPaper(in: &context, size: size, background: currentBackground, paperColor: currentPaperColor)
     }
 
-    private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize) {
-        BoardDrawing.draw(stroke: stroke, in: &context, size: size)
+    /// Strokes and shapes in the order drawn, then the stroke or shape being drawn now.
+    private func drawInk(in context: inout GraphicsContext, size: CGSize, erases: Bool) {
+        for id in drawOrder {
+            if let stroke = strokes.first(where: { $0.id == id }) {
+                draw(stroke: stroke, in: &context, size: size, erases: erases)
+            } else if let shape = shapes.first(where: { $0.shapeId == id }) {
+                draw(shape: shape, in: &context, size: size)
+            }
+        }
+
+        if let recorder, let activeStrokeId = recorder.activeStrokeId, !recorder.activePoints.isEmpty {
+            draw(
+                stroke: DrawingStroke(
+                    id: activeStrokeId,
+                    points: recorder.activePoints + predictedPoints,
+                    color: recorder.color,
+                    lineWidth: recorder.lineWidth,
+                    paperColor: currentPaperColor,
+                    isEraser: recorder.isEraser
+                ),
+                in: &context,
+                size: size,
+                erases: erases
+            )
+        }
+
+        if let shapeDraft {
+            draw(shape: shapeDraft, in: &context, size: size, isPreview: true)
+        }
+    }
+
+    private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize, erases: Bool) {
+        BoardDrawing.draw(stroke: stroke, in: &context, size: size, erases: erases)
     }
 
     private func draw(shape: WhiteboardShape, in context: inout GraphicsContext, size: CGSize, isPreview: Bool = false) {

@@ -6,6 +6,19 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.6.0] - 2026-12-13
+
+### Added
+- Pictures behind the board (server 0.18.0 or later): when the teacher sends
+  a picture with a question, it appears behind your ink, lined up with the
+  teacher's view. The eraser only removes your ink. It also shows behind a
+  classmate's board in Show to class.
+- Pens down timer: longer countdowns (up to 5 minutes) show "Time left" with
+  minutes and seconds.
+- Next question: when the teacher starts fresh, your board clears and your
+  confidence and answered marks reset.
+- Demo scenes `picture` and `timer` for the CI screenshots.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

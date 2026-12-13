@@ -6,6 +6,8 @@ import SwiftUI
 struct SpotlightView: View {
     let spotlight: Spotlight
     let board: SpotlightBoard
+    /// The teacher's picture, behind the classmate's ink too.
+    var picture: BoardPicture? = nil
 
     private var title: String {
         spotlight.displayName.map { "\($0)'s answer" } ?? "Look at this answer"
@@ -64,6 +66,7 @@ struct SpotlightView: View {
                 }
             }
         } else {
+            let resolvedPicture = BoardPictureImages.shared.resolve(picture)
             Canvas { context, size in
                 let scale = size.width / BoardDrawing.referenceWidth
                 BoardDrawing.drawPaper(
@@ -74,12 +77,20 @@ struct SpotlightView: View {
                     scale: scale
                 )
                 let lineWidthScale = max(0.5, scale)
-                for id in board.drawOrder {
-                    if let stroke = board.strokes[id] {
-                        BoardDrawing.draw(stroke: stroke, in: &context, size: size, lineWidthScale: lineWidthScale)
-                    } else if let shape = board.shapes[id] {
-                        BoardDrawing.draw(shape: shape, in: &context, size: size, lineWidthScale: lineWidthScale)
+                let drawInk = { (layer: inout GraphicsContext, erases: Bool) in
+                    for id in board.drawOrder {
+                        if let stroke = board.strokes[id] {
+                            BoardDrawing.draw(stroke: stroke, in: &layer, size: size, lineWidthScale: lineWidthScale, erases: erases)
+                        } else if let shape = board.shapes[id] {
+                            BoardDrawing.draw(shape: shape, in: &layer, size: size, lineWidthScale: lineWidthScale)
+                        }
                     }
+                }
+                if let resolvedPicture {
+                    BoardDrawing.draw(picture: resolvedPicture, in: &context, size: size)
+                    context.drawLayer { layer in drawInk(&layer, true) }
+                } else {
+                    drawInk(&context, false)
                 }
             }
         }

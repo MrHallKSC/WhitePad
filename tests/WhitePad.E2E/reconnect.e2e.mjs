@@ -439,10 +439,9 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
     });
 
     await step('Pens down with the countdown: students see it and keep typing, then pens go down', async () => {
-      await teacher.getByRole('button', { name: 'More', exact: true }).click();
-      await teacher.getByRole('menuitemcheckbox', { name: /Countdown before Pens down/ }).click();
-
-      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      // Picking a time from the menu beside Pens down starts it (and is remembered).
+      await teacher.getByRole('button', { name: 'Pens down after…' }).click();
+      await teacher.getByRole('menuitemcheckbox', { name: /^10 seconds/ }).click();
       for (const page of [alice, bob, carol]) {
         await page.locator('.freeze-countdown').waitFor({ timeout: 5000 });
       }
@@ -467,23 +466,27 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
         await page.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
       }
 
-      // Cancelling a countdown, and "Pens down now".
-      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      // Cancelling a countdown, and "Pens down now". The button now gives 10 seconds.
+      await teacher.getByRole('button', { name: /^Pens down in 10$/ }).click();
       await carol.locator('.freeze-countdown').waitFor({ timeout: 5000 });
       await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Cancel' }).click();
       await carol.locator('.freeze-countdown').waitFor({ state: 'detached', timeout: 5000 });
       if (await carol.locator('.frozen-overlay').count()) throw new Error('Pens went down after the countdown was cancelled');
 
-      await teacher.getByRole('button', { name: 'Pens down', exact: true }).click();
+      await teacher.getByRole('button', { name: /^Pens down in 10$/ }).click();
       await carol.locator('.freeze-countdown').waitFor({ timeout: 5000 });
       await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens down now' }).click();
       await carol.locator('.frozen-overlay').waitFor({ timeout: 5000 });
       await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens up' }).click();
       await carol.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
 
-      // Turn the option off again for the rest of the run.
-      await teacher.getByRole('button', { name: 'More', exact: true }).click();
-      await teacher.getByRole('menuitemcheckbox', { name: /Countdown before Pens down/ }).click();
+      // Back to "straight away" for the rest of the run (that puts pens down at once).
+      await teacher.getByRole('button', { name: 'Pens down after…' }).click();
+      await teacher.getByRole('menuitemcheckbox', { name: /^Straight away/ }).click();
+      await carol.locator('.frozen-overlay').waitFor({ timeout: 5000 });
+      await teacher.locator('.td-frozen-banner').getByRole('button', { name: 'Pens up' }).click();
+      await carol.locator('.frozen-overlay').waitFor({ state: 'detached', timeout: 5000 });
+      await teacher.getByRole('button', { name: 'Pens down', exact: true }).waitFor({ timeout: 5000 });
     });
 
     await step('Spotlight: the teacher shows Alice\'s board to the class, live, through a refresh; then stops', async () => {
@@ -538,6 +541,54 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await carol.locator('textarea.type-area').fill('x = 4');
     });
 
+    await step('Next question with a picture: boards clear, the picture is behind everyone\'s ink, students carry on', async () => {
+      // A pale blue picture (light enough not to count as ink on the tiles).
+      const dataUrl = await teacher.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 300;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#b8dcff';
+        ctx.fillRect(0, 0, 400, 300);
+        return canvas.toDataURL('image/png');
+      });
+      const png = Buffer.from(dataUrl.split(',')[1], 'base64');
+
+      await teacher.getByRole('button', { name: 'Next question' }).click();
+      await teacher.locator('.td-dialog input[type="file"]').setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: png });
+      await teacher.locator('.td-picture-preview').waitFor({ timeout: 10000 });
+      await teacher.locator('#question').fill('Label the diagram');
+      if (!(await teacher.getByRole('checkbox', { name: /Start fresh/ }).isChecked())) throw new Error('Start fresh should be on');
+      await teacher.locator('.td-dialog').getByRole('button', { name: 'Next question' }).click();
+
+      await teacher.locator('.td-question-text', { hasText: 'Label the diagram' }).waitFor({ timeout: 5000 });
+      await teacher.locator('.td-question-picture').waitFor({ timeout: 5000 });
+      for (const page of [alice, bob]) {
+        await page.locator('.question-banner-text', { hasText: 'Label the diagram' }).waitFor({ timeout: 5000 });
+      }
+
+      // Boards cleared (Carol's typed answer too).
+      await waitFor('Alice\'s board cleared', async () => (await inkOnTile(teacher, 'Alice')) === 0);
+      await waitFor('Carol\'s typed answer cleared', async () =>
+        (await carol.locator('textarea.type-area').inputValue()) === '');
+
+      // The picture is behind the ink: on Alice's own board and on her tile.
+      const isBlue = ([r, g, b]) => b > 200 && b - r > 40;
+      const centre = canvas => {
+        const { data } = canvas.getContext('2d').getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1);
+        return [data[0], data[1], data[2]];
+      };
+      await waitFor('picture on Alice\'s board', async () =>
+        isBlue(await alice.locator('canvas.background-canvas').evaluate(centre)));
+      await waitFor('picture on Alice\'s tile', async () =>
+        isBlue(await tile(teacher, 'Alice').locator('canvas').evaluate(centre)));
+
+      // Students write on top of it; the eraser doesn't rub the picture out.
+      await drawStroke(alice);
+      await waitFor('Alice draws on the picture', async () => (await inkOnTile(teacher, 'Alice')) > 0);
+      await carol.locator('textarea.type-area').fill('x = 4');
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {
@@ -568,6 +619,9 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Alice drawing replayed after restart', async () =>
         (await inkOnTile(teacher, 'Alice')) >= aliceInk * 0.9);
       await waitFor('Alice still shown locked on teacher', () => isLockedOnTeacher(teacher, 'Alice'));
+      await teacher.locator('.td-question-picture').waitFor({ timeout: 5000 });
+      await waitFor('picture still loads after restart', () =>
+        teacher.locator('.td-question-picture').evaluate(img => img.complete && img.naturalWidth > 0));
       await waitFor("Carol's typed answer replayed after restart", async () =>
         ((await tile(teacher, 'Carol').locator('.td-tile-open').getAttribute('aria-label')) ?? '').endsWith(': x = 4'));
       await alice.locator('.locked-overlay').waitFor({ timeout: 5000 });

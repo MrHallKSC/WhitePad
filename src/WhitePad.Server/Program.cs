@@ -34,6 +34,14 @@ if (!string.IsNullOrWhiteSpace(roomStateFile))
     builder.Services.AddHostedService<RoomPersistenceService>();
 }
 
+// Pictures teachers put on students' boards: kept beside the rooms file when
+// rooms are saved, so they come back after a restart too.
+builder.Services.AddSingleton(sp => new BoardPictureStore(
+    string.IsNullOrWhiteSpace(roomStateFile)
+        ? null
+        : Path.Combine(Path.GetDirectoryName(Path.Combine(builder.Environment.ContentRootPath, roomStateFile))!, "pictures"),
+    sp.GetRequiredService<ILogger<BoardPictureStore>>()));
+
 // Trust forwarded headers from Cloudflare Tunnel / reverse proxy
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -83,6 +91,7 @@ app.MapGet("/api/status", (IRoomStateManager rooms, ServerMetrics metrics) =>
     ServerStatus.BuildAsync(rooms, metrics, DateTime.UtcNow));
 
 app.MapWhitePadAuth(auth);
+app.MapBoardPictures();
 
 app.MapFallbackToFile("index.html");
 

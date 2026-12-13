@@ -8,6 +8,8 @@ struct JoinRoomResponse: Codable, Equatable {
     let roomSettings: RoomSettings?
     let isLocked: Bool?
     let currentQuestion: String?
+    /// Server 0.18.0+: the teacher's picture behind every board, if any.
+    var currentPictureId: String? = nil
     /// Server 0.16.0+: seconds left before Pens down takes effect
     /// (roomSettings.isFrozen is already true while it runs).
     var freezeCountdownSeconds: Int? = nil

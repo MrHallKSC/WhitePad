@@ -13,6 +13,8 @@ protocol WhiteboardHubClientProtocol: AnyObject {
     var onSpotlightChanged: ((SpotlightChanged) -> Void)? { get set }
     /// A classmate's board message, forwarded while their board is shown.
     var onClassmateBoard: ((ClassmateBoardMessage) -> Void)? { get set }
+    /// The teacher reset this student's confidence ("Next question").
+    var onConfidenceChanged: ((ConfidenceChanged) -> Void)? { get set }
     /// Called once when an open connection drops (not after stop()).
     var onConnectionLost: (() -> Void)? { get set }
 
@@ -65,6 +67,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     var onRoomFrozen: ((RoomFrozen) -> Void)?
     var onSpotlightChanged: ((SpotlightChanged) -> Void)?
     var onClassmateBoard: ((ClassmateBoardMessage) -> Void)?
+    var onConfidenceChanged: ((ConfidenceChanged) -> Void)?
     var onConnectionLost: (() -> Void)?
 
     init(serverBaseURL: URL, accessToken: String? = nil, session: URLSession = .shared) {
@@ -433,6 +436,10 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         case "boardcleared":
             if let payload = message.arguments.first {
                 onBoardCleared?(try decoder.decode(BoardCleared.self, from: payload))
+            }
+        case "confidencechanged":
+            if let payload = message.arguments.first, let changed = try? decoder.decode(ConfidenceChanged.self, from: payload) {
+                onConfidenceChanged?(changed)
             }
         case "kicked":
             onKicked?()

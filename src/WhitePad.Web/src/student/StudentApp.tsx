@@ -21,6 +21,8 @@ type StudentSession = {
   /** The board the teacher is showing to the class, if any. */
   spotlight?: Spotlight | null;
   currentQuestion: string | null;
+  /** The picture on every student's board with the question. */
+  currentPictureId?: string | null;
   /** The room's current join token, if the server sent it. */
   joinToken?: string | null;
 };
@@ -90,6 +92,7 @@ function StudentApp() {
   const [initialPensDown, setInitialPensDown] = useState<PensDownState>(PENS_UP);
   const [initialSpotlight, setInitialSpotlight] = useState<Spotlight | null>(null);
   const [initialQuestion, setInitialQuestion] = useState<string | null>(null);
+  const [initialPictureId, setInitialPictureId] = useState<string | null>(null);
   const [showKickedModal, setShowKickedModal] = useState(false);
   const [hasAttemptedResume, setHasAttemptedResume] = useState(false);
   // Bumped every time the server re-confirms the session (reconnect or rejoin)
@@ -116,6 +119,7 @@ function StudentApp() {
     setInitialPensDown(session.pensDown ?? PENS_UP);
     setInitialSpotlight(session.spotlight ?? null);
     setInitialQuestion(session.currentQuestion);
+    setInitialPictureId(session.currentPictureId ?? null);
     setSessionVersion(v => v + 1);
     studentSessionTokenRef.current = session.studentSessionToken;
     displayNameRef.current = session.displayName;
@@ -139,6 +143,7 @@ function StudentApp() {
     setDisplayName(null);
     setInitialIsLocked(false);
     setInitialQuestion(null);
+    setInitialPictureId(null);
     if (roomId) {
       clearStoredSession(roomId);
       clearSavedBoard(roomId); // Removed by the teacher: start again with a blank board.
@@ -199,6 +204,7 @@ function StudentApp() {
         pensDown: pensDownFromJoin(response),
         spotlight: spotlightFrom(response.spotlight),
         currentQuestion: response.currentQuestion ?? null,
+        currentPictureId: response.currentPictureId ?? null,
         joinToken: response.joinToken,
       });
     } catch (err) {
@@ -221,6 +227,7 @@ function StudentApp() {
     setDisplayName(null);
     setInitialIsLocked(false);
     setInitialQuestion(null);
+    setInitialPictureId(null);
   }, [roomId, joinToken]);
 
   useEffect(() => {
@@ -259,6 +266,7 @@ function StudentApp() {
         pensDown: pensDownFromJoin(response),
         spotlight: spotlightFrom(response.spotlight),
           currentQuestion: response.currentQuestion ?? null,
+          currentPictureId: response.currentPictureId ?? null,
           joinToken: response.joinToken,
         });
       } catch (err) {
@@ -335,6 +343,7 @@ function StudentApp() {
         initialPensDown={initialPensDown}
         initialSpotlight={initialSpotlight}
         initialQuestion={initialQuestion}
+        initialPictureId={initialPictureId}
         sessionVersion={sessionVersion}
       />
 

@@ -17,6 +17,10 @@ final class StudentRoomSession: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var textSendTask: Task<Void, Never>?
     private var countdownTask: Task<Void, Never>?
+    private var pictureTask: Task<Void, Never>?
+    /// Fetches the teacher's picture (a plain GET; tests pass their own).
+    typealias PictureLoader = @MainActor (URL) async throws -> Data
+    private let loadPicture: PictureLoader
     /// The typed answer as the teacher has it (nil: not known, send it again).
     private var lastSentText: String?
 
@@ -39,6 +43,10 @@ final class StudentRoomSession: ObservableObject {
     /// That board, built from the messages forwarded while it is shown.
     @Published private(set) var spotlightBoard = SpotlightBoard()
     @Published var currentQuestion: String?
+    /// The teacher's picture behind the board (with the question), by id...
+    @Published private(set) var pictureId: String?
+    /// ...and once it has loaded. Drawn under the ink; the eraser leaves it alone.
+    @Published private(set) var picture: BoardPicture?
     @Published var hasAnswered = false
     @Published var confidenceLevel: ConfidenceLevel = .none
     @Published var wasKicked = false
@@ -63,6 +71,8 @@ final class StudentRoomSession: ObservableObject {
         isFrozen: Bool = false,
         freezeCountdownSeconds: Int = 0,
         spotlight: SpotlightChanged? = nil,
+        pictureId: String? = nil,
+        loadPicture: PictureLoader? = nil,
         sleep: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         },
@@ -79,8 +89,12 @@ final class StudentRoomSession: ObservableObject {
         self.isLocked = isLocked
         self.currentQuestion = currentQuestion
         self.hubClient = hubClient
+        self.loadPicture = loadPicture ?? { url in
+            try await URLSession.shared.data(for: URLRequest(url: url)).0
+        }
 
         wireHubEvents()
+        applyPicture(pictureId)
         applyPensDown(isFrozen: isFrozen, countdownSeconds: freezeCountdownSeconds)
         applySpotlight(spotlight, fetchBoard: true)
     }
@@ -123,7 +137,8 @@ final class StudentRoomSession: ObservableObject {
             studentSessionToken: response.studentSessionToken,
             isFrozen: response.roomSettings?.isFrozen ?? false,
             freezeCountdownSeconds: response.freezeCountdownSeconds ?? 0,
-            spotlight: response.spotlight
+            spotlight: response.spotlight,
+            pictureId: response.currentPictureId
         )
     }
 
@@ -185,10 +200,12 @@ final class StudentRoomSession: ObservableObject {
                 isFrozen: response.roomSettings?.isFrozen ?? false,
                 countdownSeconds: response.freezeCountdownSeconds ?? 0
             )
-            if response.currentQuestion != currentQuestion {
+            if response.currentQuestion != currentQuestion || response.currentPictureId != pictureId {
                 currentQuestion = response.currentQuestion
                 hasAnswered = false
             }
+            // Loads it again if it failed before (e.g. the connection dropped mid-way).
+            applyPicture(response.currentPictureId, reload: picture == nil)
             hubClient.startListening()
             // Board messages sent while offline were lost: fetch the board on screen again.
             applySpotlight(response.spotlight, fetchBoard: true)
@@ -211,6 +228,7 @@ final class StudentRoomSession: ObservableObject {
         reconnectTask = nil
         textSendTask?.cancel()
         countdownTask?.cancel()
+        pictureTask?.cancel()
         hubClient.stop()
     }
 
@@ -404,6 +422,26 @@ final class StudentRoomSession: ObservableObject {
 
     // MARK: - Pens down
 
+    /// Follows the teacher's picture: loads a new one, drops a removed one.
+    /// A picture that fails to load is tried again on the next reconnect.
+    func applyPicture(_ id: String?, reload: Bool = false) {
+        guard id != pictureId || reload else { return }
+        pictureTask?.cancel()
+        pictureTask = nil
+        if id != pictureId { picture = nil }
+        pictureId = id
+        guard let id, picture == nil else { return }
+
+        let url = joinLink.serverBaseURL.appendingPathComponent("api/pictures/\(id)")
+        pictureTask = Task { [weak self] in
+            guard let self else { return }
+            let data = try? await self.loadPicture(url)
+            guard !Task.isCancelled, self.pictureId == id else { return }
+            if let data { self.picture = BoardPicture(id: id, data: data) }
+            self.pictureTask = nil
+        }
+    }
+
     /// Follows the teacher's Pens down. With a countdown the student can carry
     /// on until it ends; it is counted on this iPad from the seconds the server
     /// sent, so a clock that disagrees with the server's doesn't matter.
@@ -440,8 +478,19 @@ final class StudentRoomSession: ObservableObject {
         }
 
         hubClient.onQuestionChanged = { [weak self] message in
-            self?.currentQuestion = message.question
-            self?.hasAnswered = false
+            guard let self else { return }
+            // The same question and picture again keeps "Answered"; a new one,
+            // or starting fresh, resets it.
+            if message.startFresh == true || message.question != self.currentQuestion || message.pictureId != self.pictureId {
+                self.hasAnswered = false
+            }
+            self.currentQuestion = message.question
+            self.applyPicture(message.pictureId)
+        }
+
+        hubClient.onConfidenceChanged = { [weak self] message in
+            guard let self, message.studentId == self.studentId else { return }
+            self.confidenceLevel = ConfidenceLevel(rawValue: message.confidenceLevel) ?? .none
         }
 
         hubClient.onBoardCleared = { [weak self] message in

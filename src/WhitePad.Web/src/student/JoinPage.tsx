@@ -36,6 +36,7 @@ interface JoinPageProps {
     pensDown?: PensDownState;
     spotlight?: Spotlight | null;
     currentQuestion: string | null;
+    currentPictureId?: string | null;
     joinToken?: string | null;
   }) => void;
 }
@@ -87,6 +88,7 @@ function JoinPage({ roomId, joinToken, connection, onJoined }: JoinPageProps) {
         pensDown: pensDownFromJoin(response),
         spotlight: spotlightFrom(response.spotlight),
         currentQuestion: response.currentQuestion ?? null,
+        currentPictureId: response.currentPictureId ?? null,
         joinToken: response.joinToken,
       });
     } catch (err) {

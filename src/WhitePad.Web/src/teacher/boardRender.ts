@@ -1,3 +1,4 @@
+import { drawPicture } from '../shared/boardPicture';
 import { paperFor } from '../shared/paper';
 import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
@@ -65,9 +66,23 @@ export function drawPaper(ctx: CanvasRenderingContext2D, board: TeacherBoardStat
   ctx.restore();
 }
 
-/** Draws a whole board (paper, then strokes and shapes in the order drawn) at the given size in device pixels.
+/** The teacher's picture for the room, drawn behind every board's ink (shared/boardPicture.ts). */
+export type BoardPictureImage = HTMLImageElement | null | undefined;
+
+// Ink is drawn here first when there is a picture, so the eraser takes ink
+// off without rubbing out the picture underneath. One for the whole page.
+let inkLayer: HTMLCanvasElement | null = null;
+
+/** Draws a whole board (paper, the teacher's picture if any, then strokes and
+ * shapes in the order drawn) at the given size in device pixels.
  * A student who is typing gets their typed answer instead. */
-export function renderBoard(ctx: CanvasRenderingContext2D, board: TeacherBoardState, width: number, height: number): void {
+export function renderBoard(
+  ctx: CanvasRenderingContext2D,
+  board: TeacherBoardState,
+  width: number,
+  height: number,
+  picture?: BoardPictureImage,
+): void {
   ctx.clearRect(0, 0, width, height);
   if (board.inputMode === 'type') {
     drawPaper(ctx, { ...board, backgroundType: 'none' }, width, height);
@@ -75,6 +90,36 @@ export function renderBoard(ctx: CanvasRenderingContext2D, board: TeacherBoardSt
     return;
   }
   drawPaper(ctx, board, width, height);
+  if (!picture) {
+    drawInk(ctx, board, width, height, 'paint');
+    return;
+  }
+
+  drawPicture(ctx, picture, width, height);
+  inkLayer ??= document.createElement('canvas');
+  if (inkLayer.width !== width || inkLayer.height !== height) {
+    inkLayer.width = width;
+    inkLayer.height = height;
+  }
+  const inkCtx = inkLayer.getContext('2d');
+  if (!inkCtx) {
+    drawInk(ctx, board, width, height, 'paint');
+    return;
+  }
+  inkCtx.clearRect(0, 0, width, height);
+  drawInk(inkCtx, board, width, height, 'erase');
+  ctx.drawImage(inkLayer, 0, 0);
+}
+
+/** Strokes and shapes. The eraser either paints the paper colour (straight on
+ * the paper) or takes ink away (on a layer of its own, over a picture). */
+function drawInk(
+  ctx: CanvasRenderingContext2D,
+  board: TeacherBoardState,
+  width: number,
+  height: number,
+  eraserMode: 'paint' | 'erase',
+): void {
   const lineWidthScale = Math.max(MIN_LINE_SCALE, boardScale(width));
 
   for (const id of board.drawOrder) {
@@ -88,7 +133,7 @@ export function renderBoard(ctx: CanvasRenderingContext2D, board: TeacherBoardSt
         width,
         height,
         {
-          eraserMode: 'paint',
+          eraserMode,
           paperColor: paperFor(batch.paperColor ?? board.paperColor).fill,
           lineWidthScale,
         },

@@ -600,6 +600,44 @@ a.td-btn {
   white-space: nowrap;
 }
 
+.td-question-picture {
+  flex: none;
+  width: 56px;
+  height: 42px;
+  object-fit: contain;
+  border: 1px solid #c7d6f6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.td-question-picture-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Pens down and its "after…" menu, joined as one button. */
+.td-split {
+  display: inline-flex;
+}
+
+.td-split > .td-btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.td-split .td-menu-anchor .td-btn.td-split-more {
+  width: 32px;
+  padding: 0;
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.td-split > .td-btn:only-child {
+  border-radius: 10px;
+}
+
 /* Spotlight: one board on every student's screen */
 .td-spotlight-banner {
   display: flex;
@@ -1215,6 +1253,95 @@ a.td-btn {
   bottom: 10px;
   color: #5d6570;
   font-size: 12px;
+}
+
+/* The picture behind students' writing */
+.td-picture-field {
+  margin-top: 12px;
+}
+
+.td-picture-add {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 2px dashed #cfd4da;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #5d6570;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.td-picture-add:hover:not(:disabled) {
+  border-color: #2563eb;
+  background: #f1f6ff;
+  color: #1e3a8a;
+}
+
+.td-picture-add > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.td-picture-add strong {
+  color: #1b1f24;
+}
+
+.td-picture-add > span > span {
+  font-size: 14px;
+}
+
+.td-picture-field.has-picture {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.td-picture-preview {
+  width: 160px;
+  height: 120px;
+  object-fit: contain;
+  border: 1px solid #e2e5e9;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.td-picture-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.td-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  cursor: pointer;
+}
+
+.td-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: #2563eb;
+}
+
+.td-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.td-check > span > span {
+  color: #5d6570;
+  font-size: 14px;
 }
 
 .td-toast {
