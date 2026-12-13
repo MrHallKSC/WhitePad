@@ -72,7 +72,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
         return ValueTask.FromResult(match);
     }
 
-    public ValueTask<Student> AddStudentAsync(string roomId, string connectionId, string? displayName = null)
+    public ValueTask<Student> AddStudentAsync(string roomId, string connectionId, string? displayName = null, string? accountId = null)
     {
         if (!_rooms.TryGetValue(roomId, out var room))
             throw new InvalidOperationException("Room not found");
@@ -95,6 +95,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
             {
                 StudentId = Guid.NewGuid().ToString(),
                 StudentSessionToken = CreateStudentSessionToken(room),
+                AccountId = accountId,
                 DisplayName = finalDisplayName,
                 ConnectionId = connectionId,
                 IsConnected = true,
@@ -109,7 +110,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
         }
     }
 
-    public ValueTask<Student?> ResumeStudentAsync(string roomId, string studentSessionToken, string connectionId)
+    public ValueTask<Student?> ResumeStudentAsync(string roomId, string studentSessionToken, string connectionId, string? accountId = null)
     {
         if (string.IsNullOrWhiteSpace(studentSessionToken))
             return ValueTask.FromResult<Student?>(null);
@@ -119,7 +120,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
 
         lock (room.SyncRoot)
         {
-            var student = room.Participants.FirstOrDefault(s => s.StudentSessionToken == studentSessionToken);
+            var student = room.Participants.FirstOrDefault(s => s.StudentSessionToken == studentSessionToken && s.AccountId == accountId);
             if (student == null)
                 return ValueTask.FromResult<Student?>(null);
 

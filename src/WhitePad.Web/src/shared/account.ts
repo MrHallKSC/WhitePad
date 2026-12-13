@@ -1,3 +1,4 @@
+import { endBrowserSession } from './sessionStorage';
 import { useEffect, useState } from 'react';
 
 /** Who is signed in (/api/me). Always signed out when school sign-in is off. */
@@ -108,6 +109,7 @@ export function autoSignIn(returnUrl: string, silent: boolean, now = Date.now())
 
 /** Signs out (a form post, so nothing signs people out by prefetching a link). */
 export function signOut(returnUrl = '/') {
+  endBrowserSession();
   const form = document.createElement('form');
   form.method = 'post';
   form.action = `/auth/signout?${new URLSearchParams({ returnUrl }).toString()}`;

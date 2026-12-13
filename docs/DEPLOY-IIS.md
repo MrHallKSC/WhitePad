@@ -169,6 +169,20 @@ What changes:
   - Nothing more to register in Entra: the app uses the server's own sign-in.
   - Use a sign-in capable iPad app. Anonymous joining is unavailable at school.
 
+## Browser access and upgrades
+
+Upgrade between lessons. Previous cookies and unscoped browser boards cannot
+be restored. Browser sign-ins have a fixed 12-hour maximum. The teacher role
+is evaluated from the new identity at sign-in. A directory change by itself
+does not immediately invalidate existing WhitePad sessions.
+
+Keep the `sessions` folder beside the room state file private and persistent.
+It holds a record for each sign-in, including account ID, username and expiry.
+Sign-out removes that browser session and terminates its live connections.
+Removing an individual record on the server also disconnects its sockets
+within the next five-second check. Expired records are cleaned up hourly.
+Do not restore old sign-in records from backups.
+
 ## Trying sign-in without Entra
 
 - **Development**: run the server with `Auth__Mode=Dev`

@@ -167,6 +167,31 @@ public class AppSignInTests
         Assert.Null(codes.Take("not-a-code"));
     }
 
+    [Fact]
+    public async Task BrowserSignOutEndsEveryLiveDashboardAndRejectsTheOldCookie()
+    {
+        using var server = Server();
+        using var browser = Client(server);
+        var login = await browser.PostAsync("/auth/dev", Form(("name", "Staff"), ("teacher", "on")));
+        var cookie = login.Headers.GetValues("Set-Cookie").First().Split(';')[0];
+        await using var first = await HubSocket.ConnectAsync(server, null, cookie);
+        await using var second = await HubSocket.ConnectAsync(server, null, cookie);
+        var room = await first.InvokeAsync("CreateRoomWithCode", "Maths", null);
+        var id = room.GetProperty("roomId").GetString();
+        var token = room.GetProperty("teacherToken").GetString();
+        await first.InvokeAsync("JoinRoomAsTeacher", id, token);
+        await second.InvokeAsync("JoinRoomAsTeacher", id, token);
+        await first.AssertClosedAsync();
+
+        await using var third = await HubSocket.ConnectAsync(server, null, cookie);
+        await browser.PostAsync("/auth/signout", null);
+        await second.AssertClosedAsync();
+        await third.AssertClosedAsync();
+        using var replay = Client(server);
+        replay.DefaultRequestHeaders.Add("Cookie", cookie);
+        Assert.False((await replay.GetFromJsonAsync<AccountResponse>("/api/me"))!.SignedIn);
+    }
+
     // The hub sees the app's account: a signed-in pupil joins under their
     // account name whatever they type, and a teacher's app token can start a room.
     [Fact]
@@ -245,12 +270,13 @@ public class AppSignInTests
 
         private HubSocket(WebSocket socket) => _socket = socket;
 
-        public static async Task<HubSocket> ConnectAsync(WebApplicationFactory<Program> server, string? token)
+        public static async Task<HubSocket> ConnectAsync(WebApplicationFactory<Program> server, string? token, string? cookie = null)
         {
             var http = server.CreateClient();
             var negotiate = new HttpRequestMessage(HttpMethod.Post, "/hub/whiteboard/negotiate?negotiateVersion=1");
             if (token != null)
                 negotiate.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (cookie != null) negotiate.Headers.Add("Cookie", cookie);
             var negotiated = await http.SendAsync(negotiate);
             negotiated.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await negotiated.Content.ReadAsStringAsync());
@@ -259,6 +285,7 @@ public class AppSignInTests
             var client = server.Server.CreateWebSocketClient();
             if (token != null)
                 client.ConfigureRequest = request => request.Headers.Authorization = "Bearer " + token;
+            if (cookie != null) client.ConfigureRequest = request => request.Headers.Cookie = cookie;
             var socket = await client.ConnectAsync(
                 new Uri("ws://localhost/hub/whiteboard?id=" + Uri.EscapeDataString(connectionToken)), CancellationToken.None);
 
@@ -266,6 +293,18 @@ public class AppSignInTests
             await hub.SendAsync("{\"protocol\":\"json\",\"version\":1}");
             Assert.Equal("{}", await hub.ReceiveAsync());
             return hub;
+        }
+
+        public async Task AssertClosedAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var buffer = new byte[16384];
+            while (true)
+            {
+                var result = await _socket.ReceiveAsync(new ArraySegment<byte>(buffer), timeout.Token);
+                if (result.MessageType == WebSocketMessageType.Close) return;
+                if (Encoding.UTF8.GetString(buffer, 0, result.Count).Contains("\"type\":7")) return;
+            }
         }
 
         public async Task<JsonElement> InvokeAsync(string target, params object?[] arguments)
@@ -280,7 +319,7 @@ public class AppSignInTests
                     continue;
                 if (root.TryGetProperty("error", out var error))
                     throw new InvalidOperationException(error.GetString());
-                return root.GetProperty("result").Clone();
+                return root.TryGetProperty("result", out var value) ? value.Clone() : default;
             }
         }
 

@@ -95,6 +95,22 @@ export async function runSignInSuite({ serverPort, headed = false }) {
       await tile(teacher, 'Grace').waitFor({ timeout: 5000 });
     });
 
+    await step('Switching accounts in one browser keeps boards separate and signing out clears them', async () => {
+      const keys = () => ada.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('whitepad.studentSession.')));
+      const [first] = await keys();
+      if (!first) throw new Error('missing first session');
+      await ada.context().request.post(origin + '/auth/dev', { form: { name: 'Second Pupil' } });
+      await ada.reload();
+      await ada.locator('canvas.drawing-canvas').waitFor({ timeout: 10000 });
+      await tile(teacher, 'Second Pupil').waitFor({ timeout: 5000 });
+      if (!(await keys()).some(k => k !== first)) throw new Error('session key reused across accounts');
+      await ada.getByRole('button', { name: 'More', exact: true }).click();
+      await ada.getByRole('button', { name: 'Sign out' }).click();
+      await ada.waitForURL('**/teacher*');
+      if (await ada.evaluate(() => Object.keys(localStorage).some(k => /^whitepad\.(studentSession|board)\./.test(k))))
+        throw new Error('student data remained after sign-out');
+    });
+
     await step('Teacher signs out from the More menu', async () => {
       await teacher.getByRole('button', { name: 'More' }).click();
       await teacher.getByRole('menuitem', { name: /Sign out/ }).click();

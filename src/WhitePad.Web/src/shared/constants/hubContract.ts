@@ -20,6 +20,7 @@ export const HubMethods = {
   /** (roomId, question, pictureId, startFresh): startFresh is "Next question". */
   UpdateQuestion: 'UpdateQuestion',
   SetAnswered: 'SetAnswered',
+  GetBoardScope: 'GetBoardScope',
   Ping: 'Ping',
   NewJoinCode: 'NewJoinCode',
   SetInputMode: 'SetInputMode',

@@ -9,6 +9,7 @@ import JoinPage from './JoinPage';
 import DrawingPage from './DrawingPage';
 import { useStudentConnection } from './hooks/useStudentConnection';
 import ConnectionBanner from '../shared/components/ConnectionBanner';
+import { canSaveSession } from '../shared/sessionStorage';
 import { clearSavedBoard } from './boardStore';
 
 type StudentSession = {
@@ -35,8 +36,7 @@ type StoredStudentSession = {
 
 const storageKey = (roomId: string) => `whitepad.studentSession.${roomId}`;
 
-// Matched on the room only: the teacher may have made a new join code since,
-// and the session token alone is enough to resume.
+// Keys include the socket's account scope and room, independent of join code rotation.
 function readStoredSession(roomId: string): StoredStudentSession | null {
   try {
     const raw = window.localStorage.getItem(storageKey(roomId));
@@ -53,6 +53,7 @@ function readStoredSession(roomId: string): StoredStudentSession | null {
 
 function writeStoredSession(roomId: string, joinToken: string, studentSessionToken: string) {
   try {
+    if (!canSaveSession()) return;
     window.localStorage.setItem(storageKey(roomId), JSON.stringify({
       roomId,
       joinToken,
@@ -104,6 +105,8 @@ function StudentApp() {
   const isRestoringRef = useRef(false);
 
   const roomId = searchParams.get('roomId');
+  const scope = useRef<string | null>(null);
+  const [scopeError, setScopeError] = useState(false);
   const joinToken = searchParams.get('token');
   // The current join token: starts as the link's, and follows the server if the
   // teacher makes a new join code, so a later rejoin (and a refresh) still works.
@@ -130,7 +133,7 @@ function StudentApp() {
     }
     const token = currentJoinTokenRef.current;
     if (roomId && token) {
-      writeStoredSession(roomId, token, session.studentSessionToken);
+      writeStoredSession(`${scope.current}:${roomId}`, token, session.studentSessionToken);
     }
   }, [roomId]);
 
@@ -145,8 +148,8 @@ function StudentApp() {
     setInitialQuestion(null);
     setInitialPictureId(null);
     if (roomId) {
-      clearStoredSession(roomId);
-      clearSavedBoard(roomId); // Removed by the teacher: start again with a blank board.
+      clearStoredSession(`${scope.current}:${roomId}`);
+      clearSavedBoard(`${scope.current}:${roomId}`); // Removed by the teacher: start again with a blank board.
     }
   };
 
@@ -172,6 +175,11 @@ function StudentApp() {
 
     isRestoringRef.current = true;
     try {
+      if (await conn.invoke(HubMethods.GetBoardScope) !== scope.current) {
+        // Never replay in-memory ink to a different account after a drop.
+        window.location.reload();
+        return;
+      }
       const resumed: JoinRoomResponse = await conn.invoke(
         HubMethods.ResumeStudentSession,
         roomId,
@@ -188,7 +196,7 @@ function StudentApp() {
       if (!response.success || !response.studentId || !response.displayName || !response.studentSessionToken) {
         // Room expired or is full: nothing to restore, send them back to join.
         console.warn('Could not restore student session:', response.error);
-        clearStoredSession(roomId);
+        clearStoredSession(`${scope.current}:${roomId}`);
         studentSessionTokenRef.current = null;
         displayNameRef.current = null;
         setStudentId(null);
@@ -233,16 +241,15 @@ function StudentApp() {
   useEffect(() => {
     if (!roomId || !joinToken || !connection || studentId || hasAttemptedResume) return;
 
-    const stored = readStoredSession(roomId);
-    if (!stored) {
-      setHasAttemptedResume(true);
-      return;
-    }
-
     let isCancelled = false;
 
     const resume = async () => {
       try {
+        const account = await connection.invoke<string>(HubMethods.GetBoardScope);
+        if (isCancelled) return;
+        scope.current = account;
+        const stored = readStoredSession(`${account}:${roomId}`);
+        if (!stored) return;
         const response: JoinRoomResponse = await connection.invoke(
           HubMethods.ResumeStudentSession,
           roomId,
@@ -253,7 +260,7 @@ function StudentApp() {
         if (isCancelled) return;
 
         if (!response.success || !response.studentId || !response.displayName || !response.studentSessionToken) {
-          clearStoredSession(roomId);
+          clearStoredSession(`${scope.current}:${roomId}`);
           setHasAttemptedResume(true);
           return;
         }
@@ -270,8 +277,7 @@ function StudentApp() {
           joinToken: response.joinToken,
         });
       } catch (err) {
-        console.warn('Failed to resume student session:', err);
-        clearStoredSession(roomId);
+        if (!isCancelled) setScopeError(true);
       } finally {
         if (!isCancelled) {
           setHasAttemptedResume(true);
@@ -313,6 +319,10 @@ function StudentApp() {
     );
   }
 
+  if (scopeError) {
+    return <div className="join-container"><button onClick={() => window.location.reload()}>Reconnect</button></div>;
+  }
+
   if (!connection) {
     return <div className="join-container"><p>Connecting...</p></div>;
   }
@@ -335,7 +345,8 @@ function StudentApp() {
   return (
     <>
       <DrawingPage
-        roomId={roomId}
+        storageId={`${scope.current}:${roomId}`}
+        signedIn={scope.current !== 'anonymous'}
         studentId={studentId}
         displayName={displayName}
         connection={connection}

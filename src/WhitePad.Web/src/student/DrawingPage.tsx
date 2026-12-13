@@ -13,6 +13,7 @@ import { renderShape } from '../shared/utils/shapeRenderer';
 import { renderStroke } from '../shared/utils/strokeRenderer';
 import { debugLog } from '../shared/utils/debugLog';
 import { HubEvents, HubMethods } from '../shared/constants/hubContract';
+import { canSaveSession } from '../shared/sessionStorage';
 import Toolbar, { ToolType } from './Toolbar';
 import { CheckIcon, HandIcon, LockIcon, SpotlightIcon } from './icons';
 import { useStrokeHistory } from './hooks/useStrokeHistory';
@@ -31,7 +32,8 @@ import {
 } from './boardStore';
 
 interface DrawingPageProps {
-  roomId: string;
+  storageId: string;
+  signedIn: boolean;
   studentId: string;
   displayName: string;
   connection: HubConnection;
@@ -69,8 +71,8 @@ const INK_FADE_RESTORE_MS = 700;
 const TEXT_SEND_DELAY_MS = 300;
 
 /** The board kept in this browser for the room, ready to use as initial state. */
-function restoreSavedBoard(roomId: string, studentId: string, question: string | null) {
-  const saved = loadBoard(roomId);
+function restoreSavedBoard(storageId: string, studentId: string, question: string | null) {
+  const saved = loadBoard(storageId);
   const strokes = new Map<string, StoredStroke>();
   const shapes = new Map<string, Shape>();
   for (const stroke of saved?.strokes ?? []) {
@@ -102,7 +104,8 @@ function restoreSavedBoard(roomId: string, studentId: string, question: string |
 function DrawingPage({
   studentId,
   connection,
-  roomId,
+  storageId,
+  signedIn,
   initialIsLocked = false,
   initialPensDown = PENS_UP,
   initialSpotlight = null,
@@ -132,7 +135,7 @@ function DrawingPage({
   const fadeWhileDrawingRef = useLatest(prefs.fadeWhileDrawing);
 
   // The board saved in this browser, if any (a refresh or reopened tab).
-  const [restored] = useState(() => restoreSavedBoard(roomId, studentId, initialQuestion));
+  const [restored] = useState(() => restoreSavedBoard(storageId, studentId, initialQuestion));
 
   // Drawing state
   const [currentColor, setCurrentColor] = useState(restored.color);
@@ -298,8 +301,8 @@ function DrawingPage({
       text: textRef.current,
       boardAspect: boardAspectRef.current ?? undefined,
     };
-    saveBoard(roomId, board);
-  }, [roomId]); // Uses refs only
+    if (canSaveSession()) saveBoard(storageId, board);
+  }, [storageId]); // Uses refs only
 
   // Save shortly after anything on the board or toolbar changes.
   useEffect(() => {
@@ -329,13 +332,13 @@ function DrawingPage({
   useEffect(() => {
     const handleKicked = () => {
       boardDiscardedRef.current = true;
-      clearSavedBoard(roomId);
+      clearSavedBoard(storageId);
     };
     connection.on(HubEvents.Kicked, handleKicked);
     return () => {
       connection.off(HubEvents.Kicked, handleKicked);
     };
-  }, [connection, roomId]);
+  }, [connection, storageId]);
 
   // Redraw background canvas when background (or the teacher's picture) changes
   useEffect(() => {
@@ -1257,6 +1260,7 @@ function DrawingPage({
       className={`drawing-container ${isClassroomLocked ? 'drawing-locked' : ''} ${prefs.leftHanded ? 'left-handed' : ''}`}
     >
       <Toolbar
+        signedIn={signedIn}
         prefs={prefs}
         onPrefsChange={updatePrefs}
         currentColor={currentColor}

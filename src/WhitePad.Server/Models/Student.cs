@@ -2,6 +2,7 @@ namespace WhitePad.Server.Models;
 
 public class Student
 {
+    public string? AccountId { get; set; }
     public string StudentId { get; set; } = string.Empty;
     public string StudentSessionToken { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;

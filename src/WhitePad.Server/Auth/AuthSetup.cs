@@ -54,6 +54,30 @@ public static class AuthSetup
                 options.ForwardDefaultSelector = http => AppSignIn.SelectScheme(http, CookieScheme));
             builder.Services.Configure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = SelectorScheme);
             builder.Services.AddAuthorization();
+            builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieScheme, options =>
+            {
+                options.SlidingExpiration = false;
+                var signingIn = options.Events.OnSigningIn;
+                var validate = options.Events.OnValidatePrincipal;
+                options.Events.OnSigningIn = async context =>
+                {
+                    await signingIn(context);
+                    var sessions = context.HttpContext.RequestServices.GetRequiredService<SignInSessions>();
+                    var user = SignedInUser.From(context.Principal, settings)
+                        ?? throw new InvalidOperationException("Missing account identity.");
+                    sessions.Revoke(context.HttpContext.User.FindFirst(SignInSessions.Claim)?.Value);
+                    var expires = context.Properties.ExpiresUtc ?? DateTimeOffset.UtcNow.Add(options.ExpireTimeSpan);
+                    var id = sessions.Create("Browser", user, expires);
+                    ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(SignInSessions.Claim, id));
+                };
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    await validate(context);
+                    var sessions = context.HttpContext.RequestServices.GetRequiredService<SignInSessions>();
+                    if (!sessions.Active(context.Principal?.FindFirst(SignInSessions.Claim)?.Value))
+                        context.RejectPrincipal();
+                };
+            });
         }
         return settings;
     }
@@ -101,7 +125,7 @@ public static class AuthSetup
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             // A school day; signing in again is silent on school devices anyway.
             options.ExpireTimeSpan = TimeSpan.FromHours(12);
-            options.SlidingExpiration = true;
+            options.SlidingExpiration = false;
         });
 
         builder.Services.Configure<OpenIdConnectOptions>(OidcScheme, options =>
@@ -173,8 +197,10 @@ public static class AuthSetup
 
         // A form post (not a link) so nothing signs people out by prefetching it.
         // Entra also signs out of Microsoft, so a shared computer is left signed out.
-        app.MapPost("/auth/signout", async (HttpContext http, string? returnUrl) =>
+        app.MapPost("/auth/signout", async (HttpContext http, string? returnUrl, SignInSessions sessions) =>
         {
+            var cookie = await http.AuthenticateAsync(CookieScheme);
+            sessions.Revoke(cookie.Principal?.FindFirst(SignInSessions.Claim)?.Value);
             var target = SafeReturnUrl(returnUrl);
             if (settings.Mode == AuthMode.Entra)
                 return Results.SignOut(new AuthenticationProperties { RedirectUri = target }, [CookieScheme, OidcScheme]);

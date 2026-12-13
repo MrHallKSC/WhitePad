@@ -146,12 +146,12 @@ Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 (re)joins, the server sends `ResyncRequested` and every student replays their board;
 a resuming student replays too. Don't add server-side stroke storage casually: the
 resync design depends on students being the source of truth. The web student page
-also keeps its board in localStorage (`student/boardStore.ts`, one per room, a day at
+also keeps its board in localStorage (`student/boardStore.ts`, one per account and room, a day at
 most), so a refresh restores it before replaying.
 
 **Resume tokens**: students keep their session token (browser storage / iPad app) and
-call `ResumeStudentSession` after a drop or refresh (the session token alone proves who
-they are, so a new join code doesn't lock them out); a dropped student keeps their
+call `ResumeStudentSession` after a drop or refresh (signed-in students must also match
+the saved account ID, and a new join code doesn't lock them out); a dropped student keeps their
 place for `Room:StudentDisconnectGraceSeconds` (60s), then is removed (and rejoins
 automatically if they come back).
 
