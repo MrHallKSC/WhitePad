@@ -6,6 +6,21 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.9.0] - 2026-12-14
+
+- The eraser takes off whole strokes: touch any part of a line and all of it
+  goes, shapes too, here and on the teacher's tile. Undo puts back everything
+  one sweep took off, where it was; a palm that starts erasing before the
+  Pencil lands puts it all back. Tap the eraser in use for "Just where I rub"
+  (the old eraser, now a fixed 20 pt wide); the choice is kept on the iPad.
+  `Models/BoardHistory.swift`, `Models/EraserHitTest.swift` (same as the web app).
+- Pen size moves to the pen: tap the pen in use to choose it (also in the
+  Shapes panel). The colour button now has colours only. Demo scenes `pen` and
+  `eraser` for the CI screenshots.
+- The tools no longer fade while drawing (students didn't like it): they stay
+  on screen. The "Fade Tools While Drawing" switch is gone from More, and so
+  is the `inking` demo scene.
+
 ## [0.8.2] - 2026-12-14
 
 - Store new school sign-in tokens in Keychain with `WhenUnlockedThisDeviceOnly`

@@ -99,7 +99,7 @@ jobs:
             xcrun simctl io "$UDID" screenshot "$shots/$2-$1.png" > /dev/null
             echo "Saved $2-$1.png"
           }
-          for scene in board ink page shapes confidence question locked collapsed left-handed inking typing countdown pens-down spotlight picture timer join join-name; do
+          for scene in board ink pen eraser page shapes confidence question locked collapsed left-handed typing countdown pens-down spotlight picture timer join join-name; do
             shoot "$scene" light
           done
           shoot board dark

@@ -7,6 +7,22 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.25.0] - 2026-12-14
+
+- The eraser takes off whole strokes: touch any part of a line and all of
+  it goes (a letter written in one go, a box drawn without lifting the pen),
+  shapes too, on the student's screen and the teacher's tile. Undo puts back
+  everything one sweep took off, where it was. Tap the eraser in use to switch
+  to "Just where I rub" (the old eraser, now a fixed 20 px wide). Students'
+  choice is kept in the browser (`drawingPrefs`). Web: `student/boardHistory.ts`
+  (undo steps that can be erases, saved with the board), `student/eraserHitTest.ts`.
+  No new hub messages: an erased stroke is sent as `UndoStroke`, whose limit
+  rises to 600 a minute.
+- Pen size moves to the pen: tap the pen in use to choose it (also in the
+  Shapes panel). The colour button now has colours only.
+- The tools no longer fade while drawing (students didn't like it): they stay
+  on screen. The "Fade tools while drawing" switch is gone from More.
+
 ## [0.24.0] - 2026-12-14
 
 - Run the Docker runtime image as the built-in non-root ASP.NET user

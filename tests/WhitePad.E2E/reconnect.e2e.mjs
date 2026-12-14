@@ -630,6 +630,51 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Bob\'s tile shows a wide board again', async () => isMargin(await tilePixel(0.5, 0.01)));
     });
 
+    await step('Eraser takes off whole strokes (undo puts them back); pen size is on the pen button', async () => {
+      const ink = () => inkOnTile(teacher, 'Bob');
+      const near = (value, target) => Math.abs(value - target) <= target * 0.25;
+      await waitFor('Bob\'s board starts empty', async () => (await ink()) === 0);
+
+      await drawStroke(bob);
+      await waitFor('Bob\'s first stroke', async () => (await ink()) > 0);
+      const one = await ink();
+      await drawStroke(bob);
+      await waitFor('Bob\'s second stroke', async () => (await ink()) > one * 1.5);
+      const two = await ink();
+
+      // A short rub across the second stroke, between its points, takes all of it off.
+      await bob.getByRole('button', { name: 'Eraser', exact: true }).click();
+      const box = await bob.locator('canvas.drawing-canvas').boundingBox();
+      const y = box.y + box.height * (0.25 + 0.08 * ((strokeRow - 1) % 8));
+      await bob.mouse.move(box.x + box.width * 0.51, y - 20);
+      await bob.mouse.down();
+      await bob.mouse.move(box.x + box.width * 0.51, y + 20, { steps: 4 });
+      await bob.mouse.up();
+      await waitFor('the second stroke comes off Bob\'s tile', async () => near(await ink(), one));
+
+      await bob.getByRole('button', { name: 'Undo', exact: true }).click();
+      await waitFor('undo puts it back', async () => near(await ink(), two));
+      await bob.getByRole('button', { name: 'Redo', exact: true }).click();
+      await waitFor('redo takes it off again', async () => near(await ink(), one));
+
+      // Tapping the pen in use opens its sizes; the colour button has colours only.
+      await bob.getByRole('button', { name: 'Pen', exact: true }).click();
+      await bob.getByRole('button', { name: 'Pen size', exact: true }).click();
+      await bob.getByRole('dialog', { name: 'Pen size' }).getByRole('button', { name: 'Extra thick' }).click();
+      await bob.keyboard.press('Escape');
+      await bob.getByRole('button', { name: /^Colour: / }).click();
+      if (await bob.getByRole('dialog', { name: 'Colour' }).getByRole('group', { name: 'Size' }).count() !== 0) {
+        throw new Error('The colour panel should not have sizes');
+      }
+      await bob.keyboard.press('Escape');
+      await drawStroke(bob);
+      await waitFor('an extra thick stroke', async () => (await ink()) > one * 3);
+
+      teacher.once('dialog', dialog => dialog.accept());
+      await tileMenu(teacher, 'Bob', 'Clear board');
+      await waitFor('Bob\'s board cleared', async () => (await ink()) === 0);
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {

@@ -10,8 +10,12 @@ import UIKit
 enum DemoScene: String, CaseIterable, Sendable {
     /// Tools at rest.
     case board
-    /// Colour and size panel open.
+    /// Colour panel open.
     case ink
+    /// Pen size panel open (tap the pen in use).
+    case pen
+    /// Eraser options open (tap the eraser in use).
+    case eraser
     /// Page panel open (paper style and colour).
     case page
     /// Shapes panel open.
@@ -26,8 +30,6 @@ enum DemoScene: String, CaseIterable, Sendable {
     case collapsed
     /// Tools on the right.
     case leftHanded = "left-handed"
-    /// Pen on the page: tools faded.
-    case inking
     /// Typing the answer instead of drawing.
     case typing
     /// The teacher pressed Pens down with the countdown on.

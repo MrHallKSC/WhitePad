@@ -72,6 +72,11 @@ const SHAPE_OPTIONS: Array<{ tool: ToolType; Icon: IconComponent; label: string 
   { tool: 'axesCross', Icon: AxesCrossIcon, label: 'Axes (cross)' },
 ];
 
+const ERASER_OPTIONS: Array<{ wholeStrokes: boolean; label: string; hint: string }> = [
+  { wholeStrokes: true, label: 'Whole strokes', hint: 'Touch a line to remove all of it' },
+  { wholeStrokes: false, label: 'Just where I rub', hint: 'Rub out part of a line' },
+];
+
 const BACKGROUND_OPTIONS: Array<{ value: BackgroundType; Icon: IconComponent; label: string }> = [
   { value: 'none', Icon: BgNoneIcon, label: 'Plain' },
   { value: 'dotted', Icon: BgDottedIcon, label: 'Dots' },
@@ -93,7 +98,7 @@ const CONFIDENCE_COLORS: Record<ConfidenceLevel, string> = {
   green: '#22C55E',
 };
 
-type Panel = 'shapes' | 'ink' | 'page' | 'confidence' | 'more';
+type Panel = 'pen' | 'eraser' | 'shapes' | 'ink' | 'page' | 'confidence' | 'more';
 
 const isShapeTool = (tool: ToolType) => SHAPE_OPTIONS.some(option => option.tool === tool);
 
@@ -183,6 +188,32 @@ function Toolbar({
     onToolChange(tool);
     closePanel();
   };
+  // The pen and eraser: a tap picks the tool; a tap on the tool in use opens
+  // its options (the pen's size, the eraser's kind).
+  const toolButton = (tool: 'pen' | 'eraser') => ({
+    'aria-expanded': !typing && currentTool === tool ? openPanel?.panel === tool : undefined,
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (!typing && currentTool === tool) togglePanel(tool, e.currentTarget);
+      else pickTool(tool);
+    },
+  });
+  const sizeRow = (
+    <div className="wp-size-row" role="group" aria-label="Size">
+      {THICKNESSES.map(({ value, label }) => (
+        <button
+          type="button"
+          key={value}
+          className={`wp-size-btn ${currentThickness === value ? 'active' : ''}`}
+          onClick={() => onThicknessChange(value)}
+          aria-label={label}
+          aria-pressed={currentThickness === value}
+          title={label}
+        >
+          <span className="wp-size-dot" style={{ width: value * 2, height: value * 2, backgroundColor: currentColor }} />
+        </button>
+      ))}
+    </div>
+  );
 
   const confidenceLabel = CONFIDENCE_OPTIONS.find(option => option.value === currentConfidence)?.label ?? 'Not set';
 
@@ -206,12 +237,20 @@ function Toolbar({
           </button>
         ) : (
           <nav className="wp-glass wp-rail" aria-label="Drawing tools">
-            <RailButton label="Pen" pressed={!typing && currentTool === 'pen'} onClick={() => pickTool('pen')}>
+            <RailButton
+              label={!typing && currentTool === 'pen' ? 'Pen size' : 'Pen'}
+              pressed={!typing && currentTool === 'pen'}
+              {...toolButton('pen')}
+            >
               <PenIcon size={22} />
             </RailButton>
             {!typing && (
               <>
-                <RailButton label="Eraser" pressed={currentTool === 'eraser'} onClick={() => pickTool('eraser')}>
+                <RailButton
+                  label={currentTool === 'eraser' ? 'Eraser options' : 'Eraser'}
+                  pressed={currentTool === 'eraser'}
+                  {...toolButton('eraser')}
+                >
                   <EraserIcon size={22} />
                 </RailButton>
                 <RailButton
@@ -235,11 +274,8 @@ function Toolbar({
 
             {!typing && (
               <>
-                <RailButton label={`Colour and size: ${ink?.name ?? 'custom'}`} {...panelTrigger('ink')}>
-                  <span
-                    className="wp-ink-preview"
-                    style={{ backgroundColor: currentColor, width: 12 + currentThickness * 1.2, height: 12 + currentThickness * 1.2 }}
-                  />
+                <RailButton label={`Colour: ${ink?.name ?? 'custom'}`} {...panelTrigger('ink')}>
+                  <span className="wp-ink-preview" style={{ backgroundColor: currentColor, width: 22, height: 22 }} />
                 </RailButton>
 
                 <span className="wp-rail-divider" aria-hidden="true" />
@@ -282,11 +318,41 @@ function Toolbar({
                 </button>
               ))}
             </div>
+            <h3 className="wp-panel-label">Size</h3>
+            {sizeRow}
+          </Popover>
+        )}
+
+        {openPanel?.panel === 'pen' && (
+          <Popover label="Pen size" top={openPanel.top} className="wp-ink-panel">
+            <h3 className="wp-panel-label">Pen size</h3>
+            {sizeRow}
+          </Popover>
+        )}
+
+        {openPanel?.panel === 'eraser' && (
+          <Popover label="Eraser" top={openPanel.top} className="wp-eraser-panel">
+            <h3 className="wp-panel-label">Eraser</h3>
+            {ERASER_OPTIONS.map(({ wholeStrokes, label, hint }) => (
+              <button
+                type="button"
+                key={label}
+                className={`wp-menu-row ${prefs.eraseWholeStrokes === wholeStrokes ? 'active' : ''}`}
+                aria-pressed={prefs.eraseWholeStrokes === wholeStrokes}
+                onClick={() => { onPrefsChange({ eraseWholeStrokes: wholeStrokes }); closePanel(); }}
+              >
+                <span className="wp-menu-text">
+                  {label}
+                  <span className="wp-menu-hint">{hint}</span>
+                </span>
+                {prefs.eraseWholeStrokes === wholeStrokes && <CheckIcon size={16} />}
+              </button>
+            ))}
           </Popover>
         )}
 
         {openPanel?.panel === 'ink' && (
-          <Popover label="Colour and size" top={openPanel.top} className="wp-ink-panel">
+          <Popover label="Colour" top={openPanel.top} className="wp-ink-panel">
             <h3 className="wp-panel-label">Colour</h3>
             <div className="wp-swatch-row" role="group" aria-label="Colour">
               {INK_COLORS.map(({ name, hex }) => (
@@ -300,22 +366,6 @@ function Toolbar({
                   aria-label={name}
                   aria-pressed={currentColor === hex}
                 />
-              ))}
-            </div>
-            <h3 className="wp-panel-label">Size</h3>
-            <div className="wp-size-row" role="group" aria-label="Size">
-              {THICKNESSES.map(({ value, label }) => (
-                <button
-                  type="button"
-                  key={value}
-                  className={`wp-size-btn ${currentThickness === value ? 'active' : ''}`}
-                  onClick={() => onThicknessChange(value)}
-                  aria-label={label}
-                  aria-pressed={currentThickness === value}
-                  title={label}
-                >
-                  <span className="wp-size-dot" style={{ width: value * 2, height: value * 2, backgroundColor: currentColor }} />
-                </button>
               ))}
             </div>
           </Popover>
@@ -416,11 +466,6 @@ function Toolbar({
               hint="Tools on the right"
               checked={prefs.leftHanded}
               onChange={value => onPrefsChange({ leftHanded: value })}
-            />
-            <Toggle
-              label="Fade tools while drawing"
-              checked={prefs.fadeWhileDrawing}
-              onChange={value => onPrefsChange({ fadeWhileDrawing: value })}
             />
             {signedIn && <button type="button" className="wp-menu-row" onClick={() => signOut()}>Sign out</button>}
             <p className="wp-panel-version">WhitePad {formatVersion()}</p>
