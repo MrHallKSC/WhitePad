@@ -675,6 +675,31 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       await waitFor('Bob\'s board cleared', async () => (await ink()) === 0);
     });
 
+    await step('Student downloads an image of the board; the bin on the tool rail clears it after asking', async () => {
+      const ink = () => inkOnTile(teacher, 'Bob');
+      await drawStroke(bob);
+      await waitFor('Bob draws', async () => (await ink()) > 0);
+
+      await bob.getByRole('button', { name: 'More', exact: true }).click();
+      const [download] = await Promise.all([
+        bob.waitForEvent('download'),
+        bob.getByRole('button', { name: 'Download image' }).click(),
+      ]);
+      if (!/^Bob \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.png$/.test(download.suggestedFilename())) {
+        throw new Error(`Unexpected file name ${download.suggestedFilename()}`);
+      }
+      const bytes = await readFile(await download.path());
+      if (bytes.length < 1000 || bytes.readUInt32BE(0) !== 0x89504e47) throw new Error('The download is not a PNG image');
+
+      // Cancel keeps the board; Clear wipes it here and on the tile.
+      await bob.getByRole('button', { name: 'Clear board', exact: true }).click();
+      await bob.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+      if ((await ink()) === 0) throw new Error('Cancel should keep the board');
+      await bob.getByRole('button', { name: 'Clear board', exact: true }).click();
+      await bob.getByRole('alertdialog').getByRole('button', { name: 'Clear', exact: true }).click();
+      await waitFor('Bob\'s board cleared from the rail', async () => (await ink()) === 0);
+    });
+
     // ---- server restart (e.g. a container update) keeps the lesson going ----
     // (Skipped on Windows, where a process can't be asked to stop gracefully.)
     if (restartServer) await step('Server restart: rooms come back, students resume with their boards and lock state', async () => {

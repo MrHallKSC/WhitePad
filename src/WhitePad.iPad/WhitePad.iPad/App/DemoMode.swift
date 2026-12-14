@@ -16,6 +16,8 @@ enum DemoScene: String, CaseIterable, Sendable {
     case pen
     /// Eraser options open (tap the eraser in use).
     case eraser
+    /// Clear board asks first (the bin on the tool rail).
+    case clear
     /// Page panel open (paper style and colour).
     case page
     /// Shapes panel open.

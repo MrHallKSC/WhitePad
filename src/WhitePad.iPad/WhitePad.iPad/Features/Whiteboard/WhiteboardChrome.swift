@@ -86,6 +86,10 @@ struct ToolRail: View {
     var onInputModeChange: (InputMode) -> Void = { _ in }
     let onUndo: () -> Void
     let onRedo: () -> Void
+    /// Something to clear (the drawing, or the typed answer when typing).
+    var canClear = false
+    /// Asks first (the confirmation is NativeWhiteboardView's), so a stray tap doesn't wipe the answer.
+    var onClear: () -> Void = {}
     let onCollapse: () -> Void
 
     private var popoverEdge: Edge { leftHanded ? .trailing : .leading }
@@ -117,9 +121,12 @@ struct ToolRail: View {
                     RailButton(label: "Redo", systemImage: "arrow.uturn.forward", action: onRedo)
                         .disabled(!canRedo)
                 }
-
-                railDivider
             }
+
+            RailButton(label: isTyping ? "Clear typing" : "Clear board", systemImage: "trash", action: onClear)
+                .disabled(!canClear)
+
+            railDivider
 
             pageButton
 

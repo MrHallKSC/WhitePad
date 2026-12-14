@@ -22,6 +22,8 @@ struct NativeWhiteboardView: View {
     @State private var resolvedPicture: (id: String, picture: ResolvedBoardPicture)?
     @State private var openPanel: ChromePanel?
     @State private var isClearConfirmationVisible = false
+    /// What happened when the student saved a picture of the board (More).
+    @State private var imageSaveOutcome: BoardImageSaver.Outcome?
     @FocusState private var isAnswerFocused: Bool
 
     // Kept on this iPad across rooms.
@@ -31,6 +33,7 @@ struct NativeWhiteboardView: View {
     @AppStorage("whitepad.eraseWholeStrokes") private var eraseWholeStrokes = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         ZStack {
@@ -177,6 +180,11 @@ struct NativeWhiteboardView: View {
                         },
                         onUndo: undoLastItem,
                         onRedo: redoLastItem,
+                        canClear: isTyping ? !session.text.isEmpty : !history.order.isEmpty,
+                        onClear: {
+                            openPanel = nil
+                            isClearConfirmationVisible = true
+                        },
                         onCollapse: {
                             openPanel = nil
                             railCollapsed = true
@@ -211,6 +219,17 @@ struct NativeWhiteboardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .alert(
+            imageSaveAlertTitle,
+            isPresented: Binding(
+                get: { imageSaveOutcome != nil },
+                set: { if !$0 { imageSaveOutcome = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(imageSaveAlertMessage)
+        }
     }
 
     private var confidenceButton: some View {
@@ -253,12 +272,11 @@ struct NativeWhiteboardView: View {
 
     private var moreMenuButton: some View {
         Menu {
-            Button(role: .destructive) {
-                isClearConfirmationVisible = true
+            Button {
+                Task { await saveBoardImage() }
             } label: {
-                Label(isTyping ? "Clear Typing" : "Clear Board", systemImage: "trash")
+                Label("Save Image to Photos", systemImage: "square.and.arrow.down")
             }
-            .disabled(session.isInputBlocked || (isTyping ? session.text.isEmpty : history.order.isEmpty))
 
             Section {
                 Toggle(isOn: $leftHanded) {
@@ -419,6 +437,7 @@ struct NativeWhiteboardView: View {
             switch scene {
             case .ink: openPanel = .ink
             case .pen: openPanel = .pen
+            case .clear: isClearConfirmationVisible = true
             case .eraser:
                 currentTool = .eraser
                 openPanel = .eraser
@@ -460,13 +479,54 @@ struct NativeWhiteboardView: View {
         }
     }
 
-    private var canvas: some View {
-        let activePicture: ResolvedBoardPicture? = if let picture = session.picture {
-            resolvedPicture?.id == picture.id ? resolvedPicture?.picture : BoardPictureImages.shared.resolve(picture)
-        } else {
-            nil
+    /// The teacher's picture behind the board, once it has loaded.
+    private var activePicture: ResolvedBoardPicture? {
+        guard let picture = session.picture else { return nil }
+        return resolvedPicture?.id == picture.id ? resolvedPicture?.picture : BoardPictureImages.shared.resolve(picture)
+    }
+
+    /// Saves a picture of the board (or the typed answer) to Photos.
+    private func saveBoardImage() async {
+        let size = surface.boardSize
+        guard size.width > 0, size.height > 0 else {
+            imageSaveOutcome = .failed
+            return
         }
-        return WhiteboardCanvasLayer(
+        let png = isTyping
+            ? BoardImageSaver.renderTypedAnswer(session.text, size: size, scale: displayScale, paperColor: currentPaperColor)
+            : BoardImageSaver.renderBoard(
+                size: size,
+                scale: displayScale,
+                background: currentBackground,
+                paperColor: currentPaperColor,
+                picture: activePicture,
+                ink: surface.committedImage(size: size, scale: displayScale, drawOrder: history.order)
+            )
+        guard let png else {
+            imageSaveOutcome = .failed
+            return
+        }
+        imageSaveOutcome = await BoardImageSaver.save(png: png)
+    }
+
+    private var imageSaveAlertTitle: String {
+        switch imageSaveOutcome {
+        case .saved: return "Saved to Photos"
+        case .notAllowed: return "WhitePad can't save to Photos"
+        default: return "The picture wasn't saved"
+        }
+    }
+
+    private var imageSaveAlertMessage: String {
+        switch imageSaveOutcome {
+        case .saved: return "A picture of your board is in your photo library."
+        case .notAllowed: return "Turn on Photos for WhitePad in Settings > Privacy & Security > Photos, or ask your teacher."
+        default: return "Please try again."
+        }
+    }
+
+    private var canvas: some View {
+        WhiteboardCanvasLayer(
             surface: surface,
             background: currentBackground,
             paperColor: currentPaperColor,
@@ -994,6 +1054,9 @@ private final class LiveBoardSurfaceState: ObservableObject {
     private var cachedScale: CGFloat = 0
     private var cachedContext: CGContext?
     private var cachedImage: CGImage?
+
+    /// The board's size on screen, in points, when it was last drawn.
+    var boardSize: CGSize { cachedSize }
 
     func notifyLiveChange() {
         drawTick &+= 1

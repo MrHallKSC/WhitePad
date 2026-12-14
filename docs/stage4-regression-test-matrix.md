@@ -214,6 +214,16 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 6. Sizes are under the pen (and in Shapes), not in Colour; picking a colour while erasing goes back to the pen.
 7. The tile keeps up and the student isn't disconnected (no rate-limit errors).
 
+### R1-13 Clear Bin and Saving a Board Image (web and iPad app)
+- Steps:
+1. Draw, then tap the bin on the tool rail; Cancel; tap it again and Clear. Switch to typing, type, and use the bin again.
+2. Draw on a board with the teacher's picture behind it; More > Download image (Safari) / Save Image to Photos (app). The first time in the app, allow adding photos; try once with it turned off in Settings.
+3. Repeat while locked and with Pens down.
+- Expected:
+1. Nothing is cleared until Clear is pressed; then the board (or typing) clears here and on the teacher's tile.
+2. Safari downloads a PNG named after the student and time; the app says "Saved to Photos" and the picture is in Photos, looking like the screen (paper, picture, ink). With Photos off, the app explains how to turn it on; managed iPads may need the school to allow it.
+3. The bin is unavailable; saving the image still works.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

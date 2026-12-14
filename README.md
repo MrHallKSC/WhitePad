@@ -9,7 +9,7 @@ controls the lesson.
 
 ## Current Status
 
-**Server and web 0.25.0** and **iPad app 0.9.0** are in the repository.
+**Server and web 0.26.0** and **iPad app 0.10.0** are in the repository.
 Server and web **0.22.0** are live on Unraid through Cloudflare (staff code
 required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
 verified on 13 December 2026). Physical iPad testing, school IIS deployment
@@ -67,7 +67,8 @@ Deployment and housekeeping
 - Eraser takes off whole strokes and shapes (or, if chosen, just where it rubs); undo puts them back
 - 12 colours, 5 thicknesses (tap the pen in use), Apple Pencil pressure
 - Backgrounds: none, dotted, lined, square grid; eight paper colours (white, buff and visual-stress tints)
-- Undo/redo (Ctrl+Z/Y), clear board (student and teacher, individual or all)
+- Undo/redo (Ctrl+Z/Y), clear board (bin on the student's tool rail, asks first; teacher, individual or all)
+- Students save a picture of their own board (web download; iPad app saves to Photos)
 - Confidence traffic lights; the teacher sees counts and can show only one level
 - Download a student's board as a PNG, or every board as a zip, named after the student and the time
 - Classroom lock, kick, per-student clear

@@ -17,7 +17,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 
 ## Current status (14 December 2026)
 
-Server and web **0.25.0** and native iPad **0.9.0** are in the repository
+Server and web **0.26.0** and native iPad **0.10.0** are in the repository
 (server/web **0.22.0** is live on Unraid through Cloudflare with a staff code
 and typed student names). Real iPad testing and school deployment are pending.
 
@@ -137,6 +137,10 @@ teacher clear controls). Stage 4 has shipped:
   the web saves the steps with the board); the teacher's copy is resent, or replayed when
   a later rub-out would otherwise be lost. Tap the pen in use for its size (also in Shapes);
   the colour button has colours only
+- Clear board on the tool rail and board images (server 0.26.0, iPad app 0.10.0): a bin
+  under Undo/Redo, asking first. More > Download image (web: PNG of the background and
+  ink canvases, or the typed answer) / Save Image to Photos (iPad: `BoardImageSaver.swift`,
+  add-only photo permission)
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; rest of Stage 5 (rename tiles).

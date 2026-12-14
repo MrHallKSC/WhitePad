@@ -33,6 +33,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>WhitePad saves pictures of your board to your photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>WhitePad connects to the classroom server on the local network.</string>
 	<key>UILaunchScreen</key>
