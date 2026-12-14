@@ -6,22 +6,33 @@ Build a web-based system that replaces physical mini whiteboards with stylus inp
 
 **Primary goal**: Deliver a working MVP you can test at home (server on one machine, iPads on home Wi-Fi), then deploy on-prem on a school IIS-hosted server for in-school use.
 
-## 1.5 Current Delivery Snapshot (February 10, 2026)
-- Stage 0 to Stage 3 are complete.
-- Stage 4 is in progress (cross-device iPad hardening and regression testing).
-- Recently completed Stage 4 hardening:
-  - waiting room two-state flow (toggle, unlock, explicit student join)
-  - classroom lock behavior (read-only overlay instead of waiting-room redirect)
-  - iPad single-pointer/palm rejection improvements
-  - iOS toolbar picker layering fix
-  - regression matrix and first frontend unit tests for waiting-room/lock state transitions
+## 1.5 Current delivery snapshot (14 December 2026)
+
+- **Repository & Unraid test site** — server and web **0.23.0** and native
+  iPad **0.8.1** are in the repository (adding rendering, 120Hz iPad drawing,
+  and server hardening/scaling improvements). Server and web 0.22.0 are live
+  on Unraid through Cloudflare with HTTPS, staff code and SignalR WebSocket
+  round trips verified.
+- **Student clients** — Safari and native iPad app 0.8.1 support drawing,
+  typing, board rotation and reconnects. Physical iPad testing is pending.
+- **Classroom controls** — QR joins go straight to the board. Pens down,
+  Show to class and questions with pictures have shipped. Tile renaming is pending.
+- **Scale** — the [ten-class simulation](../tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes)
+  passed with 290 connections. The school network and full-lesson tests remain open.
+- **School** — the IIS kit and Entra integration are built. IT still needs
+  to register the app, deploy it and verify sign-in on managed devices.
+  Class lists and timetable integration are planned for Stage 11.
+
+The stage descriptions and feature specifications include original design
+goals. Use this snapshot for
+release status and the [deployment guide](DEPLOY-IIS.md) for installation.
 
 ---
 
 ## 2. Target Users and Devices
 
 ### Students
-- **Device**: School iPad (Safari)
+- **Device**: School iPad (Safari or native app)
 - **Input**: Apple Pencil (stylus) + single-finger touch
 - **Access**: Join via QR code and URL
 - **OS**: iPadOS 18 (excellent Pointer Events support, pressure sensitivity)
@@ -29,7 +40,7 @@ Build a web-based system that replaces physical mini whiteboards with stylus inp
 ### Teachers
 - **Device**: Windows desktop/laptop (Chrome/Edge)
 - **Optional**: iPad teacher use later (same web UI)
-- **Use case**: Run "rooms" for classes, see live work, and control flow (waiting room, lock/unlock, clear, kick)
+- **Use case**: Run "rooms" for classes, see live work, and control flow (lock/unlock, clear, kick, Show to class)
 
 ---
 
@@ -39,12 +50,11 @@ Build a web-based system that replaces physical mini whiteboards with stylus inp
 - **Scale target**: 10 simultaneous rooms (not necessarily at full activity all the time)
 - **Network**: School Wi-Fi likely has client isolation (students cannot directly access teacher devices or other student devices)
 - **Data**: Keep on the school network for production
-- **Authentication**:
-  - MVP: Anonymous join (no account)
-  - Later: Microsoft school accounts (Entra ID / M365 login)
-- **Hosting**:
-  - **Local demo and MVP testing** (Stages 1-6): Run server locally on Windows machine using Kestrel standalone (.exe)
-  - **Production** (Stage 8+): Deploy to on-prem Windows Server behind IIS reverse proxy
+- **Authentication** — the Standalone test site uses staff codes and typed names.
+  The School profile requires Microsoft Entra sign-in for teachers and pupils.
+- **Hosting** — local Kestrel for development, Docker on Unraid for home
+  testing and IIS in-process hosting for the school deployment.
+
 - **Development approach**: Local-first, validate with home iPads, then deploy to school infrastructure
 
 ---
@@ -53,7 +63,7 @@ Build a web-based system that replaces physical mini whiteboards with stylus inp
 
 ### Required Software
 - **Visual Studio 2022** (Community Edition) OR **Visual Studio Code**
-- **.NET 8 SDK** (LTS version)
+- **.NET 10 SDK** (LTS version)
 - **Node.js 20+** (for React frontend build tooling)
 - **Git** (version control)
 
@@ -62,24 +72,9 @@ Build a web-based system that replaces physical mini whiteboards with stylus inp
 # Trust the .NET development certificate
 dotnet dev-certs https --trust
 ```
-This creates a certificate for `localhost`. For iPad testing, iPads will see a "Not Secure" warning when connecting to your PC's local IP - students will need to manually accept the certificate warning once.
-
-### Network Configuration for iPad Testing (Stage 4)
-1. Ensure **Windows Firewall** allows inbound connections on port 5001
-2. Find your PC's local IP address: `ipconfig` (look for IPv4, e.g., 192.168.1.x)
-3. iPads must be on the **same Wi-Fi network** as your development PC
-4. Update Kestrel configuration to bind to all network interfaces:
-```json
-{
-  "Kestrel": {
-    "Endpoints": {
-      "Https": {
-        "Url": "https://0.0.0.0:5001"
-      }
-    }
-  }
-}
-```
+Use the localhost certificate for development. For iPad testing, use the
+trusted HTTPS test site or an approved school origin. The iPad app checks
+both pasted links and app links against its configured server list.
 
 ---
 
@@ -101,7 +96,7 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
 3. **Realtime Server (on-prem / local)**
    - Manages rooms, presence, commands
    - Relays student stroke/text events to teacher dashboard
-   - Maintains current "board state" in memory (MVP)
+   - Keeps room metadata and uploaded pictures. Students retain and replay ink and text.
    - Provides basic APIs for room creation and session management
 
 ### Networking Implications (Client Isolation)
@@ -115,31 +110,29 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
 ## 4.5. Technology Stack
 
 ### Backend
-- **ASP.NET Core 8.0** (LTS version, cross-platform)
+- **ASP.NET Core 10** (LTS version, cross-platform)
 - **SignalR** for WebSocket/long-polling realtime communication
   - Native IIS integration
   - Built-in reconnection handling
   - Automatic transport fallback (WebSocket → SSE → Long Polling)
   - Excellent for room/group management
-- **In-memory state** for MVP (Dictionary<roomId, Room>)
-  - Future: Redis or SQL Server for multi-server or persistence
+- **Room state** in a concurrent dictionary with file-backed persistence across restarts
 
 ### Frontend
 - **React 18** with **TypeScript** (type safety for complex state management)
 - **Vite** for fast development and optimized production builds
-- **Perfect Freehand** library for smooth, pressure-sensitive Apple Pencil strokes
+- Matching pressure-sensitive stroke geometry in TypeScript and Swift
 - **@microsoft/signalr** client library (official SignalR JavaScript client)
 - **qrcode.react** for QR code generation
 
 ### Deployment
-- **Stages 1-6**: Kestrel standalone (self-contained .exe on Windows dev PC) - includes feature-complete local demo
-- **Stage 7**: Package for IIS deployment
-- **Stage 8+**: Behind IIS reverse proxy (production school server)
+- Unraid runs the Standalone Docker image through Cloudflare Tunnel.
+- The School profile uses a single IIS worker process. See [Deploying WhitePad on IIS](DEPLOY-IIS.md).
 
 ### Development Tools
 - **Visual Studio 2022** or **VS Code** with C# extension
 - **Node.js 20+** for frontend tooling (Vite, npm)
-- **.NET 8 SDK**
+- **.NET 10 SDK**
 - **Browser DevTools** (Chrome/Edge for debugging, Safari Web Inspector for iPad debugging)
 
 ---
@@ -150,7 +143,7 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
 - `roomId` (unique identifier, GUID)
 - `teacherSessionId` (server-side identity for the teacher connection)
 - `joinToken` (short-lived token embedded in QR code, regeneratable)
-- `createdAt`, `expiresAt` (auto-expire after 4 hours of inactivity)
+- `createdAt`, `lastActivityAt` (default expiry after 12 hours of inactivity)
 - `roomSettings`
   - `isLocked` (bool)
   - `isFrozen` (bool)
@@ -158,10 +151,10 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
 
 ### Student Participant
 - `studentId` (server-generated GUID, stable for the session)
-- `displayName` (auto-generated: "Student 1", "Student 2", etc.; teacher can rename)
+- `displayName` (account name when signed in, otherwise typed or generated)
 - `connectedAt`, `lastSeenAt`
 - `inputMode` ("draw" or "type")
-- `boardState` (current strokes OR text content)
+- `boardAspect` (width divided by height). The device holds strokes and text.
 
 ### Stroke Event (Vector-Based)
 - A stroke is a series of points between "pen down" and "pen up"
@@ -169,15 +162,11 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
   - `x`, `y` coordinates (**normalized 0-1** for screen independence)
   - `pressure` (0-1, from Apple Pencil)
   - `timestamp` (optional, for interpolation)
-- Events:
-  - `StrokeStart`
-  - `StrokePoints` (batched, sent every 50ms)
-  - `StrokeEnd`
+- Clients send `SendStrokeBatch` about every 50 ms and mark the final batch complete.
 
 ### Text Event
-- `TextUpdate` (debounced every 500ms while typing)
-  - `studentId`
-  - `text` (current text content)
+- `SendText` carries the current answer after a 300 ms typing pause.
+  The teacher receives `ReceiveText` with the student ID and text.
 
 ### Board Commands (Teacher → Students)
 - `lock`/`unlock` writing (disables both drawing and typing)
@@ -198,20 +187,24 @@ This creates a certificate for `localhost`. For iPad testing, iPads will see a "
 - Stroke streaming uses **batching** (50ms windows) and **rate limiting** to avoid Wi-Fi spikes
 
 ### Reliability
-- Automatic reconnect if a student iPad drops briefly (up to 5 attempts, exponential backoff)
-- Teacher dashboard can request a "state sync" after reconnect
-- Server-side stroke validation (drop invalid points, enforce rate limits)
+- Students retry after a Wi-Fi drop and replay their work after reconnecting.
+- Teachers receive a board replay on refresh. Opening a replacement dashboard ends the previous connection.
 
-### Privacy and Retention
-- **MVP**: No stored personal data; optional display names only
-- **Production**: Keep data on school servers; default retention is "none" unless export/storage is later enabled
-- Room data deleted when room expires (4 hours inactivity) or teacher manually ends room
+### Privacy and retention
+- Saved rooms contain names, tokens, account IDs where applicable, questions
+  and classroom settings. The server also stores board pictures and sign-in
+  records. Restrict access to the data directory.
+- Rooms expire after 12 hours of inactivity by default. Browser boards are
+  scoped to the account and room and retained for up to a day.
+- School IT still needs to agree retention and backup policy before the pilot.
 
 ### Security
-- Join tokens expire and can be rotated by teacher
-- Teacher session protected by teacher access key or authentication (Stage 10+)
-- All traffic over HTTPS in production
-- Rate limiting: Max 100 messages/sec per student (prevents abuse)
+- Teachers can rotate the join code. A signed-in pupil must match the saved
+  account to resume with a session token.
+- School dashboards require the teacher role, room ownership and the teacher
+  token. Native app tokens grant pupil access only.
+- Production requires HTTPS for application traffic. Limits apply per hub
+  method and connection, including 2,400 stroke batches per minute.
 
 ### Accessibility and Usability
 - Clear "you are connected" status on student and teacher views
@@ -460,56 +453,14 @@ Each stage includes: goals, deliverables, and "done" criteria.
 
 ---
 
-### Stage 4 — iPad Testing on Home Wi-Fi 🔄 IN PROGRESS
-**Goals**
-- Validate Apple Pencil input on iPadOS 18 / Safari with all drawing tools
-- Confirm networking works across devices (PC to iPad)
-- Test HTTPS access from iPads with self-signed certificate
-- Validate latency and feel on real hardware
-- Test all drawing tools (colors, shapes, etc.) with Apple Pencil
+### Stage 4 — iPad testing (code complete, physical devices pending)
 
-**Scope Additions**
-- Configure Kestrel to bind to your local network IP (e.g., 192.168.1.x)
-- Generate QR code on teacher page pointing to local IP
-- Mobile-responsive student UI (lock to landscape mode)
-- Handle self-signed certificate warnings on iPads
-- Improved stroke smoothing with Perfect Freehand library
-- Touch/pointer event handling optimized for Apple Pencil
-- Touch-optimized toolbar for all drawing tools
-- Pressure sensitivity for pen thickness
-
-**Setup Steps**
-1. Find your PC's local IP: `ipconfig` (look for IPv4 address like 192.168.1.x)
-2. Update Kestrel config to bind to `0.0.0.0:5001` (all interfaces)
-3. Add Windows Firewall inbound rule for port 5001
-4. iPads scan QR → join `https://192.168.1.x:5001/join?room=xxx`
-5. First time: tap through "Not Secure" warning (accept self-signed cert)
-
-**Deliverables**
-- QR code generation on teacher page (using qrcode.react)
-- Improved stroke smoothing (Perfect Freehand integration)
-- Mobile-optimized UI (landscape orientation lock, responsive canvas)
-- Touch-optimized toolbar for iPadOS
-- Connection status indicator on student UI
-- Basic reconnection handling
-- Pressure sensitivity working with Apple Pencil
-
-**Done Criteria**
-- You can run the app on your PC
-- Scan QR on multiple iPads (accept certificate warning once)
-- Write with Apple Pencil smoothly (pressure sensitivity works)
-- All drawing tools (colors, shapes, eraser, undo) work on iPad
-- Teacher sees all iPad tiles updating in real-time
-- Latency feels acceptable (<500ms on home Wi-Fi)
-- Reconnection works if iPad briefly loses Wi-Fi
-
-**Progress update (as of February 8, 2026)**
-- ✅ QR join flow used in real teacher join mode
-- ✅ Waiting room lock/unlock/join state machine implemented
-- ✅ Lock-all now keeps students on their board with read-only overlay
-- ✅ iOS picker z-index/portal issue fixed
-- ✅ iPad multi-touch rejection and `touch-action` hardening
-- ✅ Manual regression matrix + initial Vitest coverage added
+Use the [regression matrix](stage4-regression-test-matrix.md) on the test
+site in both Safari and the native app. Test multiple iPad generations,
+primarily landscape with keyboard stands. Check Pencil pressure, palm
+rejection, tool selection and rotation with ink on the board. Verify
+that QR joins, locks, teacher refreshes and Wi-Fi recovery work across
+devices. Measure perceived delay separately from server delivery time.
 
 ---
 
@@ -518,7 +469,7 @@ Each stage includes: goals, deliverables, and "done" criteria.
 **Shipped (0.16.0)**: draw/type toggle on the tool rail (web and iPad app), typed
 answers on teacher tiles (fitted to the tile), "Pens down" for the whole room
 (answers stay readable, so the teacher can cold-call students to explain them),
-optional 10-second countdown before Pens down. Lock, clear, kick and new join
+optional 10-second to five-minute countdown before Pens down. Lock, clear, kick and new join
 code shipped in Stage 4. The large view (Stage 4 dashboard redesign) is the
 teacher's spotlight; **Show to class (0.17.0)** puts one student's board, live,
 on every student's screen (name hidden unless the teacher shows it). Renaming
@@ -551,7 +502,7 @@ tiles is still to do.
 - Teacher control bar (lock, freeze, clear all buttons)
 - Per-tile actions (spotlight, clear, kick, rename)
 - Student input mode toggle (draw vs type)
-- Text streaming events (TextUpdate message)
+- Text streaming events (`SendText` and `ReceiveText`)
 - Teacher dashboard renders typed text in student tiles
 - Visual indicators for locked/frozen states
 
@@ -568,122 +519,56 @@ tiles is still to do.
 
 ---
 
-### Stage 6 — Robustness and Scale Testing
-**Goals**
-- Ensure the system holds up at class size (28 students)
-- Ensure it can support ~10 rooms in reasonable conditions (home simulation)
-- Optimize performance and add monitoring
+### Stage 6 — Robustness and scale testing
 
-**Scope Additions**
-- **Rate limiting**:
-  - Batch stroke point messages (50-100 ms windows)
-  - Cap message frequency per student (100 msgs/sec max)
-  - Drop overly dense points (decimation)
-- **Teacher rendering optimization**:
-  - Offscreen canvas per student for thumbnails
-  - Efficient redraw strategy (requestAnimationFrame, max 30fps per tile)
-  - Pause updates for off-screen tiles (virtual scrolling)
-- **Monitoring**:
-  - Basic server metrics counters (connections, rooms, messages/sec)
-  - Console logging for debugging
-- **Error handling**:
-  - Student disconnects during drawing → queue strokes, replay on reconnect
-  - Invalid stroke data → drop, log error
-  - Teacher reconnect → request state sync from all students
+**Server simulation passed.** The SignalR load test runs nightly and on
+demand. The [0.22.0 benchmark](../tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes)
+records the server load and how to repeat the test. The runner checks for
+zero send errors, matching batch counts and a 95th percentile below 200 ms.
+The original bandwidth target of under 1 Mbit/s per room remains unverified
+on the school network. The full-activity simulation averaged about 5.9 Mbit/s
+per room across both directions on the host.
 
-**Deliverables**
-- A repeatable load test method:
-  - Automated browser clients (Playwright) simulating 28 students
-  - OR custom SignalR test clients
-- Documented expected bandwidth and CPU use on dev PC
-- Performance metrics dashboard (optional)
+**Existing safeguards and monitoring**
 
-**Done Criteria**
-- You can simulate 28 students in one room without UI lag
-- You can run multiple rooms in parallel in simulation
-- Teacher dashboard remains responsive (30fps minimum)
-- Bandwidth is reasonable (<1 Mbps per room)
+- Clients batch pen points every 50 ms. The server validates up to 256
+  points per batch and limits each connection to 2,400 stroke batches per
+  minute. The simulated workload averages about 900 per minute per pupil.
+- `/status` reports connections, rooms, message rates and memory. Use
+  `/check` at a pupil's desk for WebSocket availability and round-trip time.
+- Browser tests cover board replay after a dropped connection, a refresh
+  or a server restart. The ten-class test measures steady drawing separately.
+
+**Validation still needed**
+
+- Check teacher grid responsiveness and the 30 fps target on real hardware.
+- Measure both directions of LAN traffic and pupil-to-screen latency on school Wi-Fi.
+- Track memory and delivery over a full lesson, including reconnection and replay.
+- Evaluate 20 and 30 rooms separately before increasing the capacity estimate.
 
 ---
 
-### Stage 7 — IIS Deployment Preparation
-**Status (December 2026)**: deployment kit in the repo, matching the school's
-other ASP.NET Core apps: `tools/New-WhitePadSite.ps1`, `tools/Publish-WhitePad.ps1`
-and `docs/DEPLOY-IIS.md`. It hosts the app in-process with the ASP.NET Core
-Module (framework-dependent, Hosting Bundle on the server) rather than the
-self-contained ARR reverse proxy planned below. Not yet tried on the school server.
+### Stage 7 — IIS deployment preparation
 
-**Goals**
-- Package the working local app for IIS hosting
-- Create deployment documentation for IT team
-- Test with IIS Express locally first
-
-**Scope**
-- Publish as self-contained deployment (includes .NET runtime)
-- Test with IIS Express on your dev PC
-- Configure application pool settings (always running, no idle timeout)
-- Document reverse proxy setup (Application Request Routing / URL Rewrite)
-- Create installation guide for IT team
-
-**Deliverables**
-- Published app folder (ready to copy to server)
-- `web.config` with reverse proxy rules for SignalR
-- IIS setup guide (step-by-step):
-  - Application pool configuration
-  - Site bindings (HTTPS port 443)
-  - ARR/URL Rewrite module setup
-  - Certificate requirements
-- Application pool configuration specs
-- Troubleshooting guide (common issues, logs location)
-
-**Done Criteria**
-- App runs successfully on your PC under IIS Express
-- Documentation is clear enough for IT team to deploy without your help
-- You've tested the published version (not just debug builds)
+The [deployment kit](DEPLOY-IIS.md) includes site setup, publishing,
+Entra registration and session revocation scripts. Test the published
+build with the ASP.NET Core 10 Hosting Bundle and WebSocket Protocol
+enabled on the school server.
 
 ---
 
-### Stage 8 — Production IIS Deployment (On-Prem School Server)
-**Goals**
-- Deploy to school's on-prem Windows Server
-- Define required firewall/DNS/cert changes for IT
-- Keep all traffic internal (no cloud dependencies)
+### Stage 8 — School deployment
 
-**Deployment Architecture**
-- On-prem Windows Server 2016+ (IIS 10+):
-  - Host ASP.NET Core app behind IIS reverse proxy
-  - HTTPS termination via IIS (port 443)
-  - Internal DNS name (e.g., `whiteboard.school.local` or similar)
-- Network:
-  - Students VLAN → server TCP 443
-  - Staff VLAN → server TCP 443
-  - No device-to-device access required
+IT approval and deployment are pending. Use the
+[pilot sizing estimate](DEPLOY-IIS.md#capacity-planning-for-the-pilot) and
+the measured load in section 11 for the IT request.
 
-**IT Deliverables / Requirements**
-- **Server spec** (modest):
-  - CPU: 2-4 cores
-  - RAM: 4-8 GB
-  - Storage: 20 GB (minimal for MVP; more if later saving exports)
-- **Certificates**:
-  - Use internal CA or approved certificate for the hostname
-  - Must be trusted by iPads (install school CA cert on devices if needed)
-- **DNS**:
-  - Internal A record for the app hostname (e.g., `whiteboard.school.local`)
-- **Firewall rules**:
-  - Allow inbound TCP 443 to the server from student and staff networks
-- **Logging**:
-  - IIS logs + application logs to known location (e.g., `C:\inetpub\logs`)
-  - Log rotation policy
-
-**Done Criteria**
-- You have a one-page IT request with:
-  - Hostname (e.g., `whiteboard.school.local`)
-  - Ports (TCP 443)
-  - Certificate approach (internal CA or specific cert)
-  - Server placement (which network zone)
-  - Expected traffic estimate (stroke-based, <5 Mbps for 10 rooms)
-- IT team has approved the request
-- Server is provisioned and accessible on school network
+- Agree the server placement, hostname, trusted certificate and logging policy.
+- Allow staff and student networks to reach the server over HTTPS on TCP 443
+  and verify access to Microsoft sign-in. Devices need no direct peer access.
+- Register Entra, configure roles and set the managed iPad server list.
+- Publish and verify health, WebSockets, sign-in, board recovery and revocation
+  before the classroom pilot.
 
 ---
 
@@ -695,8 +580,8 @@ self-contained ARR reverse proxy planned below. Not yet tried on the school serv
 - Gather feedback for improvements
 
 **Scope**
-- Same features as Stage 3-4 (all controls, scale tested)
-- Add "network diagnostics" page:
+- Exercise classroom controls with physical devices
+- Run the existing `/check` page for each test network
   - Connection test (can reach server?)
   - Latency estimate (ping/round-trip time)
   - WebSocket availability check
@@ -711,36 +596,20 @@ self-contained ARR reverse proxy planned below. Not yet tried on the school serv
 
 ---
 
-### Stage 10 — Authentication with Microsoft (Later Phase)
-**Status (December 2026)**: web sign-in built and off by default (`Auth:Mode`,
-see `docs/DEPLOY-IIS.md`): staff need the Entra "Teacher" app role to start a
-room, signed-in students join under their account name, anonymous joining stays
-on unless `Auth:AllowAnonymousStudents` is false. Development sign-in
-(`Auth:Mode=Dev`) for tests. The iPad app signs in too (app 0.3.0, server
-0.15.0): the server's sign-in page in Apple's sign-in sheet, swapped for an app
-token (`Auth/AppSignIn.cs`). Still to do: switch on at school once IT registers
-the app (`tools/New-EntraAppRegistration.ps1`).
+### Stage 10 — Microsoft authentication (implemented, school verification pending)
 
-**Goals**
-- Add optional sign-in for teachers first, then students
-- Move from anonymous to named tiles and rosters
-- Integrate with school's Microsoft 365 / Entra ID
+The School profile requires Entra sign-in. The teacher role controls room
+creation. The room owner must still have the role to reopen the dashboard.
+Pupils join with their school names. Anonymous joins remain available for
+Standalone testing. Development sign-in is restricted to Development.
 
-**Approach**
-- **Teacher sign-in**:
-  - Restrict room creation to staff accounts (M365 login)
-  - Use Microsoft Identity Platform (MSAL)
-- **Student sign-in** (optional):
-  - Allow anonymous fallback for reliability (in case auth fails)
-  - Auto-populate display names from M365 profile
-- **Data mapping**:
-  - User ID → display name
-  - Class groups/rosters: Stage 11
+Verify the following with school IT before rollout.
 
-**Done Criteria**
-- Teachers must sign in with M365 to create a room
-- Students can sign in and appear with correct names (if enabled)
-- Anonymous join still works as fallback
+- Assign the Teacher role and check that pupils cannot start rooms.
+- Confirm that changing accounts prevents a pupil from resuming someone else's work.
+- Check that browser sign-out closes live dashboards and clears local work.
+- Verify that revoking one iPad sign-in disconnects that session while another
+  device stays signed in. See the [IT procedure](DEPLOY-IIS.md#managed-ipads-and-revocation).
 
 ---
 
@@ -752,7 +621,7 @@ the app (`tools/New-EntraAppRegistration.ps1`).
 - Read only; WhitePad copies nothing to disk beyond what a live room needs
 
 **Depends on**
-- Stage 10 (Entra sign-in: the signed-in email identifies the teacher and pupils)
+- Stage 10 (Entra account IDs identify signed-in users. Email can link them to school records.)
 - Hosting on the school server (ksc-apps), which can reach ksc-db
 - A read-only SQL login for WhitePad, granted by whoever owns `kscdata`
 
@@ -836,7 +705,7 @@ the app (`tools/New-EntraAppRegistration.ps1`).
 
 #### Join Room
 - Scan QR code or open join link
-- Automatically connects to room (no login for MVP)
+- Joins directly after entering a name on the test site or signing in at school
 - Shows "Connected" status indicator
 
 #### Input Mode Toggle
@@ -846,14 +715,14 @@ Student can choose between two modes:
 - Canvas drawing surface (full screen, landscape orientation)
 - Apple Pencil and finger input (configurable; recommend Pencil-only)
 - Pen color/width (can start with fixed black pen for MVP)
-- Pressure sensitivity (via Perfect Freehand)
+- Pressure-sensitive strokes on both Safari and the iPad app
 - Clear local board when commanded by teacher
 
 **Type Mode** (accessibility alternative):
 - Large text area for typed answers
 - Auto-resize to fit content
 - Optional: character count indicator
-- Streams text updates to teacher (debounced every 500ms to reduce bandwidth)
+- Streams text updates to teacher (after a 300 ms typing pause)
 
 #### Status Banner
 - **Connected**: Green indicator, normal operation
@@ -866,7 +735,7 @@ Student can choose between two modes:
 - **Lock**: Disable both drawing and typing, show overlay
 - **Freeze**: Stop streaming and disable input, show overlay
 - **Clear**: Clear canvas AND text area immediately
-- **Kick**: Disconnect and show "Disconnected by teacher" message, disable rejoin with old token
+- **Kick** invalidates the pupil’s session. Rotate the join code to prevent fresh joins with the old link.
 
 ---
 
@@ -886,7 +755,7 @@ Student can choose between two modes:
   - One tile per connected student
   - 4-7 columns (responsive, based on screen width)
   - Tile shows:
-    - Student display name ("Student 1", "Student 2", etc.; editable by teacher)
+    - Student display name (teacher renaming is planned)
     - Live preview of their board (canvas or text)
     - Status indicators: actively drawing (green border), disconnected (greyed out), input mode icon (✏️ or ⌨️)
 - **Student count**: "Connected: 24/28"
@@ -896,13 +765,13 @@ Student can choose between two modes:
 - **Lock / Unlock** button (toggle): Disables all student input
 - **Freeze / Unfreeze** button (toggle): Stops streaming and input
 - **Clear All** button: Clears all student boards (with confirmation dialog)
-- **End Room** button: Closes room, disconnects all students, deletes data
+- **End Room** (proposed). Leaving the dashboard currently leaves the room open.
 
 #### Per-Tile Actions (Right-click or Tile Menu)
 - **Spotlight**: Open enlarged view of this student's board
 - **Clear**: Clear only this student's board
 - **Kick**: Disconnect this student
-- **Rename**: Edit display name (local to teacher only, not sent to student)
+- **Rename** (planned). Allow a local display name on the teacher dashboard.
 - **Hide** (optional): Hide this tile from grid (local UI only, doesn't disconnect student)
 
 #### Spotlight View
@@ -919,80 +788,43 @@ Student can choose between two modes:
 
 ---
 
-### Server (MVP)
+### Server
 
-#### Room Lifecycle
-- **Create room**: Generate room ID, join token, store in memory
-- **Join room**: Validate token, generate student ID, add to room participants
-- **Disconnect cleanup**: Remove student from room on disconnect, notify teacher
-- **Room expiration**: Auto-delete rooms after 4 hours of inactivity (background task every 10 minutes)
-- **End room**: Teacher can manually end room, disconnect all students, delete data
-
-#### Realtime Messaging (SignalR)
-- **Student stroke events** → broadcast to teacher dashboard (only)
-- **Student text events** → broadcast to teacher dashboard (only)
-- **Teacher commands** → broadcast to all students in room (and update teacher UI state)
-- **Presence events** → broadcast to teacher (student joined/left)
-
-#### State Sync
-- On teacher refresh/reconnect:
-  - Request latest state from all connected students (RequestBoardState message)
-  - Students respond with current strokes or text (BoardStateSnapshot message)
-- MVP: Keep current strokes in memory; discard when room ends
-
-#### Validation and Rate Limiting
-- **Stroke points**: Validate x/y in range [0, 1], drop invalid points
-- **Rate limiting**: Max 100 messages/sec per student; throttle or disconnect if exceeded
-- **Room capacity**: Reject joins if room has 28 students (maxStudents setting)
-- **Token validation**: Check token matches room and hasn't been rotated
+Students keep their seats for 60 seconds after disconnection by default.
+A restart restores rooms, and returning pupils have a five-minute grace
+period by default. The teacher can rotate the join code without interrupting
+existing sessions. See the [architecture summary](../AGENTS.md#architecture-summary).
 
 ---
 
-## 10. Realtime Event Specification
+## 10. Realtime event specification
 
-See **`docs/stage0-message-contracts.md`** for full TypeScript interface definitions.
-
-### Event Categories
-
-#### Connection and Presence
-- `JoinRoomRequest` (client → server)
-- `JoinRoomResponse` (server → client)
-- `ParticipantJoined` (server → teacher)
-- `ParticipantLeft` (server → teacher)
-- `Heartbeat` (optional, for keeping connection alive)
-
-#### Strokes (Student → Server → Teacher)
-- `StrokeBatch` (batched points, sent every 50ms)
-- `ClearBoard` (server → student, initiated by teacher)
-
-#### Text Input (Student → Server → Teacher)
-- `TextUpdate` (debounced, sent every 500ms while typing)
-
-#### Commands (Teacher → Server → Students)
-- `SetLock` (enable/disable)
-- `SetFreeze` (enable/disable)
-- `ClearAll` (clear all boards)
-- `ClearOne` (clear specific student)
-- `KickParticipant` (disconnect student)
-- `RotateJoinToken` (invalidate old token, generate new one)
-
-#### State Sync
-- `RequestBoardState` (server → student, or teacher → server → student)
-- `BoardStateSnapshot` (student → server → teacher)
+The [hub contract](../src/WhitePad.Web/src/shared/constants/hubContract.ts)
+lists current method and event names. Students send `SendStrokeBatch`,
+`SendShape` and `SendText` to the server. The teacher receives their work,
+and Show to class shares only the selected board with other pupils.
+After a teacher reconnects, `ResyncRequested` prompts each client to replay
+its own board. See the [message reference](stage0-message-contracts.md).
 
 ---
 
 ## 11. Performance and Bandwidth Targets
 
-### Bandwidth Estimates (for IT Discussion)
-- **Stroke-based streaming**, not image streaming
-- Expected worst-case throughput (rough order of magnitude):
-  - Per active student: ~5-10 kB/s (while actively drawing)
-  - Per room (28 students, 50% active): ~70-140 kB/s = ~1 Mbps
-  - 10 rooms (not all at peak): ~5-10 Mbps total on LAN
-- **Port requirements**:
-  - HTTPS (443) only in production
-- **No peer-to-peer traffic required**; central server only
+### Measured load for ten full classes
+
+On 13 December 2026, server 0.22.0 handled 280 simulated pupils and ten
+teacher connections on one four-core host. It delivered all 124,981 batches
+over 30 seconds at 4,166 batches/s. Average CPU was 0.90 cores (22.5% of the
+host), peak CPU was 1.83 cores (45.8%) and peak resident memory was 174 MiB.
+
+Local loopback traffic averaged approximately **58.9 Mbit/s across both
+directions**. This includes pupils sending ink to WhitePad and WhitePad
+relaying it to teachers. The previous rough bandwidth estimates assumed
+lighter activity. Use the [measurement details](../tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes)
+when planning the school pilot. Actual Wi-Fi usage is still unknown.
+
+The 95th percentile of 2 ms covers batch send to teacher receipt on the
+same host. The following end-to-end targets still require real devices.
 
 ### Performance Targets
 - **Latency**: Student writes → teacher sees update in <200 ms (LAN), <500 ms (Wi-Fi)
@@ -1004,39 +836,10 @@ See **`docs/stage0-message-contracts.md`** for full TypeScript interface definit
 
 ## 12. Production on IIS (What IT Needs to Know)
 
-### Hosting Model
-- ASP.NET Core app hosted behind IIS reverse proxy
-- IIS handles TLS certificate and forwards traffic to Kestrel (ASP.NET Core built-in server)
-- Application serves:
-  - Static front-end assets (teacher/student web UI, React build)
-  - Realtime endpoint (SignalR hub)
-
-### IIS Configuration Requirements
-- **IIS version**: 10+ (Windows Server 2016+) for WebSocket support
-- **Modules required**:
-  - Application Request Routing (ARR)
-  - URL Rewrite (for reverse proxy rules)
-- **Application Pool**:
-  - .NET CLR Version: "No Managed Code" (ASP.NET Core runs out-of-process)
-  - Start Mode: "AlwaysRunning" (prevent idle timeout)
-  - Idle Timeout: 0 (disable, keep app alive)
-
-### Operations
-- **App restart behavior**: Rooms in memory will reset; acceptable for MVP
-- **Logging**:
-  - IIS logs: `C:\inetpub\logs\LogFiles`
-  - Application logs: `C:\inetpub\wwwroot\WhitePad\logs` (configurable)
-  - Log connection counts, room counts, error logs
-- **Updates**:
-  - Planned maintenance window for deployments (e.g., after school hours)
-  - Zero-downtime deployment possible later (with load balancer + multiple instances)
-
-### Security Posture (MVP)
-- **Anonymous student join** with expiring tokens
-- **Teacher room creation** protected by "teacher access key" initially (shared secret)
-- **Later**: Teacher SSO (M365 login, recommended for production)
-- **HTTPS only** (no HTTP, redirect if needed)
-- **Rate limiting** to prevent abuse
+Use the [IIS deployment guide](DEPLOY-IIS.md) for the current prerequisites,
+permissions, school sign-in settings, deployment and rollback procedure.
+Schedule updates between lessons. Room metadata survives a restart, while
+students reconnect and replay their own answers.
 
 ---
 
@@ -1046,7 +849,7 @@ See **`docs/stage0-message-contracts.md`** for full TypeScript interface definit
 **Mitigation**:
 - Host in a whitelisted zone (DMZ or accessible from student VLAN)
 - Allow TCP 443 from student VLAN to server hostname
-- Provide a simple connectivity test page (Stage 9 network diagnostics)
+- Use the existing `/check` connectivity page
 - Work with IT during pilot (Stage 9) to resolve any firewall issues
 
 ### Risk: iPad Safari Pencil Issues
@@ -1062,26 +865,18 @@ See **`docs/stage0-message-contracts.md`** for full TypeScript interface definit
 - Batching + rate limiting (Stage 4)
 - Point decimation (drop redundant points in fast strokes)
 - Avoid image streaming (use vector strokes only)
-- Monitor bandwidth during pilot (Stage 7)
+- Monitor bandwidth during the classroom pilot (Stage 9)
 
 ### Risk: Misuse (Draw Inappropriate Content)
 **Mitigation**:
 - Quick **kick** button (immediate disconnect)
 - **Rotate join token** (prevent kicked student from rejoining)
-- **End room** button (nuclear option: clears all data, disconnects everyone)
+- A teacher action to end a lesson and disconnect everyone remains a proposal.
 - Teacher can monitor all boards in real-time (deterrent)
 
-### Risk: iPad HTTPS Certificate Warnings (Local Testing)
-**Mitigation**:
-- **Stage 4 (home iPad testing)**: Accept self-signed cert warnings manually on each iPad (one-time)
-- **Stage 8 (production)**: Use school's internal CA or request proper certificate from IT
-- Document the process for students/teachers
-
-### Risk: Windows Firewall Blocks iPad Connections (Stage 4)
-**Mitigation**:
-- Add inbound firewall rule for port 5001 during setup
-- Test connectivity with iPad Safari to `https://[PC_IP]:5001` before full testing
-- Document firewall setup in Stage 4 deliverables
+### Risk: iPad connectivity
+Use a trusted HTTPS hostname, check the managed app server list and run
+`/check` from the student network before the lesson.
 
 ### Risk: Concurrent Teacher Sessions (Teacher Refreshes Browser)
 **Mitigation**:
@@ -1089,11 +884,11 @@ See **`docs/stage0-message-contracts.md`** for full TypeScript interface definit
 - On teacher reconnect: invalidate old session, request state sync from all students
 - Store `teacherSessionId` server-side, update on new connection
 
-### Risk: Server Restart Loses All Rooms (MVP)
-**Mitigation**:
-- **Acceptable for MVP** (in-memory state only)
-- Teacher can quickly recreate room (1 click)
-- Later: Add Redis or SQL persistence for multi-server or durability
+### Risk: Server restart during a lesson
+
+Persist the room data directory and protect the sign-in keys. Verify that
+clients reconnect and replay their boards. Work held only on an unavailable
+student device cannot be reconstructed by the server.
 
 ---
 
@@ -1114,10 +909,8 @@ See **`docs/stage0-message-contracts.md`** for full TypeScript interface definit
 - Graph aids: grid background, axes (center or bottom-left origin)
 - Runs on localhost for school demonstration
 
-**MVP does NOT include**:
-- Authentication (anonymous join only)
-- Persistence (rooms deleted on server restart or expiration)
-- Exports (no saving boards to files)
+Beyond the original MVP, the app now supports Entra sign-in, saved rooms
+and teacher downloads of individual PNGs or a class ZIP.
 
 ---
 
@@ -1134,22 +927,9 @@ The following documents have been created in the `docs/` folder to guide impleme
 
 ---
 
-## 16. Next Steps
+## 16. Next steps
 
-1. ✅ **Stage 0 complete**: Documentation and project structure ready
-2. ✅ **Stage 1 complete**: Local MVP implemented (Kestrel, SignalR, React, basic drawing)
-3. ✅ **Stage 2 complete**: Drawing tools (colors, thickness, eraser, undo/redo, confidence)
-4. ✅ **Stage 3 complete**: Shape tools, graph aids, toolbar redesign, clear controls
-5. **Stage 4 (in progress)**: iPad testing at home (QR codes, Apple Pencil, LAN setup, touch-optimized tools)
-6. **Stage 5**: Advanced classroom controls and text input mode
-7. **Stage 6**: Scale testing and optimization (28 students, 10 rooms)
-8. **Stage 7**: Package for IIS deployment
-9. **Stage 8**: Deploy to school server
-10. **Stage 9**: Pilot in classroom
-11. **Stage 10**: Microsoft (Entra) sign-in for staff and students, off by default
-12. **Stage 11**: School data: class picker, class lists, timetable (see Stage 11)
-13. **Stage 12+**: Exports, retention and advanced features
-
-**Current Status**: Stage 0-3 complete; Stage 4 in progress with iPad hardening and regression testing.
-
-**Next Priority**: Finish Stage 4 QR join + iPad validation, then proceed to Stage 5 classroom controls.
+1. Complete hands-on iPad testing in Safari and the native app.
+2. Prepare the school IIS deployment with IT and validate Entra and managed devices.
+3. Measure a full lesson and run a school Wi-Fi pilot before wider rollout.
+4. Finish tile renaming and plan school data integration with IT (Stage 11).

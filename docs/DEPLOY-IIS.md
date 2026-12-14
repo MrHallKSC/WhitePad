@@ -19,12 +19,29 @@ The scripts are in `tools/`:
 | `New-WhitePadSite.ps1` | on the server, once | IIS app pool and site, folders and permissions, `appsettings.Production.json` |
 | `Publish-WhitePad.ps1` | on a workstation, every release | builds, backs up the old build, copies the new one, checks `/health` |
 | `New-EntraAppRegistration.ps1` | anywhere, once, by an Entra admin | the Entra app for school sign-in |
+| `Revoke-WhitePadSession.ps1` | on the server, as needed | list browser and iPad sign-ins or revoke a single session |
 
 None of them contain school identifiers: host names, the gMSA, the tenant and
 client ids are passed in when they run. Never commit `appsettings.Production.json`
 from the server, tenant or client ids, or certificate thumbprints.
 
 ## 1. Server prerequisites
+
+### Capacity planning for the pilot
+
+For ten classes of 28 pupils, a **provisional VM allocation** is 4 vCPUs,
+8 GB RAM, 60 GB disk including Windows Server, and a 1 Gbit/s network link.
+These are starting estimates for IT to review. School IIS capacity has yet
+to be measured.
+
+In the [0.22.0 local benchmark](../tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes),
+290 connections generated 4,166 stroke batches per second. The server used
+0.90 cores on average, peaked at 1.83 cores and reached 174 MiB resident
+memory. The roughly 59 Mbit/s traffic estimate combines both directions
+on one host. Validate actual network use on the school LAN, including
+Wi-Fi contention, during a full lesson with teacher dashboards rendering.
+
+### Windows setup
 
 - IIS with the **WebSocket Protocol** feature: drawings travel over WebSockets,
   and without it SignalR falls back to slow polling. Application Initialization
@@ -118,9 +135,9 @@ gMSA can write to); turn it off again afterwards.
 | `PublicHostname` | | Host name put in join links and QR codes |
 | `AllowedHosts`, `AllowedOrigins` | | The host name (written by the site script) |
 | `Room:StateFile` | `data/rooms.json` | Saved rooms; the site script points it at `C:\ProgramData\WhitePad\rooms.json` |
-| `Room:StaffCode` | empty | Code teachers type to start a room, when school sign-in is off |
+| `Room:StaffCode` | empty | Only used for Standalone deployments with sign-in off |
 | `DataProtection:KeysPath` | | Folder for the keys that encrypt sign-in cookies (encrypted with DPAPI on Windows). Without it everyone is signed out whenever the app restarts |
-| `Auth:Mode` | `Entra` | `None` (no sign-in), `Entra` (school Microsoft accounts). `Dev` is for development machines only and refuses to start outside Development |
+| `Auth:Mode` | `Entra` | Required for School. Standalone also supports `None` and, in Development only, `Dev` |
 | `Auth:TeacherRole` | `Teacher` | The Entra app role that may start rooms |
 | `Auth:AllowAnonymousStudents` | `false` | Required for School |
 | `Auth:AppTokenDays` | `30` | How long the iPad app stays signed in before asking again (1 to 365 days) |
@@ -156,11 +173,11 @@ What changes:
 - **Students** on the web are signed in silently when possible and join under
   their account name, with no name to type. If silent sign-in isn't possible
   tap "Sign in with school account".
-- **The iPad app** (0.8.0) uses Apple's sign-in sheet and keeps the resulting
+- **The iPad app** (0.8.0+) uses Apple's sign-in sheet and keeps the resulting
   WhitePad token in the device Keychain for `Auth:AppTokenDays` (default 30).
   The app always has pupil permissions, including for accounts with the
   Teacher role. Use the web dashboard for teaching. After updating the server
-  to 0.22.0, previous app tokens require a new sign-in.
+  to 0.22.0 or later, previous app tokens require a new sign-in.
 
 ## Managed iPads and revocation
 

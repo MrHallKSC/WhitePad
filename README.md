@@ -9,13 +9,19 @@ controls the lesson.
 
 ## Current Status
 
-- Stages 0–3: complete
-- Stage 4 (iPad hardening and testing): code complete, **real-iPad test session pending**
+**Server and web 0.23.0** and **iPad app 0.8.1** are in the repository.
+Server and web **0.22.0** are live on Unraid through Cloudflare (staff code
+required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
+verified on 13 December 2026). Physical iPad testing, school IIS deployment
+and live Entra verification are still pending.
 
-Versions: server and web app **0.6.0** (`VERSION`), iPad app **0.1.0**. Both
-are shown on screen; see [Versioning](#versioning).
+**Ten classes of 28 pupils** passed the [0.22.0 local load test](tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes).
+The server averaged 0.90 CPU cores and peaked at 174 MiB of RAM. All 124,981
+stroke batches arrived in the 30-second test. The 95th percentile was 2 ms
+from send to receipt on the same host. Classroom Wi-Fi and screen rendering
+still need measuring.
 
-### Stage 4 work shipped
+### Available now
 
 Joining and classroom control
 - Teacher dashboard shows a join QR code and link; students scan and land on the canvas
@@ -55,7 +61,7 @@ Deployment and housekeeping
 
 ## Implemented Features
 
-- Room creation; student join via QR code or link + token, with custom names
+- Room creation and QR or link join with a typed name on the test site or a school account on IIS
 - Live teacher grid of student boards
 - Tools: pen, eraser, line, rectangle, circle, arrow, L-axes, cross-axes
 - 12 colours, 5 thicknesses, Apple Pencil pressure
@@ -65,8 +71,10 @@ Deployment and housekeeping
 - Download a student's board as a PNG, or every board as a zip, named after the student and the time
 - Classroom lock, kick, per-student clear
 - New join code: stops an old QR code or link working, students already in the room stay
-- Question mode
-- Native iPad app with the same tools, a floating tool palette and an edge-to-edge canvas
+- Questions with optional background pictures, typed answers and a fresh board for the next question
+- Pens down with an optional countdown, and Show to class for sharing one live board
+- Boards keep their proportions through rotation, dashboard viewing and downloads
+- Native iPad app with the same tools, a fading tool rail and an edge-to-edge canvas
 
 ## Quick Start
 
@@ -160,8 +168,8 @@ Open `src/WhitePad.iPad/WhitePad.iPad.xcodeproj` in Xcode. Design notes are in
 | Browser end-to-end (Playwright: reconnects, refreshes, grace period, sign-in) | `cd tests/WhitePad.E2E && npm test` (see its README; nightly in CI) |
 | iPad app, non-UI code (works on Linux, Swift 6.1+) | `cd src/WhitePad.iPad && swift test` |
 | iPad hub client vs real server with simulated Wi-Fi drops | `cd src/WhitePad.iPad && node IntegrationTests/harness.mjs` (macOS; runs in CI) |
-| Load test (simulated classrooms drawing at once) | `cd tests/WhitePad.Load && npm test` (results in its README; nightly in CI) |
-| Everything on Windows | `./scripts/run-tests.ps1` (add `-E2E` for browser tests) |
+| Load test (simulated classrooms drawing at once) | `cd tests/WhitePad.Load && npm test` ([results](tests/WhitePad.Load/README.md), nightly in CI) |
+| Server and web tests on Windows | `./scripts/run-tests.ps1` (add `-E2E` for browser tests) |
 
 CI also builds and tests the iPad app on an iPad simulator.
 
@@ -181,8 +189,8 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 ## Next Priorities
 
 1. **Real-iPad test session** over Wi-Fi against the live server: QR join, all tools with the Pencil, pressure, palm rejection, Wi-Fi drops, backgrounding, lock, teacher refresh (Safari and the iPad app).
-2. Fix whatever that session finds, then touch-friendly toolbar and landscape layout tweaks.
-3. Rest of Stage 5: rename tiles (typed answers, Pens down and Show to class are done).
+2. Prepare the [school pilot](docs/DEPLOY-IIS.md) with IT. Verify Entra roles, managed iPad sign-in, session revocation and performance on school Wi-Fi.
+3. Run a full lesson at ten rooms and test larger class counts separately. Tile renaming and school class lists remain on the roadmap.
 
 ## Documentation
 
