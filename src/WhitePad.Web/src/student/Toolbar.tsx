@@ -8,7 +8,7 @@ import {
   PenIcon, EraserIcon, LineIcon, RectangleIcon, CircleIcon, ArrowIcon,
   AxesLIcon, AxesCrossIcon, UndoIcon, RedoIcon, TrashIcon, CheckIcon, QuestionIcon,
   BgNoneIcon, BgDottedIcon, BgLinedIcon, BgSquaresIcon, ShapesIcon, PageIcon, MoreIcon,
-  ChevronLeftIcon, ChevronRightIcon, KeyboardIcon,
+  ChevronLeftIcon, ChevronRightIcon, KeyboardIcon, DownloadIcon,
 } from './icons';
 
 export type ToolType = 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle' | 'arrow' | 'axesL' | 'axesCross';
@@ -34,6 +34,8 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
+  /** Saves a picture of the board (or the typed answer) on this device. */
+  onDownload: () => void;
   canUndo: boolean;
   canRedo: boolean;
   /** Drawing or typing the answer. */
@@ -121,6 +123,7 @@ function Toolbar({
   onUndo,
   onRedo,
   onClear,
+  onDownload,
   canUndo,
   canRedo,
   inputMode,
@@ -286,10 +289,18 @@ function Toolbar({
                 <RailButton label="Redo" onClick={onRedo} disabled={!canRedo}>
                   <RedoIcon size={22} />
                 </RailButton>
-
-                <span className="wp-rail-divider" aria-hidden="true" />
               </>
             )}
+            {/* Asks first (below), so a stray tap doesn't wipe the answer. */}
+            <RailButton
+              label={typing ? 'Clear typing' : 'Clear board'}
+              disabled={!canClear}
+              onClick={() => { closePanel(); setShowClearConfirm(true); }}
+            >
+              <TrashIcon size={22} />
+            </RailButton>
+
+            <span className="wp-rail-divider" aria-hidden="true" />
 
             <RailButton label={`Page: ${paper.label}`} {...panelTrigger('page')}>
               <span className="wp-page-preview" style={{ backgroundColor: paper.fill }}>
@@ -453,12 +464,11 @@ function Toolbar({
           <Popover label="More" className="wp-corner-panel">
             <button
               type="button"
-              className="wp-menu-row danger"
-              disabled={!canClear}
-              onClick={() => { closePanel(); setShowClearConfirm(true); }}
+              className="wp-menu-row"
+              onClick={() => { closePanel(); onDownload(); }}
             >
-              <TrashIcon size={18} />
-              <span className="wp-menu-text">{typing ? 'Clear typing' : 'Clear board'}</span>
+              <DownloadIcon size={18} />
+              <span className="wp-menu-text">Download image</span>
             </button>
             <span className="wp-menu-divider" aria-hidden="true" />
             <Toggle

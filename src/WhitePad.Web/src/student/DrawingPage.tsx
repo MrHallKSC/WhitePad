@@ -21,6 +21,8 @@ import {
   restoreNeedsReplay, takeOff, undo as undoHistory, EMPTY_HISTORY, type BoardHistory, type ErasedItem, type HistoryChange,
 } from './boardHistory';
 import { AREA_ERASER_WIDTH, ERASER_REACH, shapeTouched, strokeTouched } from './eraserHitTest';
+import { fileStamp, safeFileName, saveBlob } from '../teacher/boardDownloads';
+import { drawTypedAnswer } from '../teacher/boardRender';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
 import { isPaperColor, paperFor } from '../shared/paper';
@@ -111,6 +113,7 @@ function restoreSavedBoard(storageId: string, studentId: string, question: strin
 
 function DrawingPage({
   studentId,
+  displayName,
   connection,
   storageId,
   signedIn,
@@ -1312,6 +1315,33 @@ function DrawingPage({
     }
   }, [connection]);
 
+  // A picture of the board as it looks here (paper, the teacher's picture and
+  // the ink; or the typed answer), saved as a PNG named after the student.
+  const handleDownload = useCallback(() => {
+    const background = backgroundCanvasRef.current;
+    const ink = canvasRef.current;
+    if (!background || !ink || ink.width === 0 || ink.height === 0) return;
+    const image = document.createElement('canvas');
+    image.width = ink.width;
+    image.height = ink.height;
+    const ctx = image.getContext('2d');
+    if (!ctx) return;
+    if (inputModeRef.current === 'type') {
+      ctx.fillStyle = paperFor(currentPaperColorRef.current).fill;
+      ctx.fillRect(0, 0, image.width, image.height);
+      drawTypedAnswer(ctx, textRef.current, image.width, image.height);
+    } else {
+      ctx.drawImage(background, 0, 0);
+      ctx.drawImage(ink, 0, 0);
+    }
+    const name = `${safeFileName(displayName, 'My board')} ${fileStamp(new Date())}.png`;
+    image.toBlob(blob => {
+      if (blob) saveBlob(blob, name);
+      image.width = 0;
+      image.height = 0;
+    }, 'image/png');
+  }, [displayName]); // Otherwise refs only
+
   const handleMouseEnter = useCallback(() => {
     const canvas = canvasRef.current;
     if (canvas) canvasRectRef.current = canvas.getBoundingClientRect();
@@ -1379,6 +1409,7 @@ function DrawingPage({
         onUndo={handleUndo}
         onRedo={handleRedo}
         onClear={handleClear}
+        onDownload={handleDownload}
         canUndo={history.undo.length > 0}
         canRedo={history.redo.length > 0}
         inputMode={inputMode}

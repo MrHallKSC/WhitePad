@@ -6,6 +6,16 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.10.0] - 2026-12-14
+
+- Clear board is a bin on the tool rail (it clears the typed answer when
+  typing), no longer in the More menu. It still asks first.
+- Save Image to Photos (More menu): adds a picture of the board as it looks on
+  screen (or the typed answer) to the photo library. Asks only for permission
+  to add photos (`NSPhotoLibraryAddUsageDescription`);
+  `Features/Whiteboard/BoardImageSaver.swift`. Demo scene `clear` for the CI
+  screenshots.
+
 ## [0.9.0] - 2026-12-14
 
 - The eraser takes off whole strokes: touch any part of a line and all of it

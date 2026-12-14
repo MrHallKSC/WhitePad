@@ -7,6 +7,14 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.26.0] - 2026-12-14
+
+- Clear board is a bin on the tool rail (under Undo and Redo; it clears the
+  typed answer when typing), no longer in the More menu. It still asks first.
+- Download image (More menu): saves a PNG of the student's board as it looks
+  on their screen (paper, the teacher's picture and the ink, or the typed
+  answer), named after the student and the time.
+
 ## [0.25.0] - 2026-12-14
 
 - The eraser takes off whole strokes: touch any part of a line and all of
