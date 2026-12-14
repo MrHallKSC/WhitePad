@@ -7,6 +7,8 @@ namespace WhitePad.Server.Services;
 public class InMemoryRoomStateManager : IRoomStateManager
 {
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
+    // Secondary index for O(1) lock-free lookup and disconnect by SignalR ConnectionId.
+    private readonly ConcurrentDictionary<string, (Room Room, Student Student)> _studentsByConnection = new();
     private readonly ITokenGenerator _tokenGenerator;
 
     public InMemoryRoomStateManager(ITokenGenerator tokenGenerator)
@@ -35,8 +37,21 @@ public class InMemoryRoomStateManager : IRoomStateManager
         return ValueTask.FromResult(room);
     }
 
-    public ValueTask<bool> RemoveRoomAsync(string roomId) =>
-        ValueTask.FromResult(_rooms.TryRemove(roomId, out _));
+    public ValueTask<bool> RemoveRoomAsync(string roomId)
+    {
+        if (!_rooms.TryRemove(roomId, out var room))
+            return ValueTask.FromResult(false);
+
+        lock (room.SyncRoot)
+        {
+            foreach (var student in room.Participants)
+            {
+                RemoveConnectionIndex(student.ConnectionId, room, student);
+            }
+        }
+
+        return ValueTask.FromResult(true);
+    }
 
     public ValueTask<bool> ValidateJoinTokenAsync(string roomId, string joinToken)
     {
@@ -77,8 +92,42 @@ public class InMemoryRoomStateManager : IRoomStateManager
         if (!_rooms.TryGetValue(roomId, out var room))
             throw new InvalidOperationException("Room not found");
 
+        if (!string.IsNullOrEmpty(connectionId) && _studentsByConnection.TryGetValue(connectionId, out var existingConn))
+        {
+            if (existingConn.Student.IsConnected && existingConn.Student.ConnectionId == connectionId)
+                throw new InvalidOperationException("This connection has already joined a room.");
+        }
+
         lock (room.SyncRoot)
         {
+            // With school sign-in on, a pupil keeps a single seat per room: rejoining
+            // from another tab or iPad takes over their existing tile instead of
+            // duplicating them or exhausting room capacity.
+            if (!string.IsNullOrEmpty(accountId))
+            {
+                var existingAccount = room.Participants.FirstOrDefault(s => s.AccountId == accountId);
+                if (existingAccount != null)
+                {
+                    if (!string.IsNullOrEmpty(existingAccount.ConnectionId) && existingAccount.ConnectionId != connectionId)
+                        RemoveConnectionIndex(existingAccount.ConnectionId, room, existingAccount);
+
+                    // Rotate the session token so the replaced device cannot auto-resume and
+                    // fight the newly joined device over the same seat.
+                    existingAccount.StudentSessionToken = CreateStudentSessionToken(room);
+                    if (!string.IsNullOrWhiteSpace(displayName))
+                        existingAccount.DisplayName = displayName.Trim();
+                    existingAccount.ConnectionId = connectionId;
+                    existingAccount.IsConnected = true;
+                    existingAccount.DisconnectedAt = null;
+                    existingAccount.LastSeenAt = DateTime.UtcNow;
+                    room.LastActivityAt = DateTime.UtcNow;
+                    if (!string.IsNullOrEmpty(connectionId))
+                        _studentsByConnection[connectionId] = (room, existingAccount);
+
+                    return ValueTask.FromResult(existingAccount);
+                }
+            }
+
             if (room.Participants.Count >= room.Settings.MaxStudents)
             {
                 throw new InvalidOperationException($"Room is full (max {room.Settings.MaxStudents} students)");
@@ -105,6 +154,8 @@ public class InMemoryRoomStateManager : IRoomStateManager
 
             room.Participants.Add(student);
             room.LastActivityAt = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(connectionId))
+                _studentsByConnection[connectionId] = (room, student);
 
             return ValueTask.FromResult(student);
         }
@@ -124,11 +175,26 @@ public class InMemoryRoomStateManager : IRoomStateManager
             if (student == null)
                 return ValueTask.FromResult<Student?>(null);
 
+            if (!string.IsNullOrEmpty(connectionId)
+                && _studentsByConnection.TryGetValue(connectionId, out var existingConn)
+                && !ReferenceEquals(existingConn.Student, student)
+                && existingConn.Student.IsConnected
+                && existingConn.Student.ConnectionId == connectionId)
+            {
+                return ValueTask.FromResult<Student?>(null);
+            }
+
+            var previousConnectionId = student.ConnectionId;
+            if (!string.IsNullOrEmpty(previousConnectionId) && previousConnectionId != connectionId)
+                RemoveConnectionIndex(previousConnectionId, room, student);
+
             student.ConnectionId = connectionId;
             student.IsConnected = true;
             student.DisconnectedAt = null;
             student.LastSeenAt = DateTime.UtcNow;
             room.LastActivityAt = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(connectionId))
+                _studentsByConnection[connectionId] = (room, student);
 
             return ValueTask.FromResult<Student?>(student);
         }
@@ -136,24 +202,22 @@ public class InMemoryRoomStateManager : IRoomStateManager
 
     public ValueTask<(Room? Room, Student? Student)> MarkStudentDisconnectedAsync(string connectionId)
     {
-        foreach (var room in _rooms.Values)
+        if (string.IsNullOrEmpty(connectionId) || !_studentsByConnection.TryRemove(connectionId, out var entry))
+            return ValueTask.FromResult<(Room?, Student?)>((null, null));
+
+        var (room, student) = entry;
+        lock (room.SyncRoot)
         {
-            lock (room.SyncRoot)
-            {
-                var student = room.Participants.FirstOrDefault(s => s.ConnectionId == connectionId);
-                if (student == null)
-                    continue;
+            if (student.ConnectionId != connectionId || !room.Participants.Contains(student))
+                return ValueTask.FromResult<(Room?, Student?)>((null, null));
 
-                student.IsConnected = false;
-                student.DisconnectedAt = DateTime.UtcNow;
-                student.LastSeenAt = DateTime.UtcNow;
-                room.LastActivityAt = DateTime.UtcNow;
+            student.IsConnected = false;
+            student.DisconnectedAt = DateTime.UtcNow;
+            student.LastSeenAt = DateTime.UtcNow;
+            room.LastActivityAt = DateTime.UtcNow;
 
-                return ValueTask.FromResult<(Room?, Student?)>((room, student));
-            }
+            return ValueTask.FromResult<(Room?, Student?)>((room, student));
         }
-
-        return ValueTask.FromResult<(Room?, Student?)>((null, null));
     }
 
     public ValueTask<bool> RemoveStudentIfStillDisconnectedAsync(string roomId, string studentId, string disconnectedConnectionId)
@@ -168,6 +232,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
                 return ValueTask.FromResult(false);
 
             room.Participants.Remove(student);
+            RemoveConnectionIndex(student.ConnectionId, room, student);
             room.LastActivityAt = DateTime.UtcNow;
             return ValueTask.FromResult(true);
         }
@@ -183,6 +248,7 @@ public class InMemoryRoomStateManager : IRoomStateManager
                 if (student != null)
                 {
                     room.Participants.Remove(student);
+                    RemoveConnectionIndex(student.ConnectionId, room, student);
                     room.LastActivityAt = DateTime.UtcNow;
                 }
             }
@@ -193,29 +259,16 @@ public class InMemoryRoomStateManager : IRoomStateManager
 
     public ValueTask<Student?> GetStudentByConnectionIdAsync(string connectionId)
     {
-        foreach (var room in _rooms.Values)
-        {
-            Student? student;
-            lock (room.SyncRoot)
-            {
-                student = room.Participants.FirstOrDefault(s => s.ConnectionId == connectionId);
-            }
-
-            if (student != null)
-                return ValueTask.FromResult<Student?>(student);
-        }
+        if (!string.IsNullOrEmpty(connectionId) && _studentsByConnection.TryGetValue(connectionId, out var entry))
+            return ValueTask.FromResult<Student?>(entry.Student);
 
         return ValueTask.FromResult<Student?>(null);
     }
 
     public ValueTask<(Room? Room, Student? Student)> FindStudentByConnectionIdAsync(string connectionId)
     {
-        foreach (var room in _rooms.Values)
-        {
-            var student = room.FindParticipant(s => s.ConnectionId == connectionId);
-            if (student != null)
-                return ValueTask.FromResult<(Room?, Student?)>((room, student));
-        }
+        if (!string.IsNullOrEmpty(connectionId) && _studentsByConnection.TryGetValue(connectionId, out var entry))
+            return ValueTask.FromResult<(Room?, Student?)>((entry.Room, entry.Student));
 
         return ValueTask.FromResult<(Room?, Student?)>((null, null));
     }
@@ -238,8 +291,24 @@ public class InMemoryRoomStateManager : IRoomStateManager
 
     public ValueTask RestoreRoomAsync(Room room)
     {
-        _rooms.TryAdd(room.RoomId, room);
+        if (_rooms.TryAdd(room.RoomId, room))
+        {
+            lock (room.SyncRoot)
+            {
+                foreach (var student in room.Participants)
+                {
+                    if (student.IsConnected && !string.IsNullOrEmpty(student.ConnectionId))
+                        _studentsByConnection[student.ConnectionId] = (room, student);
+                }
+            }
+        }
         return ValueTask.CompletedTask;
+    }
+
+    private void RemoveConnectionIndex(string? connectionId, Room room, Student student)
+    {
+        if (!string.IsNullOrEmpty(connectionId))
+            _studentsByConnection.TryRemove(KeyValuePair.Create(connectionId, (room, student)));
     }
 
     private static string CreateStudentSessionToken(Room room)

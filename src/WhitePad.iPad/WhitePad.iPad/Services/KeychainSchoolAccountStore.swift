@@ -6,18 +6,30 @@ import Security
 @MainActor
 final class KeychainSchoolAccountStore: SchoolAccountStore {
     private static let service = "com.whitepad.ipad.school-account"
+    /// In-memory cache so UI views (e.g. NativeWhiteboardView's More menu) never
+    /// perform synchronous Keychain XPC round-trips on the main thread during drawing.
+    private var cache: [String: SchoolAccount?] = [:]
 
     func account(for server: URL) -> SchoolAccount? {
+        let key = SchoolSignIn.serverKey(server)
+        if let cached = cache[key] {
+            return cached
+        }
+
         var query = Self.query(for: server)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else {
-            return nil
+        let decoded: SchoolAccount?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data {
+            decoded = try? JSONDecoder().decode(SchoolAccount.self, from: data)
+        } else {
+            decoded = nil
         }
-        return try? JSONDecoder().decode(SchoolAccount.self, from: data)
+        cache[key] = decoded
+        return decoded
     }
 
     func save(_ account: SchoolAccount, for server: URL) {
@@ -26,11 +38,14 @@ final class KeychainSchoolAccountStore: SchoolAccountStore {
         var item = Self.query(for: server)
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        if SecItemAdd(item as CFDictionary, nil) == errSecSuccess {
+            cache[SchoolSignIn.serverKey(server)] = account
+        }
     }
 
     func remove(for server: URL) {
         SecItemDelete(Self.query(for: server) as CFDictionary)
+        cache.updateValue(nil, forKey: SchoolSignIn.serverKey(server))
     }
 
     private static func query(for server: URL) -> [String: Any] {

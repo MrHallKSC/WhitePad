@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { BoardPictureImage, renderBoard } from './boardRender';
+import { BoardPictureImage, BoardRenderCursor, renderBoardIncremental } from './boardRender';
 import { EMPTY_TEACHER_BOARD, TeacherBoardState } from './teacherBoardState';
 
 /** The room's picture (behind every board's ink): set once for a whole grid of boards. */
@@ -12,19 +12,29 @@ interface BoardCanvasProps {
 
 /**
  * A student's board, drawn sharp at whatever size CSS gives it (the wrapper
- * sets the 4:3 shape). It redraws only when the board or its size changes, or
- * when the browser has thrown the canvas away (memory pressure, a long-hidden tab).
+ * sets the 4:3 shape). It coalesces updates onto animation frames and draws
+ * new stroke segments incrementally when possible, falling back to a full
+ * redraw on resize, undo, clear, or when the browser discards the canvas.
  */
 function BoardCanvas({ board = EMPTY_TEACHER_BOARD, className = '' }: BoardCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cursorRef = useRef<BoardRenderCursor | null>(null);
+  const rafRef = useRef<number | null>(null);
   const picture = useContext(BoardPictureContext);
 
-  const draw = useCallback(() => {
+  const draw = useCallback((forceFull = false) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    renderBoard(ctx, board, canvas.width, canvas.height, picture);
+    cursorRef.current = renderBoardIncremental(
+      ctx,
+      board,
+      canvas.width,
+      canvas.height,
+      picture,
+      forceFull ? null : cursorRef.current,
+    );
   }, [board, picture]);
 
   const drawRef = useRef(draw);
@@ -43,7 +53,8 @@ function BoardCanvas({ board = EMPTY_TEACHER_BOARD, className = '' }: BoardCanva
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
-        drawRef.current();
+        cursorRef.current = null;
+        drawRef.current(true);
       }
     };
 
@@ -58,13 +69,31 @@ function BoardCanvas({ board = EMPTY_TEACHER_BOARD, className = '' }: BoardCanva
   }, []);
 
   useEffect(() => {
-    draw();
+    if (typeof requestAnimationFrame !== 'function') {
+      drawRef.current(false);
+      return;
+    }
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      drawRef.current(false);
+    });
   }, [draw]);
+
+  useEffect(() => () => {
+    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const redraw = () => drawRef.current();
+    const redraw = () => {
+      cursorRef.current = null;
+      drawRef.current(true);
+    };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') redraw();
     };

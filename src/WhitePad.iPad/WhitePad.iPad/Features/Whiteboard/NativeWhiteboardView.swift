@@ -15,16 +15,10 @@ struct NativeWhiteboardView: View {
     @State private var currentBackground: BackgroundType = .none
     @State private var currentPaperColor: PaperColor = .white
 
-    @State private var strokes: [DrawingStroke] = []
-    @State private var shapes: [WhiteboardShape] = []
     @State private var drawOrder: [String] = []
     @State private var undoneItems: [WhiteboardHistoryItem] = []
-    @State private var recorder: DrawingStrokeRecorder?
-    @State private var shapeDraft: WhiteboardShape?
-    @State private var shapeStart: CGPoint?
-    /// Where the Pencil is predicted to go next: drawn ahead of the tip so ink
-    /// keeps up with it, never recorded or sent.
-    @State private var predictedPoints: [StrokePoint] = []
+    @StateObject private var surface = LiveBoardSurfaceState()
+    @State private var resolvedPicture: (id: String, picture: ResolvedBoardPicture)?
     @State private var openPanel: ChromePanel?
     @State private var isClearConfirmationVisible = false
     /// True while the pen is on the page: the controls fade back so the
@@ -68,7 +62,7 @@ struct NativeWhiteboardView: View {
             }
 
             if session.isWatchingSpotlight, let spotlight = session.spotlight {
-                SpotlightView(spotlight: spotlight, board: session.spotlightBoard, picture: session.picture)
+                SpotlightView(spotlight: spotlight, boardStore: session.spotlightBoardStore, picture: session.picture)
                     .transition(.opacity)
             }
         }
@@ -120,6 +114,18 @@ struct NativeWhiteboardView: View {
         .onChange(of: fadeWhileDrawing) { _, isOn in
             if !isOn {
                 endInking(immediately: true)
+            }
+        }
+        .task(id: session.picture?.id) {
+            guard let picture = session.picture else {
+                resolvedPicture = nil
+                _ = await BoardPictureImages.shared.prepare(nil)
+                return
+            }
+            if let prepared = await BoardPictureImages.shared.prepare(picture) {
+                resolvedPicture = (picture.id, prepared)
+            } else {
+                resolvedPicture = nil
             }
         }
         .onAppear {
@@ -449,8 +455,7 @@ struct NativeWhiteboardView: View {
             let demoShapes = scene == .picture
                 ? []
                 : DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
-            strokes = demoStrokes
-            shapes = demoShapes
+            surface.replaceAll(strokes: demoStrokes, shapes: demoShapes)
             drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
 
             // Panels open once the screen is on display.
@@ -497,40 +502,35 @@ struct NativeWhiteboardView: View {
     }
 
     private var canvas: some View {
-        // The teacher's picture, if any: decoded once, not on every redraw.
-        let picture = BoardPictureImages.shared.resolve(session.picture)
-        return Canvas { context, size in
-            drawBackground(in: &context, size: size)
-
-            if let picture {
-                // Ink on a layer of its own, so the eraser leaves the picture alone.
-                BoardDrawing.draw(picture: picture, in: &context, size: size)
-                context.drawLayer { layer in
-                    drawInk(in: &layer, size: size, erases: true)
-                }
-            } else {
-                drawInk(in: &context, size: size, erases: false)
-            }
+        let activePicture: ResolvedBoardPicture? = if let picture = session.picture {
+            resolvedPicture?.id == picture.id ? resolvedPicture?.picture : BoardPictureImages.shared.resolve(picture)
+        } else {
+            nil
         }
-        .overlay {
-            GeometryReader { canvasGeometry in
-                DrawingInputView { event in
-                    handleInput(event, canvasSize: canvasGeometry.size)
-                }
-                .allowsHitTesting(!session.isInputBlocked && !isTyping)
+        return WhiteboardCanvasLayer(
+            surface: surface,
+            background: currentBackground,
+            paperColor: currentPaperColor,
+            picture: activePicture,
+            drawOrder: drawOrder,
+            isInputEnabled: !session.isInputBlocked && !isTyping,
+            onInput: { event, canvasSize in
+                handleInput(event, canvasSize: canvasSize)
             }
-        }
+        )
     }
 
     private func handleInput(_ event: DrawingInputEvent, canvasSize: CGSize) {
         guard !session.isInputBlocked else {
             // Locked mid-stroke: keep what was drawn so far, drop any shape preview.
-            predictedPoints = []
-            shapeDraft = nil
-            shapeStart = nil
-            if recorder != nil, let sample = event.lastSample {
+            surface.predictedPoints = []
+            surface.shapeDraft = nil
+            surface.shapeStart = nil
+            if surface.recorder != nil, let sample = event.lastSample {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: true)
                 finishStroke()
+            } else {
+                surface.notifyLiveChange()
             }
             endInking(immediately: true)
             return
@@ -539,40 +539,44 @@ struct NativeWhiteboardView: View {
         switch event {
         case .began(let sample):
             beginInking()
-            predictedPoints = []
+            surface.predictedPoints = []
             if currentTool.isShape {
-                shapeStart = sample.location
+                surface.shapeStart = sample.location
                 updateShapeDraft(start: sample.location, end: sample.location, canvasSize: canvasSize)
             } else {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: false)
             }
+            surface.notifyLiveChange()
 
         case .moved(let samples, let predicted):
             if currentTool.isShape {
-                if let shapeStart, let last = samples.last {
+                if let shapeStart = surface.shapeStart, let last = samples.last {
                     updateShapeDraft(start: shapeStart, end: last.location, canvasSize: canvasSize)
                 }
             } else {
                 for sample in samples {
                     appendPoint(sample, canvasSize: canvasSize, isComplete: false)
                 }
-                predictedPoints = predicted.map {
+                surface.predictedPoints = predicted.map {
                     DrawingStrokeRecorder.normalize($0.location, canvasSize: canvasSize, pressure: $0.pressure)
                 }
             }
+            // Single redraw tick per touch event even when multiple coalesced samples arrive.
+            surface.notifyLiveChange()
 
         case .ended(let sample):
             endInking()
-            predictedPoints = []
+            surface.predictedPoints = []
             if currentTool.isShape {
-                if let shapeStart {
+                if let shapeStart = surface.shapeStart {
                     completeShape(start: shapeStart, end: sample.location, canvasSize: canvasSize)
                 }
-                shapeStart = nil
+                surface.shapeStart = nil
             } else {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: true)
                 finishStroke()
             }
+            surface.notifyLiveChange()
 
         case .cancelled:
             endInking()
@@ -583,18 +587,20 @@ struct NativeWhiteboardView: View {
     /// Throws away the stroke or shape being drawn (e.g. a palm that touched
     /// down before the Pencil), including whatever of it reached the teacher.
     private func cancelInProgress() {
-        predictedPoints = []
-        shapeDraft = nil
-        shapeStart = nil
+        surface.predictedPoints = []
+        surface.shapeDraft = nil
+        surface.shapeStart = nil
 
-        guard let strokeId = recorder?.activeStrokeId else {
-            recorder = nil
+        guard let strokeId = surface.recorder?.activeStrokeId else {
+            surface.recorder = nil
+            surface.notifyLiveChange()
             return
         }
 
-        let reachedTeacher = recorder?.hasSentPoints ?? false
-        recorder?.reset()
-        recorder = nil
+        let reachedTeacher = surface.recorder?.hasSentPoints ?? false
+        surface.recorder?.reset()
+        surface.recorder = nil
+        surface.notifyLiveChange()
 
         if reachedTeacher {
             Task {
@@ -750,8 +756,8 @@ struct NativeWhiteboardView: View {
     }
 
     private func appendPoint(_ sample: DrawingInputSample, canvasSize: CGSize, isComplete: Bool) {
-        if recorder == nil {
-            recorder = DrawingStrokeRecorder(
+        if surface.recorder == nil {
+            surface.recorder = DrawingStrokeRecorder(
                 studentId: session.studentId,
                 color: currentColor,
                 lineWidth: currentThickness,
@@ -761,7 +767,7 @@ struct NativeWhiteboardView: View {
             )
         }
 
-        if let batch = recorder?.appendPoint(
+        if let batch = surface.recorder?.appendPoint(
             at: sample.location,
             canvasSize: canvasSize,
             pressure: sample.pressure,
@@ -772,23 +778,23 @@ struct NativeWhiteboardView: View {
     }
 
     private func finishStroke() {
-        guard let stroke = recorder?.finishStroke() else {
-            recorder = nil
+        guard let stroke = surface.recorder?.finishStroke() else {
+            surface.recorder = nil
             return
         }
 
-        strokes.append(stroke)
+        surface.commit(stroke: stroke)
         drawOrder.append(stroke.id)
         undoneItems = []
-        recorder = nil
+        surface.recorder = nil
     }
 
     private func updateShapeDraft(start: CGPoint, end: CGPoint, canvasSize: CGSize) {
         let points = normalizedShapePoints(start: start, end: end, canvasSize: canvasSize)
         guard !points.isEmpty else { return }
 
-        let shapeId = shapeDraft?.shapeId ?? "\(session.studentId)-shape-\(UUID().uuidString)"
-        shapeDraft = WhiteboardShape(
+        let shapeId = surface.shapeDraft?.shapeId ?? "\(session.studentId)-shape-\(UUID().uuidString)"
+        surface.shapeDraft = WhiteboardShape(
             shapeId: shapeId,
             studentId: session.studentId,
             type: currentTool,
@@ -803,7 +809,7 @@ struct NativeWhiteboardView: View {
 
     private func completeShape(start: CGPoint, end: CGPoint, canvasSize: CGSize) {
         updateShapeDraft(start: start, end: end, canvasSize: canvasSize)
-        guard let draft = shapeDraft else { return }
+        guard let draft = surface.shapeDraft else { return }
 
         let shape = WhiteboardShape(
             shapeId: draft.shapeId,
@@ -817,10 +823,10 @@ struct NativeWhiteboardView: View {
             isComplete: true
         )
 
-        shapes.append(shape)
+        surface.commit(shape: shape)
         drawOrder.append(shape.shapeId)
         undoneItems = []
-        shapeDraft = nil
+        surface.shapeDraft = nil
 
         Task {
             await session.sendShape(shape)
@@ -847,11 +853,9 @@ struct NativeWhiteboardView: View {
     private func undoLastItem() {
         guard let id = drawOrder.popLast() else { return }
 
-        if let strokeIndex = strokes.firstIndex(where: { $0.id == id }) {
-            let stroke = strokes.remove(at: strokeIndex)
+        if let stroke = surface.removeStroke(id: id) {
             undoneItems.append(.stroke(stroke))
-        } else if let shapeIndex = shapes.firstIndex(where: { $0.shapeId == id }) {
-            let shape = shapes.remove(at: shapeIndex)
+        } else if let shape = surface.removeShape(id: id) {
             undoneItems.append(.shape(shape))
         }
 
@@ -865,11 +869,11 @@ struct NativeWhiteboardView: View {
 
         switch item {
         case .stroke(let stroke):
-            strokes.append(stroke)
+            surface.commit(stroke: stroke)
             drawOrder.append(stroke.id)
             resend(stroke)
         case .shape(let shape):
-            shapes.append(shape)
+            surface.commit(shape: shape)
             drawOrder.append(shape.shapeId)
             Task {
                 await session.sendShape(shape)
@@ -891,13 +895,9 @@ struct NativeWhiteboardView: View {
     }
 
     private func clearLocalBoard() {
-        strokes = []
-        shapes = []
         drawOrder = []
         undoneItems = []
-        recorder?.reset()
-        recorder = nil
-        shapeDraft = nil
+        surface.clearAll()
     }
 
     private func sendBackgroundUpdate() {
@@ -926,9 +926,9 @@ struct NativeWhiteboardView: View {
             background: currentBackground,
             paperColor: currentPaperColor,
             drawOrder: drawOrder,
-            strokes: strokes,
-            shapes: shapes,
-            inProgressBatches: recorder?.replayBatches(chunkSize: BoardReplay.chunkSize) ?? []
+            strokes: Array(surface.strokesById.values),
+            shapes: Array(surface.shapesById.values),
+            inProgressBatches: surface.recorder?.replayBatches(chunkSize: BoardReplay.chunkSize) ?? []
         )
 
         Task {
@@ -941,48 +941,240 @@ struct NativeWhiteboardView: View {
             await session.sendStrokeBatch(batch)
         }
     }
+}
 
-    private func drawBackground(in context: inout GraphicsContext, size: CGSize) {
-        BoardDrawing.drawPaper(in: &context, size: size, background: currentBackground, paperColor: currentPaperColor)
+/// Holds live 120Hz Pencil state and the offscreen Retina cache for committed
+/// ink, isolated from `NativeWhiteboardView` so touch movement never
+/// re-evaluates chrome or toolbars.
+@MainActor
+private final class LiveBoardSurfaceState: ObservableObject {
+    @Published private(set) var drawTick = 0
+
+    var recorder: DrawingStrokeRecorder?
+    var predictedPoints: [StrokePoint] = []
+    var shapeDraft: WhiteboardShape?
+    var shapeStart: CGPoint?
+
+    private(set) var strokesById: [String: DrawingStroke] = [:]
+    private(set) var shapesById: [String: WhiteboardShape] = [:]
+
+    private var committedRevision = 0
+    private var cachedRevision = -1
+    private var cachedSize: CGSize = .zero
+    private var cachedScale: CGFloat = 0
+    private var cachedContext: CGContext?
+    private var cachedImage: CGImage?
+
+    func notifyLiveChange() {
+        drawTick &+= 1
     }
 
-    /// Strokes and shapes in the order drawn, then the stroke or shape being drawn now.
-    private func drawInk(in context: inout GraphicsContext, size: CGSize, erases: Bool) {
+    private func canIncrementallyDrawIntoCachedContext() -> CGContext? {
+        guard let ctx = cachedContext,
+              cachedRevision &+ 1 == committedRevision,
+              cachedSize.width > 0,
+              cachedSize.height > 0,
+              cachedScale > 0 else {
+            return nil
+        }
+        let expectedWidth = max(1, Int((cachedSize.width * cachedScale).rounded()))
+        let expectedHeight = max(1, Int((cachedSize.height * cachedScale).rounded()))
+        guard ctx.width == expectedWidth, ctx.height == expectedHeight else {
+            cachedContext = nil
+            return nil
+        }
+        return ctx
+    }
+
+    func commit(stroke: DrawingStroke) {
+        strokesById[stroke.id] = stroke
+        committedRevision &+= 1
+        if let ctx = canIncrementallyDrawIntoCachedContext() {
+            BoardDrawing.draw(stroke: stroke, in: ctx, size: cachedSize, erases: true)
+            cachedImage = ctx.makeImage()
+            cachedRevision = committedRevision
+        }
+        drawTick &+= 1
+    }
+
+    func commit(shape: WhiteboardShape) {
+        shapesById[shape.shapeId] = shape
+        committedRevision &+= 1
+        if let ctx = canIncrementallyDrawIntoCachedContext() {
+            BoardDrawing.draw(shape: shape, in: ctx, size: cachedSize)
+            cachedImage = ctx.makeImage()
+            cachedRevision = committedRevision
+        }
+        drawTick &+= 1
+    }
+
+    func removeStroke(id: String) -> DrawingStroke? {
+        guard let removed = strokesById.removeValue(forKey: id) else { return nil }
+        committedRevision &+= 1
+        drawTick &+= 1
+        return removed
+    }
+
+    func removeShape(id: String) -> WhiteboardShape? {
+        guard let removed = shapesById.removeValue(forKey: id) else { return nil }
+        committedRevision &+= 1
+        drawTick &+= 1
+        return removed
+    }
+
+    func replaceAll(strokes: [DrawingStroke], shapes: [WhiteboardShape]) {
+        strokesById = Dictionary(uniqueKeysWithValues: strokes.map { ($0.id, $0) })
+        shapesById = Dictionary(uniqueKeysWithValues: shapes.map { ($0.shapeId, $0) })
+        committedRevision &+= 1
+        drawTick &+= 1
+    }
+
+    func clearAll() {
+        strokesById = [:]
+        shapesById = [:]
+        recorder?.reset()
+        recorder = nil
+        predictedPoints = []
+        shapeDraft = nil
+        shapeStart = nil
+        committedRevision &+= 1
+        cachedImage = nil
+        drawTick &+= 1
+    }
+
+    func activeStroke(paperColor: PaperColor) -> DrawingStroke? {
+        guard let recorder, let activeStrokeId = recorder.activeStrokeId, !recorder.activePoints.isEmpty else {
+            return nil
+        }
+        let points = predictedPoints.isEmpty
+            ? recorder.activePoints
+            : recorder.activePoints + predictedPoints
+        return DrawingStroke(
+            id: activeStrokeId,
+            points: points,
+            color: recorder.color,
+            lineWidth: recorder.lineWidth,
+            paperColor: paperColor,
+            isEraser: recorder.isEraser
+        )
+    }
+
+    func committedImage(size: CGSize, scale: CGFloat, drawOrder: [String]) -> CGImage? {
+        guard size.width > 0, size.height > 0, scale > 0 else { return nil }
+        let pixelWidth = max(1, Int((size.width * scale).rounded()))
+        let pixelHeight = max(1, Int((size.height * scale).rounded()))
+
+        if drawOrder.isEmpty {
+            if let existing = cachedContext,
+               existing.width == pixelWidth,
+               existing.height == pixelHeight,
+               cachedSize == size,
+               cachedScale == scale {
+                existing.clear(CGRect(origin: .zero, size: size))
+            } else {
+                // Drop stale-sized context so the next commit rebuilds at the new board size.
+                cachedContext = nil
+            }
+            cachedRevision = committedRevision
+            cachedSize = size
+            cachedScale = scale
+            cachedImage = nil
+            return nil
+        }
+        if cachedRevision == committedRevision, cachedSize == size, cachedScale == scale {
+            return cachedImage
+        }
+
+        let context: CGContext
+        if let existing = cachedContext, existing.width == pixelWidth, existing.height == pixelHeight, cachedSize == size, cachedScale == scale {
+            existing.clear(CGRect(origin: .zero, size: size))
+            context = existing
+        } else {
+            guard let created = CGContext(
+                data: nil,
+                width: pixelWidth,
+                height: pixelHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else {
+                return nil
+            }
+            created.translateBy(x: 0, y: CGFloat(pixelHeight))
+            created.scaleBy(x: CGFloat(pixelWidth) / size.width, y: -CGFloat(pixelHeight) / size.height)
+            cachedContext = created
+            context = created
+        }
+
         for id in drawOrder {
-            if let stroke = strokes.first(where: { $0.id == id }) {
-                draw(stroke: stroke, in: &context, size: size, erases: erases)
-            } else if let shape = shapes.first(where: { $0.shapeId == id }) {
-                draw(shape: shape, in: &context, size: size)
+            if let stroke = strokesById[id] {
+                BoardDrawing.draw(stroke: stroke, in: context, size: size, erases: true)
+            } else if let shape = shapesById[id] {
+                BoardDrawing.draw(shape: shape, in: context, size: size)
             }
         }
 
-        if let recorder, let activeStrokeId = recorder.activeStrokeId, !recorder.activePoints.isEmpty {
-            draw(
-                stroke: DrawingStroke(
-                    id: activeStrokeId,
-                    points: recorder.activePoints + predictedPoints,
-                    color: recorder.color,
-                    lineWidth: recorder.lineWidth,
-                    paperColor: currentPaperColor,
-                    isEraser: recorder.isEraser
-                ),
-                in: &context,
-                size: size,
-                erases: erases
-            )
-        }
-
-        if let shapeDraft {
-            draw(shape: shapeDraft, in: &context, size: size, isPreview: true)
-        }
+        cachedSize = size
+        cachedScale = scale
+        cachedRevision = committedRevision
+        cachedImage = context.makeImage()
+        return cachedImage
     }
+}
 
-    private func draw(stroke: DrawingStroke, in context: inout GraphicsContext, size: CGSize, erases: Bool) {
-        BoardDrawing.draw(stroke: stroke, in: &context, size: size, erases: erases)
-    }
+private struct WhiteboardCanvasLayer: View {
+    @ObservedObject var surface: LiveBoardSurfaceState
+    let background: BackgroundType
+    let paperColor: PaperColor
+    let picture: ResolvedBoardPicture?
+    let drawOrder: [String]
+    let isInputEnabled: Bool
+    let onInput: (DrawingInputEvent, CGSize) -> Void
 
-    private func draw(shape: WhiteboardShape, in context: inout GraphicsContext, size: CGSize, isPreview: Bool = false) {
-        BoardDrawing.draw(shape: shape, in: &context, size: size, isPreview: isPreview)
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let _ = surface.drawTick
+        return Canvas { context, size in
+            BoardDrawing.drawPaper(in: &context, size: size, background: background, paperColor: paperColor)
+            if let picture {
+                BoardDrawing.draw(picture: picture, in: &context, size: size)
+            }
+
+            let committed = surface.committedImage(size: size, scale: displayScale, drawOrder: drawOrder)
+            let activeStroke = surface.activeStroke(paperColor: paperColor)
+            let shapeDraft = surface.shapeDraft
+
+            if let activeStroke, activeStroke.isEraser {
+                // Only allocate an offscreen layer during an active eraser drag.
+                context.drawLayer { layer in
+                    if let committed {
+                        layer.draw(Image(decorative: committed, scale: displayScale), in: CGRect(origin: .zero, size: size))
+                    }
+                    BoardDrawing.draw(stroke: activeStroke, in: &layer, size: size, erases: true)
+                }
+            } else {
+                if let committed {
+                    context.draw(Image(decorative: committed, scale: displayScale), in: CGRect(origin: .zero, size: size))
+                }
+                if let activeStroke {
+                    BoardDrawing.draw(stroke: activeStroke, in: &context, size: size, erases: false)
+                }
+            }
+
+            if let shapeDraft {
+                BoardDrawing.draw(shape: shapeDraft, in: &context, size: size, isPreview: true)
+            }
+        }
+        .overlay {
+            GeometryReader { canvasGeometry in
+                DrawingInputView { event in
+                    onInput(event, canvasGeometry.size)
+                }
+                .allowsHitTesting(isInputEnabled)
+            }
+        }
     }
 }
 

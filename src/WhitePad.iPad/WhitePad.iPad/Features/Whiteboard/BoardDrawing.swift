@@ -7,18 +7,46 @@ struct ResolvedBoardPicture {
     let size: CGSize
 }
 
-/// Decodes the teacher's picture once (a board redraws on every Pencil movement).
+/// Decodes the teacher's picture once (off the main thread when prepared),
+/// caches failed IDs to avoid retry loops, and releases the bitmap on removal.
 @MainActor
 final class BoardPictureImages {
     static let shared = BoardPictureImages()
-    private var cached: (id: String, picture: ResolvedBoardPicture)?
+    private var cached: (id: String, picture: ResolvedBoardPicture?)?
+    private var latestPrepareId: String?
 
     func resolve(_ picture: BoardPicture?) -> ResolvedBoardPicture? {
-        guard let picture else { return nil }
+        guard let picture else {
+            cached = nil
+            latestPrepareId = nil
+            return nil
+        }
         if let cached, cached.id == picture.id { return cached.picture }
-        guard let uiImage = UIImage(data: picture.data) else { return nil }
+        guard let uiImage = UIImage(data: picture.data) else {
+            cached = (picture.id, nil)
+            return nil
+        }
         let resolved = ResolvedBoardPicture(image: Image(uiImage: uiImage), size: uiImage.size)
         cached = (picture.id, resolved)
+        return resolved
+    }
+
+    func prepare(_ picture: BoardPicture?) async -> ResolvedBoardPicture? {
+        guard let picture else {
+            cached = nil
+            latestPrepareId = nil
+            return nil
+        }
+        let id = picture.id
+        latestPrepareId = id
+        if let cached, cached.id == id { return cached.picture }
+        let data = picture.data
+        let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+            UIImage(data: data)?.preparingForDisplay()
+        }.value
+        guard !Task.isCancelled, latestPrepareId == id else { return nil }
+        let resolved = decoded.map { ResolvedBoardPicture(image: Image(uiImage: $0), size: $0.size) }
+        cached = (id, resolved)
         return resolved
     }
 }
@@ -56,14 +84,13 @@ enum BoardDrawing {
             while x < size.width {
                 var y = spacing
                 while y < size.height {
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)),
-                        with: .color(Color(hex: paperColor.dotHex))
-                    )
+                    path.addEllipse(in: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5))
                     y += spacing
                 }
                 x += spacing
             }
+            context.fill(path, with: .color(Color(hex: paperColor.dotHex)))
+            return
         case .lined:
             var y = spacing
             while y < size.height {
@@ -125,21 +152,119 @@ enum BoardDrawing {
         )
         let baseWidth = abs(stroke.lineWidth) * lineWidthScale
 
+        var currentPath = Path()
+        var currentWidth: Double?
+        var lastEnd: CGPoint?
+
+        func flush() {
+            guard let width = currentWidth, !currentPath.isEmpty else { return }
+            context.stroke(currentPath, with: shading, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            currentPath = Path()
+            currentWidth = nil
+            lastEnd = nil
+        }
+
         for segment in StrokeGeometry.segments(stroke.points) {
             let width = stroke.isEraser ? baseWidth : baseWidth * segment.widthFactor
             let start = denormalize(segment.start, size: size)
 
             if segment.isDot {
+                flush()
                 let dot = CGRect(x: start.x - width / 2, y: start.y - width / 2, width: width, height: width)
                 context.fill(Path(ellipseIn: dot), with: shading)
                 continue
             }
 
-            var path = Path()
-            path.move(to: start)
-            path.addQuadCurve(to: denormalize(segment.end, size: size), control: denormalize(segment.control, size: size))
-            context.stroke(path, with: shading, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            let end = denormalize(segment.end, size: size)
+            let control = denormalize(segment.control, size: size)
+
+            if let existingWidth = currentWidth, abs(existingWidth - width) <= 0.05 {
+                if lastEnd != start {
+                    currentPath.move(to: start)
+                }
+                currentPath.addQuadCurve(to: end, control: control)
+                lastEnd = end
+            } else {
+                flush()
+                currentWidth = width
+                currentPath.move(to: start)
+                currentPath.addQuadCurve(to: end, control: control)
+                lastEnd = end
+            }
         }
+        flush()
+    }
+
+    /// CoreGraphics renderer for the offscreen committed-ink cache.
+    static func draw(
+        stroke: DrawingStroke,
+        in cgContext: CGContext,
+        size: CGSize,
+        lineWidthScale: Double = 1,
+        erases: Bool = true
+    ) {
+        cgContext.saveGState()
+        defer { cgContext.restoreGState() }
+
+        let cgColor: CGColor
+        if stroke.isEraser && erases {
+            cgContext.setBlendMode(.clear)
+            cgColor = UIColor.black.cgColor
+        } else {
+            let hex = stroke.isEraser ? stroke.paperColor.hex : stroke.color
+            let c = Color.hexComponents(hex)
+            cgColor = UIColor(red: c.red, green: c.green, blue: c.blue, alpha: 1).cgColor
+        }
+
+        cgContext.setStrokeColor(cgColor)
+        cgContext.setFillColor(cgColor)
+        cgContext.setLineCap(.round)
+        cgContext.setLineJoin(.round)
+
+        let baseWidth = abs(stroke.lineWidth) * lineWidthScale
+        var currentPath = CGMutablePath()
+        var currentWidth: Double?
+        var lastEnd: CGPoint?
+
+        func flush() {
+            guard let width = currentWidth, !currentPath.isEmpty else { return }
+            cgContext.setLineWidth(width)
+            cgContext.addPath(currentPath)
+            cgContext.strokePath()
+            currentPath = CGMutablePath()
+            currentWidth = nil
+            lastEnd = nil
+        }
+
+        for segment in StrokeGeometry.segments(stroke.points) {
+            let width = stroke.isEraser ? baseWidth : baseWidth * segment.widthFactor
+            let start = denormalize(segment.start, size: size)
+
+            if segment.isDot {
+                flush()
+                let dot = CGRect(x: start.x - width / 2, y: start.y - width / 2, width: width, height: width)
+                cgContext.fillEllipse(in: dot)
+                continue
+            }
+
+            let end = denormalize(segment.end, size: size)
+            let control = denormalize(segment.control, size: size)
+
+            if let existingWidth = currentWidth, abs(existingWidth - width) <= 0.05 {
+                if lastEnd != start {
+                    currentPath.move(to: start)
+                }
+                currentPath.addQuadCurve(to: end, control: control)
+                lastEnd = end
+            } else {
+                flush()
+                currentWidth = width
+                currentPath.move(to: start)
+                currentPath.addQuadCurve(to: end, control: control)
+                lastEnd = end
+            }
+        }
+        flush()
     }
 
     static func draw(
@@ -150,7 +275,38 @@ enum BoardDrawing {
         isPreview: Bool = false
     ) {
         let lineWidth = shape.lineWidth * lineWidthScale
-        guard shape.points.count >= 2 else { return }
+        guard let path = shapePath(for: shape, size: size, lineWidthScale: lineWidthScale) else { return }
+
+        context.stroke(
+            path,
+            with: .color(Color(hex: shape.color).opacity(isPreview ? 0.55 : 1)),
+            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round, dash: isPreview ? [6, 6] : [])
+        )
+    }
+
+    /// CoreGraphics renderer for committed shapes on the offscreen ink cache.
+    static func draw(
+        shape: WhiteboardShape,
+        in cgContext: CGContext,
+        size: CGSize,
+        lineWidthScale: Double = 1
+    ) {
+        guard let path = shapePath(for: shape, size: size, lineWidthScale: lineWidthScale) else { return }
+        cgContext.saveGState()
+        defer { cgContext.restoreGState() }
+
+        let c = Color.hexComponents(shape.color)
+        cgContext.setStrokeColor(UIColor(red: c.red, green: c.green, blue: c.blue, alpha: 1).cgColor)
+        cgContext.setLineWidth(shape.lineWidth * lineWidthScale)
+        cgContext.setLineCap(.round)
+        cgContext.setLineJoin(.round)
+        cgContext.addPath(path.cgPath)
+        cgContext.strokePath()
+    }
+
+    private static func shapePath(for shape: WhiteboardShape, size: CGSize, lineWidthScale: Double) -> Path? {
+        let lineWidth = shape.lineWidth * lineWidthScale
+        guard shape.points.count >= 2 else { return nil }
 
         var path = Path()
         let start = denormalize(shape.points[0], size: size)
@@ -198,14 +354,10 @@ enum BoardDrawing {
             path.move(to: CGPoint(x: start.x, y: start.y - dy))
             path.addLine(to: CGPoint(x: start.x, y: start.y + dy))
         case .pen, .eraser:
-            return
+            return nil
         }
 
-        context.stroke(
-            path,
-            with: .color(Color(hex: shape.color).opacity(isPreview ? 0.55 : 1)),
-            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round, dash: isPreview ? [6, 6] : [])
-        )
+        return path
     }
 
     private static func denormalize(_ point: StrokePoint, size: CGSize) -> CGPoint {

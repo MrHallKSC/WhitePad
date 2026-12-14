@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using WhitePad.Server.Services;
 
@@ -59,7 +58,7 @@ public static class ServerStatus
             Math.Round(messages, 1),
             Math.Round(drawing, 1),
             metrics.TotalMessages,
-            Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024));
+            Environment.WorkingSet / (1024 * 1024));
     }
 
     private static string ReadVersion()

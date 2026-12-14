@@ -30,8 +30,9 @@ import {
   applyInputModeToBoard,
   applyShapeToBoard,
   applyTextToBoard,
-  applyStrokeBatchToBoard,
+  applyStrokeBatchesToBoard,
   applyUndoToBoard,
+  emptyTeacherBoard,
   TeacherBoardStates,
   updateStudentBoard,
 } from '../teacherBoardState';
@@ -129,7 +130,49 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
       );
     });
 
+    // Coalesce high-frequency ReceiveStrokeBatch messages into at most one React
+    // state commit per animation frame, while flushing immediately before
+    // structural board events (undo, clear, shape, leave, reconnect) so order is
+    // strictly preserved.
+    let pendingBatches = new Map<string, StrokeBatch[]>();
+    let batchFlushRaf: number | null = null;
+
+    const flushPendingBatches = () => {
+      if (batchFlushRaf !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(batchFlushRaf);
+      }
+      batchFlushRaf = null;
+      if (pendingBatches.size === 0) return;
+      const queued = pendingBatches;
+      pendingBatches = new Map();
+      setBoards(prev => {
+        let next = prev;
+        for (const [studentId, batches] of queued) {
+          const current = next[studentId] ?? emptyTeacherBoard();
+          const updated = applyStrokeBatchesToBoard(current, batches);
+          if (updated !== current) {
+            if (next === prev) next = { ...prev };
+            next[studentId] = updated;
+          }
+        }
+        return next;
+      });
+    };
+
+    const scheduleBatchFlush = () => {
+      if (batchFlushRaf !== null) return;
+      if (typeof requestAnimationFrame !== 'function') {
+        flushPendingBatches();
+        return;
+      }
+      batchFlushRaf = requestAnimationFrame(() => {
+        batchFlushRaf = null;
+        flushPendingBatches();
+      });
+    };
+
     conn.on(HubEvents.ParticipantLeft, (data: ParticipantLeft) => {
+      pendingBatches.delete(data.studentId);
       setStudents(prev => prev.filter(s => s.studentId !== data.studentId));
       setBoards(prev => {
         const { [data.studentId]: _removed, ...remaining } = prev;
@@ -138,14 +181,14 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     });
 
     conn.on(HubEvents.ReceiveStrokeBatch, (batch: StrokeBatch) => {
-      setBoards(prev => updateStudentBoard(
-        prev,
-        batch.studentId,
-        board => applyStrokeBatchToBoard(board, batch)
-      ));
+      const list = pendingBatches.get(batch.studentId);
+      if (list) list.push(batch);
+      else pendingBatches.set(batch.studentId, [batch]);
+      scheduleBatchFlush();
     });
 
     conn.on(HubEvents.StrokeUndone, (message: StrokeUndone) => {
+      flushPendingBatches();
       setBoards(prev => updateStudentBoard(
         prev,
         message.studentId,
@@ -154,6 +197,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     });
 
     conn.on(HubEvents.BoardCleared, (message: BoardCleared) => {
+      pendingBatches.delete(message.studentId);
       setBoards(prev => updateStudentBoard(
         prev,
         message.studentId,
@@ -162,6 +206,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
     });
 
     conn.on(HubEvents.ReceiveShape, (shapeDrawn: ShapeDrawn) => {
+      flushPendingBatches();
       setBoards(prev => updateStudentBoard(
         prev,
         shapeDrawn.studentId,
@@ -242,6 +287,7 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
         await conn.invoke(HubMethods.JoinRoomAsTeacher, roomId, teacherToken);
         if (isDisposed) return;
         // Every ParticipantJoined is delivered before the invocation completes.
+        flushPendingBatches();
         setStudents(prev => prev.filter(s => seen.has(s.studentId)));
         setBoards(prev => Object.fromEntries(
           Object.entries(prev).filter(([studentId]) => seen.has(studentId))
@@ -285,6 +331,11 @@ export function useTeacherRoomConnection(roomId: string): TeacherRoomConnectionS
 
     return () => {
       isDisposed = true;
+      if (batchFlushRaf !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(batchFlushRaf);
+        batchFlushRaf = null;
+      }
+      pendingBatches.clear();
       connectionRef.current = null;
       conn.stop();
     };

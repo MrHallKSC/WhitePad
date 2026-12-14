@@ -7,6 +7,26 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.23.0] - 2026-12-14
+
+- Speed up teacher dashboard and student drawing: coalesce incoming stroke
+  batches per animation frame, draw new stroke segments incrementally, skip
+  unnecessary offscreen ink layers, batch dotted/lined paper paths, switch
+  fire-and-forget drawing updates to `send`, and remove per-move React
+  re-renders during erasing and shape dragging.
+- Prevent main-thread freezes on long unspaced typed answers (`wrapText` now
+  uses binary search with early exit) and reuse a single canvas during zip
+  downloads.
+- Harden and scale the server: rate-limit `/auth/app/start` and
+  `/auth/app/token` with bounded pending codes and per-account iPad session
+  caps, enforce one active seat per connection (and per signed-in pupil account
+  per room — joining on a second device replaces the earlier device cleanly,
+  rotates the session token and clears the tile), revoke sessions on Entra
+  front-channel logout (`OnSigningOut`), guard `KickStudent` and
+  `JoinRoomAsStudent` with `MembershipGate`, index students by connection ID in
+  O(1), throttle drawing `LastActivityAt` persistence writes, and remove
+  hot-path allocations in `RateLimitingHubFilter`.
+
 ## [0.22.0] - 2026-12-13
 
 - Give iPad sign-ins student permissions only. Sign out or revoke one session

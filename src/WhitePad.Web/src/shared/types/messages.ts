@@ -42,6 +42,8 @@ export interface JoinRoomResponse {
   error?: string;
   /** The server needs students to sign in with their school account. */
   signInRequired?: boolean;
+  /** Another device signed into the same account took over this seat. */
+  replaced?: boolean;
 }
 
 export interface NewJoinCodeResponse {

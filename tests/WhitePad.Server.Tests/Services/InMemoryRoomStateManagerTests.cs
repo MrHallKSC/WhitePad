@@ -250,4 +250,67 @@ public class InMemoryRoomStateManagerTests
         Assert.Equal("teacher-1", room.TeacherSessionId);
         Assert.True(room.LastActivityAt >= before);
     }
+
+    [Fact]
+    public async Task AddStudentAsync_RejectsDuplicateActiveConnection()
+    {
+        var tokens = new FakeTokenGenerator { RoomId = "room-1", JoinToken = "TOKEN1" };
+        var manager = new InMemoryRoomStateManager(tokens);
+        var room = await manager.CreateRoomAsync();
+
+        await manager.AddStudentAsync(room.RoomId, "conn-1", "Alice");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            manager.AddStudentAsync(room.RoomId, "conn-1", "Alice Again").AsTask());
+        Assert.Single(room.Participants);
+    }
+
+    [Fact]
+    public async Task AddStudentAsync_RebindsExistingSeatForSameSignedInAccount()
+    {
+        var tokens = new FakeTokenGenerator { RoomId = "room-1", JoinToken = "TOKEN1" };
+        var manager = new InMemoryRoomStateManager(tokens);
+        var room = await manager.CreateRoomAsync();
+        room.Settings.MaxStudents = 1;
+
+        var first = await manager.AddStudentAsync(room.RoomId, "conn-1", "Ada", accountId: "acct-ada");
+        var originalToken = first.StudentSessionToken;
+        var rebound = await manager.AddStudentAsync(room.RoomId, "conn-2", "Ada", accountId: "acct-ada");
+
+        Assert.Same(first, rebound);
+        Assert.Single(room.Participants);
+        Assert.Equal("conn-2", rebound.ConnectionId);
+        Assert.NotEqual(originalToken, rebound.StudentSessionToken);
+        Assert.Null(await manager.ResumeStudentAsync(room.RoomId, originalToken, "conn-1", accountId: "acct-ada"));
+        Assert.Null((await manager.FindStudentByConnectionIdAsync("conn-1")).Student);
+        Assert.Same(rebound, (await manager.FindStudentByConnectionIdAsync("conn-2")).Student);
+    }
+
+    [Fact]
+    public async Task RemoveRoomAsync_ClearsConnectionIndex()
+    {
+        var tokens = new FakeTokenGenerator { RoomId = "room-1", JoinToken = "TOKEN1" };
+        var manager = new InMemoryRoomStateManager(tokens);
+        var room = await manager.CreateRoomAsync();
+        await manager.AddStudentAsync(room.RoomId, "conn-1", "Alice");
+
+        Assert.True(await manager.RemoveRoomAsync(room.RoomId));
+        var (foundRoom, foundStudent) = await manager.FindStudentByConnectionIdAsync("conn-1");
+        Assert.Null(foundRoom);
+        Assert.Null(foundStudent);
+    }
+
+    [Fact]
+    public void TouchActivity_ThrottlesFrequentDrawingBumps()
+    {
+        var start = new DateTime(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc);
+        var room = new WhitePad.Server.Models.Room { RoomId = "r1", LastActivityAt = start };
+
+        room.TouchActivity(start.AddSeconds(10));
+        Assert.Equal(start, room.LastActivityAt);
+
+        var later = start.AddMinutes(1);
+        room.TouchActivity(later);
+        Assert.Equal(later, room.LastActivityAt);
+    }
 }

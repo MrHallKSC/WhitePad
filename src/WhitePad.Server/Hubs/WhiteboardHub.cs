@@ -299,28 +299,47 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         if (displayName is { Length: > 100 } || displayName?.Any(char.IsControl) == true)
             return new JoinRoomResponse { Success = false, Error = "Invalid display name." };
 
-        // AddStudentAsync checks capacity under the room lock, so two students
-        // racing for the last place can't both get in. It throws when the room
-        // is full (or was removed in the meantime).
+        // Serialise membership and group changes with ResumeStudentSession and KickStudent.
         Student student;
+        bool replacedExistingSeat;
+        await room.MembershipGate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName, CurrentUser?.Id);
+            var accountId = CurrentUser?.Id;
+            var existingForAccount = !string.IsNullOrEmpty(accountId)
+                ? room.FindParticipant(s => s.AccountId == accountId)
+                : null;
+            var previousConnectionId = existingForAccount?.ConnectionId;
+            replacedExistingSeat = existingForAccount != null;
+            try
+            {
+                student = await _roomStateManager.AddStudentAsync(roomId, Context.ConnectionId, displayName, accountId);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new JoinRoomResponse { Success = false, Error = ex.Message };
+            }
+
+            // A student joining while the class is locked ("Lock all") starts locked,
+            // including one rejoining after their disconnect grace period ran out.
+            student.IsLocked = room.Settings.IsLocked || student.IsLocked;
+
+            // Retire the replaced device's connection; when it reconnects and tries
+            // ResumeStudentSession with its old token, it receives Replaced = true
+            // and stops cleanly without wiping shared browser storage or fighting back.
+            await RetireConnectionAsync(previousConnectionId, room.StudentsGroupName);
+            await Groups.AddToGroupAsync(Context.ConnectionId, room.StudentsGroupName);
         }
-        catch (InvalidOperationException ex)
-        {
-            return new JoinRoomResponse { Success = false, Error = ex.Message };
-        }
-        await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
+        finally { room.MembershipGate.Release(); }
 
         _logger.LogInformation("Student joined: {StudentId} in room {RoomId}", student.StudentId, roomId);
 
-        // A student joining while the class is locked ("Lock all") starts locked,
-        // including one rejoining after their disconnect grace period ran out.
-        student.IsLocked = room.Settings.IsLocked;
-
-        // Notify teacher
-        await Clients.Group(TeacherGroup(roomId)).ParticipantJoined(ToParticipantJoined(student));
+        // Notify teacher (and clear stale ink from the replaced device's tile on account takeover).
+        if (replacedExistingSeat)
+        {
+            await Clients.Group(room.TeacherGroupName).BoardCleared(new BoardCleared { StudentId = student.StudentId });
+        }
+        await Clients.Group(room.TeacherGroupName).ParticipantJoined(ToParticipantJoined(student));
 
         return new JoinRoomResponse
         {
@@ -363,7 +382,18 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             var previous = room.FindParticipant(s => s.StudentSessionToken == studentSessionToken)?.ConnectionId;
             student = await _roomStateManager.ResumeStudentAsync(roomId, studentSessionToken, Context.ConnectionId, user?.Id);
             if (student == null)
+            {
+                if (user != null && room.FindParticipant(s => s.AccountId == user.Id && s.IsConnected) != null)
+                {
+                    return new JoinRoomResponse
+                    {
+                        Success = false,
+                        Replaced = true,
+                        Error = "You joined this room on another device."
+                    };
+                }
                 return new JoinRoomResponse { Error = "Student session expired" };
+            }
             await RetireConnectionAsync(previous, StudentsGroup(roomId));
             await Groups.AddToGroupAsync(Context.ConnectionId, StudentsGroup(roomId));
         }
@@ -413,11 +443,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return;
         }
 
-        // Keep the room alive against the expiration sweep while drawing.
-        room.LastActivityAt = DateTime.UtcNow;
+        // Keep the room alive against the expiration sweep while drawing without
+        // triggering a 2-second persistence fsync on every stroke batch.
+        room.TouchActivity(DateTime.UtcNow);
 
         // Send to the teacher (and the class, while this board is spotlighted)
-        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveStrokeBatch(batch);
+        await Clients.Group(room.TeacherGroupName).ReceiveStrokeBatch(batch);
         if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveStrokeBatch(batch);
     }
 
@@ -441,12 +472,12 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
             return;
         }
 
-        room.LastActivityAt = DateTime.UtcNow;
+        room.TouchActivity(DateTime.UtcNow);
 
         var shapeDrawn = ToShapeDrawn(shape);
 
         // Send to the teacher (and the class, while this board is spotlighted)
-        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveShape(shapeDrawn);
+        await Clients.Group(room.TeacherGroupName).ReceiveShape(shapeDrawn);
         if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveShape(shapeDrawn);
     }
 
@@ -510,13 +541,13 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         if (text.Length > MaxTextLength)
             text = text[..MaxTextLength];
 
-        room.LastActivityAt = DateTime.UtcNow;
+        room.TouchActivity(DateTime.UtcNow);
         var update = new TextUpdate
         {
             StudentId = student.StudentId,
             Text = text
         };
-        await Clients.Group(TeacherGroup(room.RoomId)).ReceiveText(update);
+        await Clients.Group(room.TeacherGroupName).ReceiveText(update);
         if (SpotlightViewers(room, student) is { } viewers) await viewers.ReceiveText(update);
     }
 
@@ -707,21 +738,27 @@ public class WhiteboardHub : Hub<IWhiteboardClient>
         var room = await GetAuthorizedTeacherRoomAsync(roomId);
         if (room == null) return;
 
-        var student = room.FindParticipant(s => s.StudentId == studentId);
-        if (student == null)
+        string? connectionId;
+        await room.MembershipGate.WaitAsync(Context.ConnectionAborted);
+        try
         {
-            _logger.LogWarning("Student not found: {StudentId}", studentId);
-            return;
-        }
+            var student = room.FindParticipant(s => s.StudentId == studentId);
+            if (student == null)
+            {
+                _logger.LogWarning("Student not found: {StudentId}", studentId);
+                return;
+            }
 
-        var connectionId = student.ConnectionId;
+            connectionId = student.ConnectionId;
 
-        // Remove student from room
-        await _roomStateManager.RemoveStudentAsync(roomId, studentId);
-        if (!string.IsNullOrEmpty(connectionId))
-        {
-            await Groups.RemoveFromGroupAsync(connectionId, StudentsGroup(roomId));
+            // Remove student from room
+            await _roomStateManager.RemoveStudentAsync(roomId, studentId);
+            if (!string.IsNullOrEmpty(connectionId))
+            {
+                await Groups.RemoveFromGroupAsync(connectionId, room.StudentsGroupName);
+            }
         }
+        finally { room.MembershipGate.Release(); }
         _logger.LogInformation("Removed student {StudentId} from room {RoomId}", studentId, roomId);
 
         // Notify teacher that student left

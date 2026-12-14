@@ -696,15 +696,28 @@ extension ConfidenceLevel {
 }
 
 extension Color {
-    init(hex: String) {
-        let sanitized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+    /// Zero-allocation UTF-8 hex parser (avoids CharacterSet/Scanner in 120Hz draw loops).
+    static func hexComponents(_ hex: String) -> (red: Double, green: Double, blue: Double) {
         var value: UInt64 = 0
-        Scanner(string: sanitized).scanHexInt64(&value)
+        for byte in hex.utf8 {
+            let nibble: UInt64
+            switch byte {
+            case 0x30...0x39: nibble = UInt64(byte - 0x30)
+            case 0x41...0x46: nibble = UInt64(byte - 0x41 + 10)
+            case 0x61...0x66: nibble = UInt64(byte - 0x61 + 10)
+            default: continue
+            }
+            value = (value << 4) | nibble
+        }
+        return (
+            red: Double((value >> 16) & 0xff) / 255.0,
+            green: Double((value >> 8) & 0xff) / 255.0,
+            blue: Double(value & 0xff) / 255.0
+        )
+    }
 
-        let red = Double((value >> 16) & 0xff) / 255
-        let green = Double((value >> 8) & 0xff) / 255
-        let blue = Double(value & 0xff) / 255
-
-        self.init(red: red, green: green, blue: blue)
+    init(hex: String) {
+        let c = Self.hexComponents(hex)
+        self.init(red: c.red, green: c.green, blue: c.blue)
     }
 }

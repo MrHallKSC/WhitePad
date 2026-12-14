@@ -27,8 +27,42 @@ final class StudentRoomSession: ObservableObject {
     /// Typed answers are sent a moment after typing pauses, whole each time.
     nonisolated static let textSendDelay: TimeInterval = 0.3
     nonisolated static let maxTextLength = 2000
+    /// Caps picture downloads (server hard cap is 3 MiB; 5 MiB leaves room for encoding overhead).
+    nonisolated static let maxPictureBytes = 5 * 1024 * 1024
+    nonisolated static let pictureTimeout: TimeInterval = 15
     private var isClosed = false
     private(set) var needsSignIn = false
+
+    /// Validates that a picture ID is a single safe ASCII path segment (no `/`, `..`, `?`, `#`).
+    nonisolated static func isValidPictureId(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 128 && id.utf8.allSatisfy { byte in
+            (byte >= 0x30 && byte <= 0x39)
+                || (byte >= 0x41 && byte <= 0x5A)
+                || (byte >= 0x61 && byte <= 0x7A)
+                || byte == 0x2D
+                || byte == 0x5F
+        }
+    }
+
+    /// Ensures a fetched picture is HTTP 200, JPEG/PNG, non-empty, and within `maxPictureBytes`.
+    nonisolated static func validatedPictureData(_ data: Data, response: URLResponse) throws -> Data {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        guard !data.isEmpty, data.count <= maxPictureBytes else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        let mime = http.mimeType?.lowercased()
+            ?? http.value(forHTTPHeaderField: "Content-Type")?
+                .split(separator: ";", maxSplits: 1)
+                .first?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+        guard mime == "image/jpeg" || mime == "image/png" else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return data
+    }
 
     @Published var isLocked: Bool
     /// "Pens down" for the whole room is in force (after any countdown).
@@ -41,8 +75,11 @@ final class StudentRoomSession: ObservableObject {
     @Published private(set) var text = ""
     /// The board the teacher is showing to the class (maybe this student's own).
     @Published private(set) var spotlight: Spotlight?
+    /// Observed only by `SpotlightView`, so classmate stroke batches don't
+    /// re-evaluate `NativeWhiteboardView` underneath.
+    let spotlightBoardStore = SpotlightBoardStore()
     /// That board, built from the messages forwarded while it is shown.
-    @Published private(set) var spotlightBoard = SpotlightBoard()
+    var spotlightBoard: SpotlightBoard { spotlightBoardStore.board }
     /// This board's shape (BoardShape): the screen's while the board is empty,
     /// kept once there is ink. Sent to the server for the teacher's tile.
     @Published private(set) var boardAspect: Double?
@@ -94,7 +131,10 @@ final class StudentRoomSession: ObservableObject {
         self.currentQuestion = currentQuestion
         self.hubClient = hubClient
         self.loadPicture = loadPicture ?? { url in
-            try await WhitePadNetwork.session.data(for: URLRequest(url: url)).0
+            var request = URLRequest(url: url, timeoutInterval: Self.pictureTimeout)
+            request.setValue("image/jpeg, image/png", forHTTPHeaderField: "Accept")
+            let (data, response) = try await WhitePadNetwork.session.data(for: request)
+            return try Self.validatedPictureData(data, response: response)
         }
 
         wireHubEvents()
@@ -251,7 +291,7 @@ final class StudentRoomSession: ObservableObject {
                 joinToken: joinLink.joinToken,
                 studentSessionToken: studentSessionToken
             )
-            if resumed.success { return resumed }
+            if resumed.success || resumed.replaced == true { return resumed }
         }
 
         return try await hubClient.joinRoom(
@@ -430,10 +470,10 @@ final class StudentRoomSession: ObservableObject {
     private func applySpotlight(_ message: SpotlightChanged?, fetchBoard: Bool) {
         let next = Spotlight(message)
         if next?.studentId != spotlight?.studentId {
-            spotlightBoard = SpotlightBoard()
+            spotlightBoardStore.board = SpotlightBoard()
         }
         if next != nil, let aspect = message?.boardAspect {
-            spotlightBoard.apply(.aspect(aspect))
+            spotlightBoardStore.board.apply(.aspect(aspect))
         }
         spotlight = next
 
@@ -446,7 +486,7 @@ final class StudentRoomSession: ObservableObject {
 
     private func applyClassmateBoard(_ message: ClassmateBoardMessage) {
         guard let spotlight, message.studentId == spotlight.studentId, spotlight.studentId != studentId else { return }
-        spotlightBoard.apply(message.change)
+        spotlightBoardStore.board.apply(message.change)
     }
 
     // MARK: - Pens down
@@ -454,19 +494,23 @@ final class StudentRoomSession: ObservableObject {
     /// Follows the teacher's picture: loads a new one, drops a removed one.
     /// A picture that fails to load is tried again on the next reconnect.
     func applyPicture(_ id: String?, reload: Bool = false) {
-        guard id != pictureId || reload else { return }
+        let validId = id.flatMap { Self.isValidPictureId($0) ? $0 : nil }
+        guard validId != pictureId || reload else { return }
         pictureTask?.cancel()
         pictureTask = nil
-        if id != pictureId { picture = nil }
-        pictureId = id
-        guard let id, picture == nil else { return }
+        if validId != pictureId { picture = nil }
+        pictureId = validId
+        guard let validId, picture == nil else { return }
 
-        let url = joinLink.serverBaseURL.appendingPathComponent("api/pictures/\(id)")
+        let url = joinLink.serverBaseURL
+            .appendingPathComponent("api")
+            .appendingPathComponent("pictures")
+            .appendingPathComponent(validId)
         pictureTask = Task { [weak self] in
             guard let self else { return }
             let data = try? await self.loadPicture(url)
-            guard !Task.isCancelled, self.pictureId == id else { return }
-            if let data { self.picture = BoardPicture(id: id, data: data) }
+            guard !Task.isCancelled, self.pictureId == validId else { return }
+            if let data { self.picture = BoardPicture(id: validId, data: data) }
             self.pictureTask = nil
         }
     }
@@ -525,7 +569,7 @@ final class StudentRoomSession: ObservableObject {
         hubClient.onBoardCleared = { [weak self] message in
             guard let self else { return }
             if message.studentId == self.spotlight?.studentId, message.studentId != self.studentId {
-                self.spotlightBoard.apply(.clear)
+                self.spotlightBoardStore.board.apply(.clear)
                 return
             }
             guard message.studentId == self.studentId else { return }

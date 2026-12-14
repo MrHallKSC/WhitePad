@@ -58,6 +58,7 @@ public static class AuthSetup
             {
                 options.SlidingExpiration = false;
                 var signingIn = options.Events.OnSigningIn;
+                var signingOut = options.Events.OnSigningOut;
                 var validate = options.Events.OnValidatePrincipal;
                 options.Events.OnSigningIn = async context =>
                 {
@@ -69,6 +70,18 @@ public static class AuthSetup
                     var expires = context.Properties.ExpiresUtc ?? DateTimeOffset.UtcNow.Add(options.ExpireTimeSpan);
                     var id = sessions.Create("Browser", user, expires);
                     ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(SignInSessions.Claim, id));
+                };
+                options.Events.OnSigningOut = async context =>
+                {
+                    await signingOut(context);
+                    var sessions = context.HttpContext.RequestServices.GetRequiredService<SignInSessions>();
+                    var sessionId = context.HttpContext.User.FindFirst(SignInSessions.Claim)?.Value;
+                    if (sessionId == null)
+                    {
+                        var cookie = await context.HttpContext.AuthenticateAsync(CookieScheme);
+                        sessionId = cookie.Principal?.FindFirst(SignInSessions.Claim)?.Value;
+                    }
+                    sessions.Revoke(sessionId);
                 };
                 options.Events.OnValidatePrincipal = async context =>
                 {

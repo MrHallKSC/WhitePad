@@ -95,6 +95,7 @@ function StudentApp() {
   const [initialQuestion, setInitialQuestion] = useState<string | null>(null);
   const [initialPictureId, setInitialPictureId] = useState<string | null>(null);
   const [showKickedModal, setShowKickedModal] = useState(false);
+  const [replacedMessage, setReplacedMessage] = useState<string | null>(null);
   const [hasAttemptedResume, setHasAttemptedResume] = useState(false);
   // Bumped every time the server re-confirms the session (reconnect or rejoin)
   // so DrawingPage re-applies server state and replays the board to the teacher.
@@ -188,6 +189,17 @@ function StudentApp() {
       );
       if (isKickedRef.current) return;
 
+      if (resumed.replaced) {
+        // Another device or tab signed into this account took the seat: stop
+        // without rejoining or wiping shared browser storage.
+        studentSessionTokenRef.current = null;
+        displayNameRef.current = null;
+        setStudentId(null);
+        setDisplayName(null);
+        setReplacedMessage(resumed.error || 'You joined this room on another device.');
+        return;
+      }
+
       const response: JoinRoomResponse = resumed.success
         ? resumed
         : await conn.invoke(HubMethods.JoinRoomAsStudent, roomId, joinToken, name);
@@ -260,7 +272,11 @@ function StudentApp() {
         if (isCancelled) return;
 
         if (!response.success || !response.studentId || !response.displayName || !response.studentSessionToken) {
-          clearStoredSession(`${scope.current}:${roomId}`);
+          if (response.replaced) {
+            setReplacedMessage(response.error || 'You joined this room on another device.');
+          } else {
+            clearStoredSession(`${scope.current}:${roomId}`);
+          }
           setHasAttemptedResume(true);
           return;
         }
@@ -329,6 +345,21 @@ function StudentApp() {
 
   if (!hasAttemptedResume && !studentId) {
     return <div className="join-container"><p>Reconnecting...</p></div>;
+  }
+
+  if (replacedMessage) {
+    return (
+      <div className="join-container">
+        <p className="error-message">{replacedMessage}</p>
+        <button
+          type="button"
+          className="button primary"
+          onClick={() => setReplacedMessage(null)}
+        >
+          Use this device instead
+        </button>
+      </div>
+    );
   }
 
   if (!studentId || !displayName) {

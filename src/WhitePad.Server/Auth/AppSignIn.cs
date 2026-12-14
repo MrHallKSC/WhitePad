@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using WhitePad.Server.Services;
 
 namespace WhitePad.Server.Auth;
 
@@ -41,6 +42,7 @@ public static class AppSignIn
     {
         services.AddSingleton<AppTokenService>();
         services.AddSingleton<AppSignInCodes>();
+        services.AddSingleton<AppSignInGuard>();
         authentication.AddScheme<AuthenticationSchemeOptions, AppTokenHandler>(Scheme, _ => { });
     }
 
@@ -59,7 +61,7 @@ public static class AppSignIn
 
     public static void MapEndpoints(WebApplication app, AuthSettings settings)
     {
-        app.MapGet("/auth/app/start", (HttpContext http, AppSignInCodes codes) =>
+        app.MapGet("/auth/app/start", (HttpContext http, AppSignInCodes codes, AppSignInGuard guard) =>
         {
             // An existing app token must never be enough to mint another.
             if (BearerToken(http.Request) != null) return Results.Unauthorized();
@@ -85,15 +87,21 @@ public static class AppSignIn
                 return Results.Redirect(QueryHelpers.AddQueryString("/auth/signin", "returnUrl", self));
             }
 
-            var code = codes.Add(user, challenge);
-            var target = QueryHelpers.AddQueryString(RedirectUri, "code", code);
+            if (!guard.AllowStart(user.Id) || !codes.TryAdd(user, challenge, out var code))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
+            var target = QueryHelpers.AddQueryString(RedirectUri, "code", code!);
             if (state.Length > 0)
                 target = QueryHelpers.AddQueryString(target, "state", state);
             return Results.Redirect(target);
         });
 
-        app.MapPost("/auth/app/token", async (HttpContext http, AppSignInCodes codes, AppTokenService tokens) =>
+        app.MapPost("/auth/app/token", async (HttpContext http, AppSignInCodes codes, AppTokenService tokens, AppSignInGuard guard) =>
         {
+            var ip = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            if (!guard.AllowToken(ip))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
             if (!http.Request.HasFormContentType)
                 return Results.BadRequest(new AppTokenError("Send the code as a form."));
             var form = await http.Request.ReadFormAsync();
@@ -141,29 +149,122 @@ internal static class Pkce
     }
 }
 
+// Bounds /auth/app/start (per account) and /auth/app/token (per IP) to prevent
+// sign-in code floods and session-file exhaustion. TokenLimitPerMinute is high
+// enough for multiple classes signing in simultaneously behind one school NAT.
+public sealed class AppSignInGuard
+{
+    internal const int StartLimitPerMinute = 20;
+    internal const int TokenLimitPerMinute = 300;
+    private const int MaxTrackedKeys = 4096;
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+
+    private sealed class TrackedCounter
+    {
+        public SlidingWindowCounter Counter { get; } = new();
+        public long LastSeenTicks;
+    }
+
+    private readonly ConcurrentDictionary<string, TrackedCounter> _counters = new(StringComparer.Ordinal);
+    private readonly TimeProvider _time;
+
+    public AppSignInGuard(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
+
+    public bool AllowStart(string accountId) => Allow($"start:{accountId}", StartLimitPerMinute);
+
+    public bool AllowToken(string ip) => Allow($"token:{ip}", TokenLimitPerMinute);
+
+    private bool Allow(string key, int limit)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (_counters.Count > MaxTrackedKeys && !_counters.ContainsKey(key))
+        {
+            // Evict only idle entries outside the active window so attackers with
+            // many IPs cannot reset active counters for other accounts/IPs.
+            var cutoffTicks = (now - Window).Ticks;
+            foreach (var (existingKey, existing) in _counters)
+            {
+                if (Interlocked.Read(ref existing.LastSeenTicks) < cutoffTicks)
+                    _counters.TryRemove(existingKey, out _);
+            }
+        }
+        var entry = _counters.GetOrAdd(key, static _ => new TrackedCounter());
+        Interlocked.Exchange(ref entry.LastSeenTicks, now.Ticks);
+        return entry.Counter.TryAcquire(limit, Window, now);
+    }
+}
+
 // Sign-in codes waiting to be swapped for a token: in memory, a couple of
-// minutes each, used once.
+// minutes each, used once. Bounded globally and per account, pruned periodically.
 public sealed class AppSignInCodes
 {
     public sealed record Pending(SignedInUser User, string Challenge, DateTimeOffset ExpiresAt);
 
+    internal const int MaxPendingCodes = 1000;
+    internal const int MaxPerAccount = 10;
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<string, Pending> _codes = new();
     private readonly TimeProvider _time;
+    private readonly object _gate = new();
+    private DateTimeOffset _nextPrune = DateTimeOffset.MinValue;
 
     public AppSignInCodes(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
     public string Add(SignedInUser user, string challenge)
     {
+        if (!TryAdd(user, challenge, out var code))
+            throw new InvalidOperationException("Too many pending sign-in codes.");
+        return code!;
+    }
+
+    public bool TryAdd(SignedInUser user, string challenge, out string? code)
+    {
         var now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            if (now >= _nextPrune || _codes.Count >= MaxPendingCodes)
+            {
+                PruneExpiredLocked(now);
+                _nextPrune = now + PruneInterval;
+            }
+
+            var accountCount = 0;
+            foreach (var (_, pending) in _codes)
+            {
+                if (pending.User.Id == user.Id && pending.ExpiresAt > now)
+                    accountCount++;
+            }
+
+            if (accountCount >= MaxPerAccount)
+            {
+                code = null;
+                return false;
+            }
+
+            if (_codes.Count >= MaxPendingCodes)
+            {
+                PruneExpiredLocked(now);
+                if (_codes.Count >= MaxPendingCodes)
+                {
+                    code = null;
+                    return false;
+                }
+            }
+
+            code = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+            _codes[code] = new Pending(user, challenge, now + AppSignIn.CodeLifetime);
+            return true;
+        }
+    }
+
+    private void PruneExpiredLocked(DateTimeOffset now)
+    {
         foreach (var (key, value) in _codes)
         {
             if (value.ExpiresAt <= now)
                 _codes.TryRemove(key, out _);
         }
-
-        var code = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        _codes[code] = new Pending(user, challenge, now + AppSignIn.CodeLifetime);
-        return code;
     }
 
     public Pending? Take(string code)

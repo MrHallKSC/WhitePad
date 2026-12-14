@@ -6,6 +6,19 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.8.1] - 2026-12-14
+
+- Speed up 120Hz Apple Pencil drawing: cache school accounts in memory instead
+  of reading Keychain on every frame, isolate live drawing state from the
+  whiteboard chrome, cache committed ink in an offscreen Retina bitmap, batch
+  dotted paper and constant-width stroke segments, pre-decode and release
+  teacher pictures cleanly, and isolate Show to class board updates.
+- Erasing on lined, dotted or squared paper now leaves the paper pattern
+  intact on the iPad, matching the web app.
+- Validate teacher picture IDs as single path segments and enforce HTTP 200,
+  JPEG/PNG content type, timeout, and a 5 MiB size limit when fetching
+  pictures.
+
 ## [0.8.0] - 2026-12-13
 
 - Accept only approved HTTPS servers, configured by school IT. Unmanaged

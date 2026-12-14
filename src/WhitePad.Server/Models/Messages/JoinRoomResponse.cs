@@ -21,4 +21,7 @@ public class JoinRoomResponse
     public string? Error { get; set; }
     // True when the server needs students to sign in with their school account.
     public bool SignInRequired { get; set; }
+    // True when another device signed into the same account has taken this seat:
+    // clients stop reconnecting instead of falling back to JoinRoomAsStudent.
+    public bool Replaced { get; set; }
 }
