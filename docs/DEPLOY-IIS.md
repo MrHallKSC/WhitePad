@@ -56,7 +56,8 @@ Wi-Fi contention, during a full lesson with teacher dashboards rendering.
   Windows Update / the monthly .NET patches.
 - A **gMSA** for the app pool, e.g. `SCHOOL\gmsa-whitepad$`, which the server is
   allowed to use (`Install-ADServiceAccount` on the server). WhitePad needs no
-  database or network shares, so the gMSA needs no other rights.
+  database or network shares, so the gMSA needs no other rights (until the
+  school data features are built: see section 8).
 
 ## 2. Create the site
 
@@ -142,7 +143,7 @@ gMSA can write to); turn it off again afterwards.
 | `Auth:AllowAnonymousStudents` | `false` | Required for School |
 | `Auth:AppTokenDays` | `30` | How long the iPad app stays signed in before asking again (1 to 365 days) |
 | `AzureAd:TenantId`, `AzureAd:ClientId` | | From the Entra app registration (section 7) |
-| `SchoolData:Enabled` | `false` | Class lists and other school data features (Stage 11, not built yet) |
+| `SchoolData:Enabled` | `false` | Class lists and other school data features (Stage 11, not built yet: leave off; see section 8) |
 
 After editing, recycle the app pool (or save `web.config` unchanged) so WhitePad
 reads the new settings.
@@ -178,6 +179,72 @@ What changes:
   The app always has pupil permissions, including for accounts with the
   Teacher role. Use the web dashboard for teaching. After updating the server
   to 0.22.0 or later, previous app tokens require a new sign-in.
+
+## 8. School data: class lists and the class picker (Stage 11, not built yet)
+
+The planned school data features read the school's iSAMS data: the hourly
+copy that KSC Insights already reads. They include:
+
+- the teacher picking their class (or starting the current lesson in one tap);
+- a tile for every pupil in the class, showing who hasn't joined;
+- real names in tiles and downloads;
+- only the class being able to join;
+- co-teachers and a random pupil picker.
+
+The full list and design are in `docs/WhitePad Project Plan.md`, Stage 11.
+
+**None of this is built yet.** WhitePad has no database connection setting and
+no code that reads iSAMS. `SchoolData:Enabled` only shows these features as
+available instead of greyed out, so leave it `false` until a release says
+Stage 11 is in it. This section lists what IT will need to set up then, so it
+can be planned now.
+
+### Before Stage 11 can be switched on
+
+1. **School sign-in is on** (section 7). The signed-in account's email is what
+   links a teacher or pupil to their iSAMS record.
+2. **WhitePad can reach the iSAMS copy.** The WhitePad server must be able to
+   reach the database server that holds the copy, on its SQL Server port
+   (1433 unless changed). Check any firewall between them.
+3. **A read-only login for WhitePad**, granted by whoever owns that database:
+   read access (SELECT) on the tables and views below only, with no write
+   rights. Two ways:
+   - **The app pool's gMSA (preferred):** WhitePad connects as its own Windows
+     account, so there is no password to store or rotate. Create a SQL Server
+     login for the gMSA (`SCHOOL\gmsa-whitepad$`) and a database user with the
+     grants below.
+   - **A SQL login:** its password then goes only in `appsettings.Production.json`
+     on the server (never in the repository) and needs rotating like any other.
+4. **The emails match.** Spot-check that staff and pupil email addresses in
+   iSAMS are the same as their Microsoft sign-in names. A pupil whose emails
+   differ would show as missing even after joining.
+5. **Check whether cover is included.** The plan lets cover teachers see a class
+   if the iSAMS copy includes cover. Find out whether it does.
+
+### What WhitePad will read
+
+Read only, fewest columns, nothing copied to disk beyond what a live room
+needs (pupil names in the saved rooms file are protected like the tokens
+already in it):
+
+| Data | Used for |
+|------|----------|
+| `isams.Staff` | Signed-in email → staff code; who counts as teaching staff (can start rooms) |
+| `isq.TeachingSet`, `isq.Subject` | The teacher's classes (set code, subject, year) |
+| `isq.SetPupil`, `isq.Pupil` | Class lists: school ID, preferred name, surname, email, year, form |
+| `isams.PupilPeriod`, `isams.TimetableTeacher` | Classes shared by two teachers |
+| `dbo.vw_PersonTimetable`, `dbo.vw_TimetableWeeks` | The lesson being taught now: period, times, room, Week A/B |
+
+Not read: learning-support records, registers, or anything about pupils
+outside their name, email, year, form and classes. Nothing is written back
+to iSAMS.
+
+### When it is built
+
+The release will add the connection setting to the table in section 6. Put
+the connection string in `appsettings.Production.json`, set `SchoolData:Enabled`
+to `true` and recycle the app pool. If the data can't be reached, WhitePad
+carries on as now: typed room names and joining by link still work.
 
 ## Managed iPads and revocation
 
