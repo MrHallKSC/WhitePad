@@ -7,6 +7,23 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.24.0] - 2026-12-14
+
+- Run the Docker runtime image as the built-in non-root ASP.NET user
+  (`$APP_UID`, UID `1654`) with owner-only `0700` permissions on `/app/data`.
+  Existing Docker deployments with a host-mounted `/app/data` volume (e.g.
+  Unraid `/mnt/user/appdata/whitepad`) should run `chown -R 1654:1654` on that
+  directory once before updating.
+- Index saved board pictures on startup so unauthenticated cache misses on
+  `/api/pictures/{id}` return immediately without scanning disk.
+- Make `SignInSessions` writes atomic (`.tmp` + rename) and isolate per-file
+  errors during hourly cleanup so one corrupt or transiently locked file never
+  halts expiry of other sessions.
+- Bound per-student board state in the browser (200,000 points / 2,000 items,
+  reset on Clear), add a 12-hour TTL and automatic pruning to saved student
+  session tokens in `localStorage`, and upgrade web dependencies (`react-router-dom`
+  7, `vite` 8, `vitest` 5, Node 22) to clear all `npm audit` advisories.
+
 ## [0.23.0] - 2026-12-14
 
 - Speed up teacher dashboard and student drawing: coalesce incoming stroke

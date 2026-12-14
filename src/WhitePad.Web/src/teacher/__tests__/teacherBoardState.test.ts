@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyClearToBoard,
+  applyShapeToBoard,
   applyStrokeBatchesToBoard,
   applyStrokeBatchToBoard,
   applyUndoToBoard,
   emptyTeacherBoard,
   ERASER_COLOR_SENTINEL,
   isEraserBatch,
+  MAX_BOARD_ITEMS,
+  MAX_BOARD_POINTS,
 } from '../teacherBoardState';
 import { StrokeBatch } from '../../shared/types/messages';
 
@@ -124,5 +127,52 @@ describe('teacherBoardState', () => {
       stroke({ strokeId: 'tap-2', points: [], isComplete: true }),
     ]);
     expect(completedBatched.strokes['tap-2'].isComplete).toBe(true);
+  });
+
+  it('caps stored points and items per board and resets budget on clear or undo', () => {
+    const chunk = Array.from({ length: 200 }, (_, i) => ({ x: i / 200, y: 0.5, pressure: 0.5 }));
+    let board = emptyTeacherBoard();
+    for (let i = 0; i < Math.ceil(MAX_BOARD_POINTS / 200) + 5; i++) {
+      board = applyStrokeBatchToBoard(board, stroke({ strokeId: 'flood-1', points: chunk, isComplete: false }));
+    }
+    expect(board.strokes['flood-1'].points).toHaveLength(MAX_BOARD_POINTS);
+    expect(board.totalPoints).toBe(MAX_BOARD_POINTS);
+    expect(board.strokes['flood-1'].isComplete).toBe(false);
+
+    // A stroke that hits the cap still completes cleanly when its final batch arrives.
+    board = applyStrokeBatchToBoard(board, stroke({
+      strokeId: 'flood-1',
+      points: [{ x: 0.9, y: 0.9, pressure: 0.5 }],
+      isComplete: true,
+    }));
+    expect(board.strokes['flood-1'].isComplete).toBe(true);
+    expect(board.strokes['flood-1'].points).toHaveLength(MAX_BOARD_POINTS);
+
+    // Undo frees the points again.
+    board = applyUndoToBoard(board, { studentId: 'student-1', strokeId: 'flood-1' });
+    expect(board.totalPoints).toBe(0);
+
+    // Item cap prevents adding beyond MAX_BOARD_ITEMS.
+    const shapeBatches = [];
+    for (let i = 0; i < MAX_BOARD_ITEMS + 5; i++) {
+      shapeBatches.push(stroke({ strokeId: `s-${i}`, points: [{ x: 0.1, y: 0.1, pressure: 0.5 }], isComplete: true }));
+    }
+    board = applyStrokeBatchesToBoard(emptyTeacherBoard(), shapeBatches);
+    expect(board.drawOrder).toHaveLength(MAX_BOARD_ITEMS);
+
+    board = applyShapeToBoard(board, {
+      shapeId: 'overflow-shape',
+      studentId: 'student-1',
+      type: 'line',
+      points: [{ x: 0, y: 0, pressure: 0.5 }, { x: 1, y: 1, pressure: 0.5 }],
+      color: '#000',
+      lineWidth: 2,
+      isComplete: true,
+    });
+    expect(board.shapes['overflow-shape']).toBeUndefined();
+
+    board = applyClearToBoard(board, { studentId: 'student-1' });
+    expect(board.totalPoints).toBe(0);
+    expect(board.drawOrder).toEqual([]);
   });
 });

@@ -231,6 +231,34 @@ public class AppSignInTests
     }
 
     [Fact]
+    public async Task SignInSessions_CleanExpiredContinuesPastCorruptFiles()
+    {
+        var data = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var server = Server("Dev", ("Room:StateFile", Path.Combine(data.FullName, "rooms.json")));
+            var sessions = server.Services.GetRequiredService<SignInSessions>();
+            var user = new SignedInUser("u1", "Ada", "ada@example.test", false);
+
+            var expiredId = sessions.Create("Browser", user, DateTimeOffset.UtcNow.AddMinutes(-5));
+            var activeId = sessions.Create("Browser", user, DateTimeOffset.UtcNow.AddHours(1));
+            var sessionsDir = Path.Combine(data.FullName, "sessions");
+            var corruptPath = Path.Combine(sessionsDir, $"{Guid.Empty:N}.json");
+            await File.WriteAllTextAsync(corruptPath, "{not valid json");
+
+            await sessions.CleanExpiredAsync();
+
+            Assert.False(File.Exists(Path.Combine(sessionsDir, $"{expiredId}.json")));
+            Assert.True(File.Exists(Path.Combine(sessionsDir, $"{activeId}.json")));
+            Assert.Empty(Directory.GetFiles(sessionsDir, "*.tmp"));
+        }
+        finally
+        {
+            data.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task BrowserSignOutEndsEveryLiveDashboardAndRejectsTheOldCookie()
     {
         using var server = Server();

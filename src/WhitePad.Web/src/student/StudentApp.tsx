@@ -9,8 +9,8 @@ import JoinPage from './JoinPage';
 import DrawingPage from './DrawingPage';
 import { useStudentConnection } from './hooks/useStudentConnection';
 import ConnectionBanner from '../shared/components/ConnectionBanner';
-import { canSaveSession } from '../shared/sessionStorage';
 import { clearSavedBoard } from './boardStore';
+import { clearStoredSession, readStoredSession, writeStoredSession } from './studentSessionStore';
 
 type StudentSession = {
   studentId: string;
@@ -27,50 +27,6 @@ type StudentSession = {
   /** The room's current join token, if the server sent it. */
   joinToken?: string | null;
 };
-
-type StoredStudentSession = {
-  roomId: string;
-  joinToken: string;
-  studentSessionToken: string;
-};
-
-const storageKey = (roomId: string) => `whitepad.studentSession.${roomId}`;
-
-// Keys include the socket's account scope and room, independent of join code rotation.
-function readStoredSession(roomId: string): StoredStudentSession | null {
-  try {
-    const raw = window.localStorage.getItem(storageKey(roomId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredStudentSession;
-    if (parsed.roomId !== roomId || !parsed.studentSessionToken) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredSession(roomId: string, joinToken: string, studentSessionToken: string) {
-  try {
-    if (!canSaveSession()) return;
-    window.localStorage.setItem(storageKey(roomId), JSON.stringify({
-      roomId,
-      joinToken,
-      studentSessionToken,
-    } satisfies StoredStudentSession));
-  } catch {
-    // Storage can be unavailable in private/restricted browser modes.
-  }
-}
-
-function clearStoredSession(roomId: string) {
-  try {
-    window.localStorage.removeItem(storageKey(roomId));
-  } catch {
-    // Ignore storage failures.
-  }
-}
 
 // Swaps the join token in the address bar without a navigation, so a refresh
 // (or a bookmarked tab) uses the current code. React Router doesn't see this

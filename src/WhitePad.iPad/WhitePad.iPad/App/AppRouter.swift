@@ -36,16 +36,27 @@ final class AppRouter: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
-        resolve(rawURL: url.absoluteString)
+        resolve(rawURL: url.absoluteString, preserveActiveSessionOnFailure: true)
     }
 
-    func resolve(rawURL: String) {
+    func resolve(rawURL: String, preserveActiveSessionOnFailure: Bool = false) {
         do {
             let joinLink = try deepLinkRouter.parse(rawURL)
+            if case .joined(let session) = phase {
+                session.close()
+                hubClient?.stop()
+                hubClient = nil
+            }
             phase = .resolvingJoinLink(joinLink)
         } catch let error as WhitePadError {
+            if preserveActiveSessionOnFailure, case .joined = phase {
+                return
+            }
             phase = .failed(error)
         } catch {
+            if preserveActiveSessionOnFailure, case .joined = phase {
+                return
+            }
             phase = .failed(.invalidJoinLink("Could not parse that join link."))
         }
     }

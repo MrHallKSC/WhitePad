@@ -60,4 +60,36 @@ final class DeepLinkRouterTests: XCTestCase {
             XCTAssertEqual((error as? WhitePadError)?.message, "The app link is missing a valid server address.")
         }
     }
+
+    func testIncomingDeepLinksProtectActiveSessionAndCloseOnRoomSwitch() async throws {
+        try await onMain {
+            let hubClient = FakeHubClient()
+            hubClient.joinResponses = [.joined(studentId: "s1", displayName: "Ada", token: "TOK1")]
+            let appRouter = AppRouter(
+                makeHubClient: { _, _ in hubClient },
+                demoScene: nil
+            )
+            let initialLink = JoinLink(
+                serverBaseURL: URL(string: "https://whiteboard.mrhall.dev")!,
+                roomId: "room-1",
+                joinToken: "OLDTOK",
+                sourceURL: URL(string: "https://whiteboard.mrhall.dev/join?roomId=room-1&token=OLDTOK")!
+            )
+            try await appRouter.join(joinLink: initialLink, displayName: "Ada")
+            guard case .joined = appRouter.phase else { return XCTFail("Expected joined phase") }
+
+            // Malformed or unapproved external URL leaves the active board intact and running.
+            appRouter.handleIncomingURL(URL(string: "whitepad://join?roomId=bad&token=x&server=https://evil.example")!)
+            guard case .joined = appRouter.phase else { return XCTFail("Invalid deep link should not disrupt active room") }
+            XCTAssertFalse(hubClient.didStop)
+
+            // A valid join link cleanly stops the previous session/socket before switching.
+            appRouter.handleIncomingURL(URL(string: "https://whiteboard.mrhall.dev/join?roomId=room-2&token=NEWTOK")!)
+            guard case .resolvingJoinLink(let nextLink) = appRouter.phase else {
+                return XCTFail("Expected resolvingJoinLink after valid deep link")
+            }
+            XCTAssertEqual(nextLink.roomId, "room-2")
+            XCTAssertTrue(hubClient.didStop)
+        }
+    }
 }
