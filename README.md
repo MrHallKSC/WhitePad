@@ -10,9 +10,10 @@ controls the lesson.
 ## Current Status
 
 **Server and web 0.26.0** and **iPad app 0.10.0** are in the repository.
-Server and web **0.22.0** are live on Unraid through Cloudflare (staff code
+Server and web **0.26.0** are live on Unraid through Cloudflare (staff code
 required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
-verified on 13 December 2026). Physical iPad testing, school IIS deployment
+verified on 13 December 2026; the container runs as non-root UID 1654 from
+0.24.0, with its data folder owned by that user). Physical iPad testing, school IIS deployment
 and live Entra verification are still pending.
 
 **Ten classes of 28 pupils** passed the [0.22.0 local load test](tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes).
