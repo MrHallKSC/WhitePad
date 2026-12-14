@@ -623,7 +623,8 @@ Verify the following with school IT before rollout.
 **Depends on**
 - Stage 10 (Entra account IDs identify signed-in users. Email can link them to school records.)
 - Hosting on the school server (ksc-apps), which can reach ksc-db
-- A read-only SQL login for WhitePad, granted by whoever owns `kscdata`
+- Read-only access for WhitePad (preferably its app pool gMSA, else a SQL login), granted by
+  whoever owns `kscdata`. IT checklist: `docs/DEPLOY-IIS.md`, section 8
 
 **Data used** (Insights' tables; SELECT only, fewest columns)
 - `isams.Staff`: staff codes and email (signed-in email → teacher codes; teaching staff)
