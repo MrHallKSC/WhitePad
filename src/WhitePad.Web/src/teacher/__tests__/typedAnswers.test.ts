@@ -62,4 +62,24 @@ describe('wrapText', () => {
   it('drops trailing empty lines (a newline just typed)', () => {
     expect(wrapText('answer\n\n', 10, measure)).toEqual(['answer']);
   });
+
+  it('breaks a 2000-character unspaced word in O(N log N) measure calls and respects maxLines', () => {
+    let calls = 0;
+    const countedMeasure = (s: string) => {
+      calls++;
+      return s.length;
+    };
+    const longWord = 'a'.repeat(2000);
+
+    const full = wrapText(longWord, 20, countedMeasure);
+    expect(full).toHaveLength(100);
+    expect(full.every(line => line.length === 20)).toBe(true);
+    expect(calls).toBeLessThan(2000);
+
+    calls = 0;
+    const capped = wrapText(longWord, 20, countedMeasure, 5);
+    expect(capped.length).toBeGreaterThan(5);
+    expect(capped.length).toBeLessThanOrEqual(7);
+    expect(calls).toBeLessThan(150);
+  });
 });

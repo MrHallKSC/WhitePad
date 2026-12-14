@@ -61,6 +61,13 @@ interface RoomDashboardProps {
 const SORT_LABELS: Record<TileSort, string> = { joined: 'Joining order', name: 'Name', confidence: 'Confidence' };
 const SIZE_LABELS: Record<TileSize, string> = { s: 'Small', m: 'Medium', l: 'Large' };
 
+const BUILT_DATE = new Date(APP_BUILD_TIME);
+const VERSION_FOOTER = (
+  <span title={Number.isNaN(BUILT_DATE.getTime()) ? undefined : `Built ${BUILT_DATE.toLocaleString()}`}>
+    WhitePad {formatVersion()}
+  </span>
+);
+
 function RoomDashboard({
   roomId,
   roomName,
@@ -98,9 +105,21 @@ function RoomDashboard({
     [students, prefs.hideNames],
   );
   const shown = useMemo(() => arrangeStudents(students, prefs.sort, filter), [students, prefs.sort, filter]);
-  const offlineCount = students.filter(s => s.isConnected === false).length;
-  const allLocked = students.length > 0 && students.every(s => s.isLocked);
-  const answeredCount = students.filter(s => s.hasAnswered).length;
+  const { offlineCount, allLocked, answeredCount } = useMemo(() => {
+    let offline = 0;
+    let locked = 0;
+    let answered = 0;
+    for (const s of students) {
+      if (s.isConnected === false) offline++;
+      if (s.isLocked) locked++;
+      if (s.hasAnswered) answered++;
+    }
+    return {
+      offlineCount: offline,
+      allLocked: students.length > 0 && locked === students.length,
+      answeredCount: answered,
+    };
+  }, [students]);
   const hasQuestion = !!currentQuestion?.trim();
   const hasPicture = !!currentPictureId;
 
@@ -213,7 +232,7 @@ function RoomDashboard({
   };
 
   // Picking a time starts it straight away and is remembered for next time.
-  const pensDownItems: MenuEntry[] = PENS_DOWN_CHOICES.map(seconds => ({
+  const pensDownItems = useMemo<MenuEntry[]>(() => PENS_DOWN_CHOICES.map(seconds => ({
     label: pensDownChoiceLabel(seconds),
     hint: seconds === 0 ? 'Pens down now' : 'Students see the countdown, then pens go down',
     icon: seconds === 0 ? <HandIcon size={18} /> : <TimerIcon size={18} />,
@@ -222,30 +241,31 @@ function RoomDashboard({
       updatePrefs({ pensDownSeconds: seconds });
       void run('put pens down', () => invoke(HubMethods.SetFreeze, roomId, true, seconds));
     },
-  }));
+  })), [prefs.pensDownSeconds, updatePrefs, run, invoke, roomId]);
 
   const handlePensDownNow = () => {
     void run('put pens down', () => invoke(HubMethods.SetFreeze, roomId, true, 0));
   };
 
-  const handleClearAll = () => {
+  const handleClearAll = useCallback(() => {
     if (!confirm("Clear every student's board? This can't be undone.")) return;
     void run('clear the boards', () => invoke(HubMethods.ClearAllBoards, roomId));
-  };
+  }, [invoke, roomId, run]);
 
-  const handleDownloadAll = () => {
+  const handleDownloadAll = useCallback(() => {
     setDownloading(true);
-    void run('save the boards', () => downloadAllBoards(roomName, students, boards, picture))
+    const { students: currentStudents, boards: currentBoards, picture: currentPicture } = live.current;
+    void run('save the boards', () => downloadAllBoards(roomName, currentStudents, currentBoards, currentPicture))
       .finally(() => setDownloading(false));
-  };
+  }, [live, roomName, run]);
 
-  const handleLeave = () => {
+  const handleLeave = useCallback(() => {
     if (!confirm(
       'Leave this room?\n\nStudents stay connected, but this screen can\'t get back into the room. ' +
       'You can start a new room straight away.',
     )) return;
     onLeaveRoom();
-  };
+  }, [onLeaveRoom]);
 
   const sendQuestion = async ({ question, pictureId, startFresh }: QuestionToSend) => {
     await invoke(HubMethods.UpdateQuestion, roomId, question, pictureId, startFresh);
@@ -267,7 +287,7 @@ function RoomDashboard({
     void run('remove the question', () => sendQuestion({ question: null, pictureId: null, startFresh: false }));
   };
 
-  const moreItems: MenuEntry[] = [
+  const moreItems = useMemo<MenuEntry[]>(() => [
     {
       label: downloading ? 'Saving boards…' : 'Download all boards',
       hint: 'A zip of images, one per student',
@@ -303,14 +323,12 @@ function RoomDashboard({
           onSelect: () => signOut('/teacher'),
         } satisfies MenuEntry]
       : []),
-  ];
+  ], [
+    downloading, handleDownloadAll, students.length, schoolNote,
+    prefs.hideNames, updatePrefs, handleClearAll, handleLeave, account,
+  ]);
 
-  const built = new Date(APP_BUILD_TIME);
-  const versionFooter = (
-    <span title={Number.isNaN(built.getTime()) ? undefined : `Built ${built.toLocaleString()}`}>
-      WhitePad {formatVersion()}
-    </span>
-  );
+  const versionFooter = VERSION_FOOTER;
 
   if (error) {
     const needsSignIn = signInOn && /sign in/i.test(error);

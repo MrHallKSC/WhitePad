@@ -5,9 +5,13 @@ import SwiftUI
 /// and updates live as the classmate draws or types.
 struct SpotlightView: View {
     let spotlight: Spotlight
-    let board: SpotlightBoard
+    @ObservedObject var boardStore: SpotlightBoardStore
     /// The teacher's picture, behind the classmate's ink too.
     var picture: BoardPicture? = nil
+
+    @State private var resolvedPicture: (id: String, picture: ResolvedBoardPicture)?
+
+    private var board: SpotlightBoard { boardStore.board }
 
     private var title: String {
         spotlight.displayName.map { "\($0)'s answer" } ?? "Look at this answer"
@@ -33,6 +37,18 @@ struct SpotlightView: View {
                 }
             }
             .padding(16)
+        }
+        .task(id: picture?.id) {
+            guard let picture else {
+                resolvedPicture = nil
+                _ = await BoardPictureImages.shared.prepare(nil)
+                return
+            }
+            if let prepared = await BoardPictureImages.shared.prepare(picture) {
+                resolvedPicture = (picture.id, prepared)
+            } else {
+                resolvedPicture = nil
+            }
         }
         // Touches stop here: the student's own board underneath can't be drawn on.
         .contentShape(Rectangle())
@@ -60,7 +76,12 @@ struct SpotlightView: View {
                 }
             }
         } else {
-            let resolvedPicture = BoardPictureImages.shared.resolve(picture)
+            let activePicture: ResolvedBoardPicture? = if let picture {
+                resolvedPicture?.id == picture.id ? resolvedPicture?.picture : BoardPictureImages.shared.resolve(picture)
+            } else {
+                nil
+            }
+            let hasEraser = activePicture != nil && board.drawOrder.contains { board.strokes[$0]?.isEraser == true }
             Canvas { context, size in
                 let scale = max(size.width, size.height) / BoardDrawing.referenceWidth
                 BoardDrawing.drawPaper(
@@ -80,9 +101,13 @@ struct SpotlightView: View {
                         }
                     }
                 }
-                if let resolvedPicture {
-                    BoardDrawing.draw(picture: resolvedPicture, in: &context, size: size)
-                    context.drawLayer { layer in drawInk(&layer, true) }
+                if let activePicture {
+                    BoardDrawing.draw(picture: activePicture, in: &context, size: size)
+                    if hasEraser {
+                        context.drawLayer { layer in drawInk(&layer, true) }
+                    } else {
+                        drawInk(&context, false)
+                    }
                 } else {
                     drawInk(&context, false)
                 }

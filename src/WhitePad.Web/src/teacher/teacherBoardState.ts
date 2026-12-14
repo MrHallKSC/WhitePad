@@ -16,6 +16,9 @@ export type TeacherBoardState = {
   /** The board's shape (width / height) as the student's device reported it;
    * missing for older iPad apps (drawn 4:3). shared/boardShape.ts */
   aspect?: number;
+  /** Incremented on destructive or non-tail changes (undo, clear, out-of-order stroke edit)
+   * so BoardCanvas knows when it must do a full redraw instead of an incremental draw. */
+  resetVersion?: number;
 };
 
 export type TeacherBoardStates = Record<string, TeacherBoardState>;
@@ -63,6 +66,27 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
   const paperColor = batch.paperColor ?? board.paperColor;
 
   if (batch.points.length === 0) {
+    const existing = Object.prototype.hasOwnProperty.call(board.strokes, batch.strokeId)
+      ? board.strokes[batch.strokeId]
+      : undefined;
+    if (existing && batch.isComplete && !existing.isComplete) {
+      const isTailEdit = board.drawOrder[board.drawOrder.length - 1] === batch.strokeId;
+      return {
+        ...board,
+        strokes: {
+          ...board.strokes,
+          [batch.strokeId]: {
+            ...existing,
+            isComplete: true,
+            backgroundType,
+            paperColor,
+          },
+        },
+        backgroundType,
+        paperColor,
+        resetVersion: isTailEdit ? board.resetVersion : (board.resetVersion ?? 0) + 1,
+      };
+    }
     return {
       ...board,
       backgroundType,
@@ -71,6 +95,7 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
   }
 
   const existing = Object.prototype.hasOwnProperty.call(board.strokes, batch.strokeId) ? board.strokes[batch.strokeId] : undefined;
+  const isTailEdit = !existing || board.drawOrder[board.drawOrder.length - 1] === batch.strokeId;
   const nextStroke: StrokeBatch = existing
     ? {
         ...existing,
@@ -99,6 +124,113 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
     drawOrder: existing ? board.drawOrder : [...board.drawOrder, batch.strokeId],
     backgroundType,
     paperColor,
+    resetVersion: isTailEdit ? board.resetVersion : (board.resetVersion ?? 0) + 1,
+  };
+}
+
+/**
+ * Applies a frame's worth of stroke batches to one student's board in a single
+ * pass so multiple batches for the same stroke don't copy the point array or
+ * board maps repeatedly.
+ */
+export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: StrokeBatch[]): TeacherBoardState {
+  if (batches.length === 0) return board;
+  if (batches.length === 1) return applyStrokeBatchToBoard(board, batches[0]);
+
+  let backgroundType = board.backgroundType;
+  let paperColor = board.paperColor;
+  let strokes: Record<string, StrokeBatch> | null = null;
+  let drawOrder: string[] | null = null;
+  const clonedPoints = new Set<string>();
+  let resetVersion = board.resetVersion ?? 0;
+
+  for (const batch of batches) {
+    const isEraser = isEraserBatch(batch);
+    backgroundType = batch.backgroundType ?? backgroundType;
+    paperColor = batch.paperColor ?? paperColor;
+    if (batch.points.length === 0) {
+      const currentStrokes = strokes ?? board.strokes;
+      const existing = Object.prototype.hasOwnProperty.call(currentStrokes, batch.strokeId)
+        ? currentStrokes[batch.strokeId]
+        : undefined;
+      if (existing && batch.isComplete && !existing.isComplete) {
+        const currentOrder = drawOrder ?? board.drawOrder;
+        if (currentOrder[currentOrder.length - 1] !== batch.strokeId) {
+          resetVersion += 1;
+        }
+        if (!strokes) strokes = { ...board.strokes };
+        if (clonedPoints.has(batch.strokeId)) {
+          existing.isComplete = true;
+          existing.backgroundType = backgroundType;
+          existing.paperColor = paperColor;
+        } else {
+          strokes[batch.strokeId] = {
+            ...existing,
+            isComplete: true,
+            backgroundType,
+            paperColor,
+          };
+        }
+      }
+      continue;
+    }
+
+    const currentStrokes = strokes ?? board.strokes;
+    const currentOrder = drawOrder ?? board.drawOrder;
+    const existing = Object.prototype.hasOwnProperty.call(currentStrokes, batch.strokeId)
+      ? currentStrokes[batch.strokeId]
+      : undefined;
+
+    if (!strokes) strokes = { ...board.strokes };
+    if (existing) {
+      if (currentOrder[currentOrder.length - 1] !== batch.strokeId) {
+        resetVersion += 1;
+      }
+      if (clonedPoints.has(batch.strokeId)) {
+        // Already cloned in this frame: append in place to avoid O(B^2) copies.
+        existing.points.push(...batch.points);
+        existing.isComplete = batch.isComplete;
+        existing.isEraser = existing.isEraser || isEraser;
+        if (batch.color === ERASER_COLOR_SENTINEL) existing.color = ERASER_COLOR_SENTINEL;
+        if (batch.lineWidth < 0) existing.lineWidth = batch.lineWidth;
+        existing.backgroundType = backgroundType;
+        existing.paperColor = paperColor;
+      } else {
+        const points = existing.points.concat(batch.points);
+        clonedPoints.add(batch.strokeId);
+        strokes[batch.strokeId] = {
+          ...existing,
+          points,
+          isComplete: batch.isComplete,
+          isEraser: existing.isEraser || isEraser,
+          color: batch.color === ERASER_COLOR_SENTINEL ? ERASER_COLOR_SENTINEL : existing.color,
+          lineWidth: batch.lineWidth < 0 ? batch.lineWidth : existing.lineWidth,
+          backgroundType,
+          paperColor,
+        };
+      }
+    } else {
+      const points = [...batch.points];
+      clonedPoints.add(batch.strokeId);
+      strokes[batch.strokeId] = {
+        ...batch,
+        points,
+        isEraser,
+        backgroundType,
+        paperColor,
+      };
+      if (!drawOrder) drawOrder = [...board.drawOrder];
+      drawOrder.push(batch.strokeId);
+    }
+  }
+
+  return {
+    ...board,
+    strokes: strokes ?? board.strokes,
+    drawOrder: drawOrder ?? board.drawOrder,
+    backgroundType,
+    paperColor,
+    resetVersion,
   };
 }
 
@@ -115,15 +247,17 @@ export function applyShapeToBoard(board: TeacherBoardState, shapeDrawn: ShapeDra
     paperColor: shapeDrawn.paperColor,
   };
 
+  const existingShape = Object.prototype.hasOwnProperty.call(board.shapes, shape.shapeId);
   return {
     ...board,
     shapes: {
       ...board.shapes,
       [shape.shapeId]: shape,
     },
-    drawOrder: Object.prototype.hasOwnProperty.call(board.shapes, shape.shapeId) ? board.drawOrder : [...board.drawOrder, shape.shapeId],
+    drawOrder: existingShape ? board.drawOrder : [...board.drawOrder, shape.shapeId],
     backgroundType: shape.backgroundType ?? board.backgroundType,
     paperColor: shape.paperColor ?? board.paperColor,
+    resetVersion: existingShape ? (board.resetVersion ?? 0) + 1 : board.resetVersion,
   };
 }
 
@@ -136,6 +270,7 @@ export function applyUndoToBoard(board: TeacherBoardState, message: StrokeUndone
     strokes,
     shapes,
     drawOrder: board.drawOrder.filter(id => id !== message.strokeId),
+    resetVersion: (board.resetVersion ?? 0) + 1,
   };
 }
 
@@ -147,6 +282,7 @@ export function applyClearToBoard(board: TeacherBoardState, _message: BoardClear
     shapes: {},
     drawOrder: [],
     text: '',
+    resetVersion: (board.resetVersion ?? 0) + 1,
   };
 }
 

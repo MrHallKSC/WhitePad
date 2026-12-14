@@ -98,6 +98,44 @@ final class BoardPictureTests: XCTestCase {
         XCTAssertEqual(withPicture.pictureId, "abc")
     }
 
+    func testInvalidPictureIdsAreRejectedWithoutFetching() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            let loader = PictureLoaderSpy()
+            let session = Self.makeSession(hubClient: hubClient, loader: loader)
+
+            for bad in ["../health", "a/b", "abc?x=1", "abc#frag", "", String(repeating: "a", count: 129)] {
+                hubClient.onQuestionChanged?(QuestionChanged(question: nil, pictureId: bad))
+                await Self.settle()
+                XCTAssertNil(session.pictureId, "Expected \(bad) to be rejected")
+                XCTAssertNil(session.picture)
+            }
+            XCTAssertTrue(loader.urls.isEmpty)
+        }
+    }
+
+    func testPictureResponseValidationEnforcesStatusTypeAndSize() throws {
+        let url = URL(string: "https://whiteboard.mrhall.dev/api/pictures/abc")!
+        let sample = Data([0xFF, 0xD8, 0xFF, 0xE0])
+
+        let okJpeg = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"])!
+        XCTAssertEqual(try StudentRoomSession.validatedPictureData(sample, response: okJpeg), sample)
+
+        let okPng = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png; charset=binary"])!
+        XCTAssertEqual(try StudentRoomSession.validatedPictureData(sample, response: okPng), sample)
+
+        let notFound = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"])!
+        XCTAssertThrowsError(try StudentRoomSession.validatedPictureData(sample, response: notFound))
+
+        let html = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!
+        XCTAssertThrowsError(try StudentRoomSession.validatedPictureData(sample, response: html))
+
+        XCTAssertThrowsError(try StudentRoomSession.validatedPictureData(Data(), response: okJpeg))
+
+        let oversized = Data(repeating: 0, count: StudentRoomSession.maxPictureBytes + 1)
+        XCTAssertThrowsError(try StudentRoomSession.validatedPictureData(oversized, response: okJpeg))
+    }
+
     // MARK: Helpers
 
     @MainActor

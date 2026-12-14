@@ -212,6 +212,22 @@ final class StudentRoomSessionReconnectTests: XCTestCase {
         }
     }
 
+    func testReplacedSessionStopsWithoutFallingBackToJoin() async {
+        await onMain {
+            let hubClient = FakeHubClient()
+            var replaced = JoinRoomResponse.failure("You joined this room on another device.")
+            replaced.replaced = true
+            hubClient.resumeResponses = [replaced]
+            let (session, _) = Self.makeSession(hubClient: hubClient)
+
+            await session.handleConnectionLost()
+
+            XCTAssertEqual(hubClient.calls, ["reconnect", "resume:TOKEN-1"])
+            XCTAssertTrue(hubClient.didStop)
+            XCTAssertEqual(session.endedReason, "You joined this room on another device.")
+        }
+    }
+
     // MARK: Helpers
 
     @MainActor

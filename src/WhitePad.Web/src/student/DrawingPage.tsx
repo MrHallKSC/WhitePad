@@ -55,6 +55,12 @@ interface StoredStroke {
   color: string;
   lineWidth: number;
   isEraser: boolean;
+  /** Flattened points cached once the stroke finishes (avoids repeated flatMap). */
+  cachedPoints?: StrokePoint[];
+}
+
+function getStrokePoints(stroke: StoredStroke): StrokePoint[] {
+  return stroke.cachedPoints ?? stroke.batches.flatMap(batch => batch.points);
 }
 
 const ERASER_COLOR_SENTINEL = '__WHITEPAD_ERASER__';
@@ -115,8 +121,11 @@ function DrawingPage({
 }: DrawingPageProps) {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const backgroundCanvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasRectRef = useRef<DOMRect | null>(null);
+  const eraserCursorRef = useRef<HTMLDivElement>(null);
   const batcherRef = useRef<StrokeBatcher | null>(null);
   const currentStrokeIdRef = useRef<string | null>(null);
   const isDrawingRef = useRef(false);
@@ -224,6 +233,7 @@ function DrawingPage({
     const aspect = boardAspect ?? (boardArea.height > 0 ? boardArea.width / boardArea.height : 1);
     return fitBoard(boardArea.width, boardArea.height, aspect);
   }, [boardArea, boardAspect]);
+  const boardRectRef = useLatest(boardRect);
   const boardStyle = boardRect.width > 0
     ? { left: boardRect.left, top: boardRect.top, width: boardRect.width, height: boardRect.height }
     : undefined;
@@ -240,12 +250,9 @@ function DrawingPage({
     return () => window.clearTimeout(timer);
   }, [connection, boardAspect, sessionVersion]);
 
-  // Cursor state for eraser
-  const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
-
-  // Shape state
+  // Shape state (ref-backed so dragging a shape never re-renders the page).
   const shapesRef = useRef<Map<string, Shape>>(restored.shapes);
-  const [shapeInProgress, setShapeInProgress] = useState<Shape | null>(null);
+  const shapeInProgressRef = useRef<Shape | null>(null);
 
   // Create refs for pointer handler dependencies to stabilize them
   const currentColorRef = useLatest(currentColor);
@@ -348,7 +355,7 @@ function DrawingPage({
   useEffect(() => {
     if (isLockedRef.current) return;
 
-    connection.invoke(HubMethods.SendStrokeBatch, {
+    connection.send(HubMethods.SendStrokeBatch, {
       studentId,
       strokeId: `${studentId}-background-${Date.now()}`,
       points: [],
@@ -370,6 +377,8 @@ function DrawingPage({
         // Clear local state
         strokesRef.current.clear();
         shapesRef.current.clear();
+        shapeInProgressRef.current = null;
+        clearPreviewCanvas();
         setStrokeHistory([]);
         setUndoneStrokes([]);
         // The teacher's clear wipes the typed answer too (their copy is already blank).
@@ -457,8 +466,8 @@ function DrawingPage({
     const logError = (err: unknown) => console.error('Failed to replay board:', err);
     const paperColor = currentPaperColorRef.current;
 
-    conn.invoke(HubMethods.ClearBoard).catch(logError);
-    conn.invoke(HubMethods.SendStrokeBatch, {
+    conn.send(HubMethods.ClearBoard).catch(logError);
+    conn.send(HubMethods.SendStrokeBatch, {
       studentId: sid,
       strokeId: `${sid}-background-${Date.now()}`,
       points: [],
@@ -479,10 +488,10 @@ function DrawingPage({
       if (stroke) {
         const template = stroke.batches[0];
         if (!template) return; // Nothing flushed yet; the batcher will send it all.
-        const points = stroke.batches.flatMap(batch => batch.points);
+        const points = getStrokePoints(stroke);
         for (let i = 0; i < points.length; i += REPLAY_CHUNK_POINTS) {
           const isLastChunk = i + REPLAY_CHUNK_POINTS >= points.length;
-          conn.invoke(HubMethods.SendStrokeBatch, {
+          conn.send(HubMethods.SendStrokeBatch, {
             ...template,
             studentId: sid,
             points: points.slice(i, i + REPLAY_CHUNK_POINTS),
@@ -494,7 +503,7 @@ function DrawingPage({
 
       const shape = shapesRef.current.get(id);
       if (shape) {
-        conn.invoke(HubMethods.SendShape, shape).catch(logError);
+        conn.send(HubMethods.SendShape, shape).catch(logError);
       }
     });
 
@@ -582,6 +591,13 @@ function DrawingPage({
     pixelRatioRef.current = pixelRatio;
     canvas.width = width;
     canvas.height = height;
+    canvasRectRef.current = canvas.getBoundingClientRect();
+
+    const previewCanvas = previewCanvasRef.current;
+    if (previewCanvas) {
+      previewCanvas.width = width;
+      previewCanvas.height = height;
+    }
 
     // Also resize background canvas to match
     const backgroundCanvas = backgroundCanvasRef.current;
@@ -726,44 +742,40 @@ function DrawingPage({
     const spacing = 35 * pixelRatio; // ~35 CSS px, like notebook paper on iPad
 
     switch (backgroundType) {
-      case 'dotted':
-        // Draw dots in a grid
+      case 'dotted': {
+        const radius = 1.5 * pixelRatio;
+        ctx.fillStyle = markColor.dot;
+        ctx.beginPath();
         for (let x = spacing; x < width; x += spacing) {
           for (let y = spacing; y < height; y += spacing) {
-            ctx.fillStyle = markColor.dot;
-            ctx.beginPath();
-            ctx.arc(x, y, 1.5 * pixelRatio, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.moveTo(x + radius, y);
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
           }
         }
+        ctx.fill();
         break;
+      }
 
       case 'lined':
-        // Draw horizontal lines like ruled paper
+        ctx.beginPath();
         for (let y = spacing; y < height; y += spacing) {
-          ctx.beginPath();
           ctx.moveTo(0, y);
           ctx.lineTo(width, y);
-          ctx.stroke();
         }
+        ctx.stroke();
         break;
 
       case 'squares':
-        // Draw grid lines
-        // Vertical lines
+        ctx.beginPath();
         for (let x = spacing; x < width; x += spacing) {
-          ctx.beginPath();
           ctx.moveTo(x, 0);
           ctx.lineTo(x, height);
-          ctx.stroke();
         }
-        // Horizontal lines
         for (let y = spacing; y < height; y += spacing) {
-          ctx.beginPath();
           ctx.moveTo(0, y);
           ctx.lineTo(width, y);
-          ctx.stroke();
         }
+        ctx.stroke();
         break;
     }
 
@@ -786,21 +798,26 @@ function DrawingPage({
     drawBackground(ctx, canvas.width, canvas.height, currentBackground, currentPaperColor);
   };
 
-  const getNormalizedPoint = (clientX: number, clientY: number, pressure: number): StrokePoint => {
-    const canvas = canvasRef.current!;
-    const rect = canvas.getBoundingClientRect();
+  const getNormalizedPoint = (clientX: number, clientY: number, pressure: number, rect?: DOMRect): StrokePoint => {
+    const bounds = rect ?? canvasRectRef.current ?? canvasRef.current!.getBoundingClientRect();
 
     return {
-      x: (clientX - rect.left) / rect.width,
-      y: (clientY - rect.top) / rect.height,
+      x: (clientX - bounds.left) / bounds.width,
+      y: (clientY - bounds.top) / bounds.height,
       pressure,
     };
+  };
+
+  const clearPreviewCanvas = () => {
+    const preview = previewCanvasRef.current;
+    const pCtx = preview?.getContext('2d');
+    if (preview && pCtx) pCtx.clearRect(0, 0, preview.width, preview.height);
   };
 
   const drawStoredStroke = (ctx: CanvasRenderingContext2D, stroke: StoredStroke, canvas: HTMLCanvasElement) => {
     renderStroke(
       ctx,
-      stroke.batches.flatMap(batch => batch.points),
+      getStrokePoints(stroke),
       { color: stroke.color, lineWidth: stroke.lineWidth, isEraser: stroke.isEraser },
       canvas.width,
       canvas.height,
@@ -894,8 +911,10 @@ function DrawingPage({
       return;
     }
 
+    const rect = canvas.getBoundingClientRect();
+    canvasRectRef.current = rect;
     const pressure = e.pressure || 0.5;
-    const point = getNormalizedPoint(e.clientX, e.clientY, pressure);
+    const point = getNormalizedPoint(e.clientX, e.clientY, pressure, rect);
 
     const tool = currentToolRef.current;
     const color = currentColorRef.current;
@@ -920,7 +939,7 @@ function DrawingPage({
         paperColor,
         isComplete: false,
       };
-      setShapeInProgress(newShape);
+      shapeInProgressRef.current = newShape;
       pointerDownInProgressRef.current = false;
       return;
     }
@@ -963,8 +982,8 @@ function DrawingPage({
         stroke.batches.push(batchWithStyle);
       }
 
-      // Send to server
-      conn.invoke(HubMethods.SendStrokeBatch, batchWithStyle).catch(err => {
+      // Send to server (fire-and-forget: avoids a server completion frame per 50ms batch).
+      conn.send(HubMethods.SendStrokeBatch, batchWithStyle).catch(err => {
         console.error('Failed to send stroke batch:', err);
       });
     });
@@ -984,13 +1003,16 @@ function DrawingPage({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRectRef.current ?? (canvasRectRef.current = canvas.getBoundingClientRect());
 
     if (currentToolRef.current === 'eraser') {
-      setCursorPosition({
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-      });
+      const cursorEl = eraserCursorRef.current;
+      if (cursorEl) {
+        const x = e.clientX - rect.left + boardRectRef.current.left;
+        const y = e.clientY - rect.top + boardRectRef.current.top;
+        cursorEl.style.display = 'block';
+        cursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      }
     }
 
     if (activePointerIdRef.current === null || e.pointerId !== activePointerIdRef.current) {
@@ -1000,21 +1022,25 @@ function DrawingPage({
     e.preventDefault();
 
     const pressure = e.pressure || 0.5;
-    const point = getNormalizedPoint(e.clientX, e.clientY, pressure);
+    const point = getNormalizedPoint(e.clientX, e.clientY, pressure, rect);
 
-    // Handle shape preview
-    if (shapeInProgress) {
-      const updatedShape = {
-        ...shapeInProgress,
-        points: [shapeInProgress.points[0], point],
+    // Handle shape preview on the lightweight preview canvas (O(1), no history redraw).
+    const activeShape = shapeInProgressRef.current;
+    if (activeShape) {
+      const updatedShape: Shape = {
+        ...activeShape,
+        points: [activeShape.points[0], point],
       };
-      setShapeInProgress(updatedShape);
+      shapeInProgressRef.current = updatedShape;
 
-      // Redraw canvas with preview
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        redrawCanvas();
-        renderShape(ctx, updatedShape, canvas.width, canvas.height, { isDashed: true, lineWidthScale: pixelRatioRef.current });
+      const preview = previewCanvasRef.current;
+      const pCtx = preview?.getContext('2d');
+      if (preview && pCtx) {
+        pCtx.clearRect(0, 0, preview.width, preview.height);
+        renderShape(pCtx, updatedShape, preview.width, preview.height, {
+          isDashed: true,
+          lineWidthScale: pixelRatioRef.current,
+        });
       }
       return;
     }
@@ -1024,7 +1050,7 @@ function DrawingPage({
     batcherRef.current.addPoint(point);
     livePointsRef.current.push(point);
     drawLiveStroke(false);
-  }, [shapeInProgress, redrawCanvas]); // shapeInProgress and redrawCanvas as deps
+  }, []); // Empty deps - uses refs only
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -1040,13 +1066,15 @@ function DrawingPage({
     }
 
     // Handle shape completion
-    if (shapeInProgress) {
+    const activeShape = shapeInProgressRef.current;
+    if (activeShape) {
+      const rect = canvasRectRef.current ?? canvas.getBoundingClientRect();
       const pressure = e.pressure || 0.5;
-      const point = getNormalizedPoint(e.clientX, e.clientY, pressure);
+      const point = getNormalizedPoint(e.clientX, e.clientY, pressure, rect);
 
       const completedShape: Shape = {
-        ...shapeInProgress,
-        points: [shapeInProgress.points[0], point],
+        ...activeShape,
+        points: [activeShape.points[0], point],
         isComplete: true,
       };
 
@@ -1058,14 +1086,14 @@ function DrawingPage({
       setUndoneStrokes([]); // Clear redo stack
 
       // Send to server
-      connectionRef.current.invoke(HubMethods.SendShape, completedShape).catch(err => {
+      connectionRef.current.send(HubMethods.SendShape, completedShape).catch(err => {
         console.error('Failed to send shape:', err);
       });
 
-      setShapeInProgress(null);
+      shapeInProgressRef.current = null;
+      clearPreviewCanvas();
 
-      // Redraw canvas and manually render the new shape (since state hasn't updated yet)
-      redrawCanvas();
+      // Commit the finished shape directly onto the main ink canvas (O(1)).
       const ctx = canvas.getContext('2d');
       if (ctx) {
         renderShape(ctx, completedShape, canvas.width, canvas.height, { lineWidthScale: pixelRatioRef.current });
@@ -1089,6 +1117,10 @@ function DrawingPage({
     if (currentStrokeIdRef.current) {
       const completedStrokeId = currentStrokeIdRef.current; // Capture value before clearing
       currentStrokeIdRef.current = null; // Clear immediately to prevent double-add
+      const completedStroke = strokesRef.current.get(completedStrokeId);
+      if (completedStroke) {
+        completedStroke.cachedPoints = completedStroke.batches.flatMap(b => b.points);
+      }
       setStrokeHistory(prev => [...prev, completedStrokeId]);
       setUndoneStrokes([]); // Clear redo stack
     }
@@ -1097,7 +1129,7 @@ function DrawingPage({
     pointerDownInProgressRef.current = false;
     isDrawingRef.current = false;
     inkUp();
-  }, [shapeInProgress, redrawCanvas]); // shapeInProgress and redrawCanvas as deps
+  }, []); // Empty deps - uses refs only
 
   // Toolbar event handlers
   const handleColorChange = useCallback((color: string) => {
@@ -1157,7 +1189,7 @@ function DrawingPage({
     const restoredStroke = strokesRef.current.get(strokeToRedo);
     if (restoredStroke) {
       restoredStroke.batches.forEach(batch => {
-        connection.invoke(HubMethods.SendStrokeBatch, batch).catch(err => {
+        connection.send(HubMethods.SendStrokeBatch, batch).catch(err => {
           console.error('Failed to resend redone stroke batch:', err);
         });
       });
@@ -1166,7 +1198,7 @@ function DrawingPage({
 
     const restoredShape = shapesRef.current.get(strokeToRedo);
     if (restoredShape) {
-      connection.invoke(HubMethods.SendShape, restoredShape).catch(err => {
+      connection.send(HubMethods.SendShape, restoredShape).catch(err => {
         console.error('Failed to resend redone shape:', err);
       });
     }
@@ -1187,6 +1219,8 @@ function DrawingPage({
 
     strokesRef.current.clear();
     shapesRef.current.clear();
+    shapeInProgressRef.current = null;
+    clearPreviewCanvas();
     setStrokeHistory([]);
     setUndoneStrokes([]);
 
@@ -1212,16 +1246,22 @@ function DrawingPage({
   }, [connection]);
 
   const handleMouseEnter = useCallback(() => {
-    // Cursor will be shown when mouse enters
+    const canvas = canvasRef.current;
+    if (canvas) canvasRectRef.current = canvas.getBoundingClientRect();
   }, []);
 
   const handleMouseLeave = useCallback(() => {
-    setCursorPosition(null);
+    if (eraserCursorRef.current) eraserCursorRef.current.style.display = 'none';
   }, []);
 
-  // Never leave the tools hidden: a lock mid-stroke or switching fading off.
+  // Never leave the tools hidden or a stale preview/cursor on screen when locked.
   useEffect(() => {
     if (isClassroomLocked || !prefs.fadeWhileDrawing) chromeRef.current?.classList.remove('inking');
+    if (isClassroomLocked) {
+      shapeInProgressRef.current = null;
+      clearPreviewCanvas();
+      if (eraserCursorRef.current) eraserCursorRef.current.style.display = 'none';
+    }
   }, [isClassroomLocked, prefs.fadeWhileDrawing]);
 
   useEffect(() => () => {
@@ -1315,12 +1355,19 @@ function DrawingPage({
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         />
-        {currentTool === 'eraser' && cursorPosition && (
+        <canvas
+          ref={previewCanvasRef}
+          className="preview-canvas"
+          style={boardStyle}
+        />
+        {currentTool === 'eraser' && (
           <div
+            ref={eraserCursorRef}
             className="eraser-cursor"
             style={{
-              left: `${cursorPosition.x + boardRect.left}px`,
-              top: `${cursorPosition.y + boardRect.top}px`,
+              display: 'none',
+              left: 0,
+              top: 0,
               width: `${currentThickness * 2}px`,
               height: `${currentThickness * 2}px`,
             }}

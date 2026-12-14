@@ -46,21 +46,35 @@ export function drawPicture(ctx: CanvasRenderingContext2D, image: CanvasImageSou
 }
 
 // One image per picture for the whole page: every tile shares it.
+// Bounded LRU so switching pictures over a long lesson doesn't hold decoded bitmaps forever.
+const MAX_CACHED_PICTURES = 8;
 const loaded = new Map<string, Promise<HTMLImageElement>>();
 
 export function loadPicture(pictureId: string): Promise<HTMLImageElement> {
   let promise = loaded.get(pictureId);
-  if (!promise) {
-    promise = new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Could not load the picture'));
-      image.src = pictureUrl(pictureId);
-    });
-    // A failed load can be tried again later (e.g. after a dropped connection).
-    promise.catch(() => loaded.delete(pictureId));
+  if (promise) {
+    // Refresh recency in Map iteration order.
+    loaded.delete(pictureId);
     loaded.set(pictureId, promise);
+    return promise;
+  }
+  promise = new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Could not load the picture'));
+    image.src = pictureUrl(pictureId);
+  });
+  // A failed load can be tried again later (e.g. after a dropped connection).
+  // Only delete if this promise is still the current entry for pictureId.
+  promise.catch(() => {
+    if (loaded.get(pictureId) === promise) loaded.delete(pictureId);
+  });
+  loaded.set(pictureId, promise);
+  while (loaded.size > MAX_CACHED_PICTURES) {
+    const oldest = loaded.keys().next().value;
+    if (oldest !== undefined) loaded.delete(oldest);
+    else break;
   }
   return promise;
 }

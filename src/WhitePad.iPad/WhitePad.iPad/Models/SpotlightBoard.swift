@@ -128,3 +128,10 @@ struct SpotlightBoard: Equatable {
         }
     }
 }
+
+/// Separate observable holder so high-frequency classmate stroke batches only
+/// re-render `SpotlightView`, not `NativeWhiteboardView` underneath.
+@MainActor
+final class SpotlightBoardStore: ObservableObject {
+    @Published var board = SpotlightBoard()
+}

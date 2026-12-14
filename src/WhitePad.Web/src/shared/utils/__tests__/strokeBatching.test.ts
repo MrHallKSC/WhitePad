@@ -49,4 +49,30 @@ describe('StrokeBatcher', () => {
     vi.advanceTimersByTime(50);
     expect(onBatch).toHaveBeenCalledTimes(1);
   });
+
+  it('sends an empty completion batch on flush(true) after the timer already flushed the last point', () => {
+    const onBatch = vi.fn();
+    const batcher = new StrokeBatcher('stroke-tap', onBatch);
+
+    batcher.addPoint({ x: 0.5, y: 0.5, pressure: 0.5 });
+    vi.advanceTimersByTime(50);
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    expect(onBatch).toHaveBeenLastCalledWith({
+      strokeId: 'stroke-tap',
+      points: [{ x: 0.5, y: 0.5, pressure: 0.5 }],
+      isComplete: false,
+    });
+
+    batcher.flush(true);
+    expect(onBatch).toHaveBeenCalledTimes(2);
+    expect(onBatch).toHaveBeenLastCalledWith({
+      strokeId: 'stroke-tap',
+      points: [],
+      isComplete: true,
+    });
+
+    // Calling flush(true) again does not emit duplicate completion batches.
+    batcher.flush(true);
+    expect(onBatch).toHaveBeenCalledTimes(2);
+  });
 });

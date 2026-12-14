@@ -121,25 +121,41 @@ export function renderStroke(
 
   ctx.fillStyle = ctx.strokeStyle;
 
-  for (const segment of strokeSegments(points, fromSegment, to)) {
-    const width = style.isEraser ? baseWidth : baseWidth * segment.widthFactor;
+  const last = points.length - 1;
+  const startIndex = Math.max(fromSegment, 0);
+  const endIndex = Math.min(to, points.length);
+
+  for (let k = startIndex; k < endIndex; k++) {
+    const point = points[k];
+    const previous = points[k > 0 ? k - 1 : 0];
+    const next = points[k < last ? k + 1 : last];
+
+    const sx = k === 0 ? point.x : (previous.x + point.x) / 2;
+    const sy = k === 0 ? point.y : (previous.y + point.y) / 2;
+    const ex = k === last ? point.x : (point.x + next.x) / 2;
+    const ey = k === last ? point.y : (point.y + next.y) / 2;
+    const width = style.isEraser
+      ? baseWidth
+      : baseWidth * pressureWidthFactor(
+          ((previous.pressure ?? 0.5) + 2 * (point.pressure ?? 0.5) + (next.pressure ?? 0.5)) / 4
+        );
+
     ctx.beginPath();
 
-    if (segment.start.x === segment.end.x && segment.start.y === segment.end.y
-        && segment.control.x === segment.start.x && segment.control.y === segment.start.y) {
+    if (sx === ex && sy === ey && point.x === sx && point.y === sy) {
       // A tap: browsers don't reliably draw zero-length paths, so draw the dot.
-      ctx.arc(segment.start.x * canvasWidth, segment.start.y * canvasHeight, width / 2, 0, Math.PI * 2);
+      ctx.arc(sx * canvasWidth, sy * canvasHeight, width / 2, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
 
     ctx.lineWidth = width;
-    ctx.moveTo(segment.start.x * canvasWidth, segment.start.y * canvasHeight);
+    ctx.moveTo(sx * canvasWidth, sy * canvasHeight);
     ctx.quadraticCurveTo(
-      segment.control.x * canvasWidth,
-      segment.control.y * canvasHeight,
-      segment.end.x * canvasWidth,
-      segment.end.y * canvasHeight
+      point.x * canvasWidth,
+      point.y * canvasHeight,
+      ex * canvasWidth,
+      ey * canvasHeight
     );
     ctx.stroke();
   }

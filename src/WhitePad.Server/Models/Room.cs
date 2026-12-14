@@ -1,9 +1,54 @@
+using System.Text.Json.Serialization;
+
 namespace WhitePad.Server.Models;
 
 public class Room
 {
+    internal static readonly TimeSpan ActivityTouchInterval = TimeSpan.FromMinutes(1);
+
     internal SemaphoreSlim MembershipGate { get; } = new(1, 1);
     internal object SyncRoot { get; } = new();
+
+    private string? _cachedGroupRoomId;
+    private string? _teacherGroupName;
+    private string? _studentsGroupName;
+
+    [JsonIgnore]
+    internal string TeacherGroupName
+    {
+        get
+        {
+            EnsureGroupNames();
+            return _teacherGroupName!;
+        }
+    }
+
+    [JsonIgnore]
+    internal string StudentsGroupName
+    {
+        get
+        {
+            EnsureGroupNames();
+            return _studentsGroupName!;
+        }
+    }
+
+    private void EnsureGroupNames()
+    {
+        var id = RoomId;
+        if (_cachedGroupRoomId == id && _teacherGroupName != null && _studentsGroupName != null) return;
+        _teacherGroupName = $"room:{id}:teacher";
+        _studentsGroupName = $"room:{id}:students";
+        _cachedGroupRoomId = id;
+    }
+
+    // Throttle high-frequency drawing/text activity bumps so RoomPersistenceService
+    // does not serialize and fsync rooms.json every 2 seconds nonstop during lessons.
+    internal void TouchActivity(DateTime utcNow)
+    {
+        if (utcNow - LastActivityAt >= ActivityTouchInterval)
+            LastActivityAt = utcNow;
+    }
 
     // Participants is a plain List: only change it while holding SyncRoot (the
     // room state manager does), and read it through these helpers, which copy

@@ -15,7 +15,28 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 
 ---
 
-## Current Status: Stage 4 code complete, real-iPad testing pending
+## Current status (14 December 2026)
+
+Server and web **0.23.0** and native iPad **0.8.1** are in the repository
+(server/web **0.22.0** is live on Unraid through Cloudflare with a staff code
+and typed student names). Real iPad testing and school deployment are pending.
+
+The [0.22.0 ten-class test](tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes)
+delivered all 124,981 batches from 280 pupils to ten teacher connections
+in a 30-second measurement window. The server averaged 0.90 CPU cores and
+peaked at 174 MiB RSS. Local delivery took 2 ms at the 95th percentile.
+Classroom Wi-Fi and screen rendering still need testing.
+
+0.23.0 / iPad 0.8.1 add web rendering optimizations (rAF-coalesced incremental
+tile drawing, binary-search typed-answer wrapping, ref-based eraser/shape
+previews, `conn.send` for drawing), iPad 120Hz drawing optimizations (in-memory
+Keychain cache, isolated live surface + offscreen Retina committed-ink bitmap,
+batched paper/stroke paths, isolated `SpotlightBoardStore`, picture ID/response
+validation), and server scaling/hardening (O(1) connection index, throttled
+drawing `LastActivityAt` persistence writes, per-account seat takeover with
+`Replaced` handling, Entra `OnSigningOut` revocation, and app sign-in rate/code/session
+bounds). See `docs/security-performance-review-2026-12-14.md` for the full audit
+and remaining backlog.
 
 Stages 0–3 are complete (drawing tools, shapes, axes, backgrounds, colours and
 thicknesses, eraser, undo/redo, clear, confidence traffic lights, lock/kick,
@@ -48,7 +69,8 @@ teacher clear controls). Stage 4 has shipped:
   (PNG per student, zip of all, made in the browser: `teacher/boardDownloads.ts`,
   `shared/zip.ts`). Planned school features (Stage 11) show greyed out until
   `SchoolData:Enabled` is on and they are built (`shared/serverSettings.ts`)
-- School sign-in (Microsoft Entra ID, Stage 10) built but off: `Auth:Mode` None (default) /
+- School sign-in (Microsoft Entra ID, Stage 10) is required for School and optional on Standalone.
+  `Auth:Mode` None (Standalone default) /
   Entra / Dev (development stand-in, refused outside Development). Teachers need the
   `Auth:TeacherRole` app role to start rooms (staff code then unused) and to reopen their
   room (`Room.OwnerId`); signed-in students join under their account name; anonymous
@@ -139,7 +161,7 @@ Merges to `main` push `ghcr.io/mrhallksc/whitepad:latest` and `:<version>`.
 2. **Student joins** → validates join token, gets a private student session token,
    joins SignalR group `room:{roomId}:students`
 3. **Student draws** → points batched every 50ms → `SendStrokeBatch` / `SendShape`
-4. **Server broadcasts** → to `room:{roomId}:teacher` only (students never see each other)
+4. **Server broadcasts** → to `room:{roomId}:teacher`. During Show to class the selected board also goes to the other students.
 5. **Teacher receives** → updates that student's board state and redraws the tile
 
 ### Key patterns
@@ -269,6 +291,7 @@ hasJoinedRef.current = true;
 - `docs/WhitePad Project Plan.md`: full plan and staged roadmap
 - `docs/stage0-architecture.md`, `docs/stage0-message-contracts.md`: architecture and SignalR contracts
 - `docs/stage4-regression-test-matrix.md`, `docs/TESTING-README.md`: manual and automated testing
+- `docs/security-performance-review-2026-12-14.md`: security and performance audit (implemented items and backlog)
 - `src/WhitePad.iPad/docs/`: iPad app design
 - `CHANGELOG.md`, `src/WhitePad.iPad/CHANGELOG.md`: what changed in each version
 
@@ -325,10 +348,10 @@ Docker images are tagged `latest` and with the server version (e.g. `whitepad:0.
 
 - **Stage 4**: iPad testing with Apple Pencil (code complete, device test pending)
 - **Stage 5**: Advanced classroom controls (text mode, Pens down and Show to class done; rename tiles to do)
-- **Stage 6**: Scale testing (load test in place: 10 classes x 28 students drawing at once passes; real devices still to do)
+- **Stage 6**: Ten-class simulation passed. A full lesson, larger simulations and real-device tests are pending.
 - **Stage 7-8**: Deployment to the school server
 - **Stage 9**: School pilot (version 1.0.0)
-- **Stage 10**: Microsoft (Entra) sign-in for staff and students, behind an off-by-default setting
+- **Stage 10**: Microsoft Entra sign-in implemented. Verification with school accounts is pending.
 - **Stage 11**: School data from iSAMS (the copy KSC Insights reads): class picker and
   current lesson, class lists on the dashboard, real names, staff-only rooms, class-only
   joining, paper colour per pupil, co-teachers, random picker, confidence export

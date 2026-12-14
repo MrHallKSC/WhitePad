@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import type { Student } from '../shared/types/messages';
 import BoardCanvas from './BoardCanvas';
 import { confidenceOf, CONFIDENCE_LABELS } from './dashboardPrefs';
@@ -87,8 +87,8 @@ interface StudentTileProps {
 function StudentTile({ student, board, name, showAnswered, isSpotlighted = false, onAction }: StudentTileProps) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenuAt(null), []);
-  const act = (action: StudentAction) => onAction(action, student.studentId);
-  const items = studentMenuItems(student, act, true, isSpotlighted);
+  const act = useCallback((action: StudentAction) => onAction(action, student.studentId), [onAction, student.studentId]);
+  const items = useMemo(() => studentMenuItems(student, act, true, isSpotlighted), [student, act, isSpotlighted]);
   const confidence = confidenceOf(student);
   const typing = board?.inputMode === 'type';
   // Screen readers get the typed answer itself (it is drawn on the canvas).

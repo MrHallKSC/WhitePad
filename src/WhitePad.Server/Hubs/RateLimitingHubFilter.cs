@@ -32,7 +32,9 @@ public sealed class RateLimitingHubFilter : IHubFilter
 
     private const int DefaultLimit = 120;
 
-    private readonly ConcurrentDictionary<string, SlidingWindowCounter> _counters = new();
+    // Nested by connectionId so hot-path checks allocate zero strings/closures
+    // and OnDisconnectedAsync cleans up a connection in O(1).
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, SlidingWindowCounter>> _counters = new();
     private readonly ILogger<RateLimitingHubFilter> _logger;
 
     public RateLimitingHubFilter(ILogger<RateLimitingHubFilter> logger)
@@ -47,8 +49,10 @@ public sealed class RateLimitingHubFilter : IHubFilter
         var method = invocationContext.HubMethodName;
         var connectionId = invocationContext.Context.ConnectionId;
         var limit = MethodLimits.GetValueOrDefault(method, DefaultLimit);
-        var key = $"{connectionId}:{method.ToUpperInvariant()}";
-        var counter = _counters.GetOrAdd(key, _ => new SlidingWindowCounter());
+        var perConnection = _counters.GetOrAdd(
+            connectionId,
+            static _ => new ConcurrentDictionary<string, SlidingWindowCounter>(StringComparer.OrdinalIgnoreCase));
+        var counter = perConnection.GetOrAdd(method, static _ => new SlidingWindowCounter());
 
         if (!counter.TryAcquire(limit, Window))
         {
@@ -70,11 +74,7 @@ public sealed class RateLimitingHubFilter : IHubFilter
         Exception? exception,
         Func<HubLifetimeContext, Exception?, Task> next)
     {
-        var prefix = context.Context.ConnectionId + ":";
-        foreach (var key in _counters.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
-        {
-            _counters.TryRemove(key, out _);
-        }
+        _counters.TryRemove(context.Context.ConnectionId, out _);
         await next(context, exception);
     }
 }

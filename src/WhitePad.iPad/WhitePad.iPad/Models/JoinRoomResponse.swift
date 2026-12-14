@@ -20,4 +20,6 @@ struct JoinRoomResponse: Codable, Equatable {
     let error: String?
     /// Server 0.14.0+ with school sign-in on: this student has to sign in to join.
     var signInRequired: Bool? = nil
+    /// Server 0.23.0+: another device signed into the same account took this seat.
+    var replaced: Bool? = nil
 }

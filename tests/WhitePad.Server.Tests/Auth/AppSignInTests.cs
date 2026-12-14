@@ -170,6 +170,67 @@ public class AppSignInTests
     }
 
     [Fact]
+    public void Codes_CapPendingCodesPerAccount()
+    {
+        var time = new ManualTime();
+        var codes = new AppSignInCodes(time);
+        var user = new SignedInUser("id", "Ada", null, false);
+
+        string? first = null;
+        for (var i = 0; i < AppSignInCodes.MaxPerAccount; i++)
+        {
+            Assert.True(codes.TryAdd(user, Challenge, out var issued));
+            first ??= issued;
+        }
+        Assert.False(codes.TryAdd(user, Challenge, out _));
+
+        // Taking one code frees a slot immediately.
+        Assert.NotNull(codes.Take(first!));
+        Assert.True(codes.TryAdd(user, Challenge, out _));
+    }
+
+    [Fact]
+    public async Task AppSignIn_RateLimitsStartAndTokenAndCapsAppSessionsPerAccount()
+    {
+        using var server = Server();
+        var client = Client(server);
+        await SignInWithDevPage(client, "Ada Pupil");
+
+        // Exchange 21 codes across two users / guard resets to test session eviction directly.
+        var tokens = server.Services.GetRequiredService<AppTokenService>();
+        var user = new SignedInUser("pupil-cap-id", "Cap Pupil", "cap@example.test", false);
+        var issuedTokens = new List<string>();
+        for (var i = 0; i < SignInSessions.MaxAppSessionsPerAccount + 2; i++)
+        {
+            var (token, _) = tokens.Issue(user);
+            issuedTokens.Add(token);
+        }
+
+        // Oldest 2 sessions were evicted; the newest MaxAppSessionsPerAccount remain valid.
+        Assert.Null(tokens.Read(issuedTokens[0], out _));
+        Assert.Null(tokens.Read(issuedTokens[1], out _));
+        Assert.NotNull(tokens.Read(issuedTokens[2], out _));
+        Assert.NotNull(tokens.Read(issuedTokens[^1], out _));
+
+        // Guard enforces StartLimitPerMinute and TokenLimitPerMinute cleanly without clearing active keys.
+        var guard = new AppSignInGuard(new ManualTime());
+        for (var i = 0; i < AppSignInGuard.TokenLimitPerMinute; i++)
+            Assert.True(guard.AllowToken("10.0.0.1"));
+        Assert.False(guard.AllowToken("10.0.0.1"));
+        Assert.True(guard.AllowToken("10.0.0.2"));
+
+        // Rate limit on /auth/app/start (20/min per account or MaxPerAccount pending codes).
+        HttpStatusCode lastStartStatus = HttpStatusCode.Redirect;
+        for (var i = 0; i < 25; i++)
+        {
+            var resp = await client.GetAsync(StartUrl);
+            lastStartStatus = resp.StatusCode;
+            if (lastStartStatus == HttpStatusCode.TooManyRequests) break;
+        }
+        Assert.Equal(HttpStatusCode.TooManyRequests, lastStartStatus);
+    }
+
+    [Fact]
     public async Task BrowserSignOutEndsEveryLiveDashboardAndRejectsTheOldCookie()
     {
         using var server = Server();
@@ -220,6 +281,22 @@ public class AppSignInTests
         var joined = await pupil.InvokeAsync("JoinRoomAsStudent", roomId, joinToken, "Typed Name");
         Assert.True(joined.GetProperty("success").GetBoolean());
         Assert.Equal("Ada Pupil", joined.GetProperty("displayName").GetString());
+        var firstSessionToken = joined.GetProperty("studentSessionToken").GetString()!;
+
+        // A second device signed in as the same pupil takes over the seat and retires the first.
+        await using var secondDevice = await HubSocket.ConnectAsync(server, pupilToken);
+        var takenOver = await secondDevice.InvokeAsync("JoinRoomAsStudent", roomId, joinToken, "Typed Name");
+        Assert.True(takenOver.GetProperty("success").GetBoolean());
+        Assert.Equal(joined.GetProperty("studentId").GetString(), takenOver.GetProperty("studentId").GetString());
+        Assert.NotEqual(firstSessionToken, takenOver.GetProperty("studentSessionToken").GetString());
+        await pupil.AssertClosedAsync();
+
+        // When the replaced device reconnects and tries to resume its old token,
+        // the server replies Replaced = true so it stops instead of fighting back.
+        await using var reconnectedFirst = await HubSocket.ConnectAsync(server, pupilToken);
+        var resumed = await reconnectedFirst.InvokeAsync("ResumeStudentSession", roomId, joinToken, firstSessionToken);
+        Assert.False(resumed.GetProperty("success").GetBoolean());
+        Assert.True(resumed.GetProperty("replaced").GetBoolean());
     }
 
     [Fact]
