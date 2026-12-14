@@ -88,6 +88,30 @@ public class BoardPictureStoreTests
             File.SetLastWriteTimeUtc(Directory.GetFiles(directory).Single(), DateTime.UtcNow.AddHours(-2));
             afterAnother.RemoveUnused(new HashSet<string>(), DateTime.UtcNow);
             Assert.Empty(Directory.GetFiles(directory));
+            Assert.Null(afterAnother.Get(picture.Id));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CacheMisses_UseStartupDiskIndexWithoutScanningMissingIds()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "whitepad-pictures-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new BoardPictureStore(directory);
+            // A valid 32-hex ID not written through the store is absent from the disk index.
+            var unknownId = "0123456789abcdef0123456789abcdef";
+            Assert.Null(store.Get(unknownId));
+
+            // If an indexed file is removed externally, Get handles FileNotFound cleanly.
+            var picture = store.Add("room-1", Jpeg, null)!;
+            var restarted = new BoardPictureStore(directory);
+            File.Delete(Directory.GetFiles(directory).Single());
+            Assert.Null(restarted.Get(picture.Id));
         }
         finally
         {

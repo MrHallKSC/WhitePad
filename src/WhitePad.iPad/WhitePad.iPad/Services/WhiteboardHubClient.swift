@@ -53,6 +53,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     /// every request so the server knows who this is. Nil when not signed in.
     private let accessToken: String?
     private let session: URLSession
+    private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private var webSocketTask: URLSessionWebSocketTask?
     private var nextInvocationId = 1
@@ -107,7 +108,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         try await send(message)
 
         while true {
-            let completion = try await receiveCompletion()
+            let completion: SignalRCompletionMessage<JoinRoomResponse> = try await receiveCompletion()
             guard completion.invocationId == invocationId else { continue }
 
             if let error = completion.error {
@@ -118,7 +119,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
                 throw WhitePadError.connectionFailed("The server returned an empty join response.")
             }
 
-            return try decoder.decode(JoinRoomResponse.self, from: result)
+            return result
         }
     }
 
@@ -161,11 +162,11 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func setAnswered(_ hasAnswered: Bool) async throws {
-        try await sendInvocation(target: "SetAnswered", arguments: [JSONValue.bool(hasAnswered)])
+        try await sendInvocation(target: "SetAnswered", arguments: [hasAnswered])
     }
 
     func setConfidence(_ confidenceLevel: String) async throws {
-        try await sendInvocation(target: "SetConfidence", arguments: [JSONValue.string(confidenceLevel)])
+        try await sendInvocation(target: "SetConfidence", arguments: [confidenceLevel])
     }
 
     func sendStrokeBatch(_ batch: StrokeBatch) async throws {
@@ -177,7 +178,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func undoStroke(_ strokeId: String) async throws {
-        try await sendInvocation(target: "UndoStroke", arguments: [JSONValue.string(strokeId)])
+        try await sendInvocation(target: "UndoStroke", arguments: [strokeId])
     }
 
     func clearBoard() async throws {
@@ -185,11 +186,11 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func setInputMode(_ inputMode: String) async throws {
-        try await sendInvocation(target: "SetInputMode", arguments: [JSONValue.string(inputMode)])
+        try await sendInvocation(target: "SetInputMode", arguments: [inputMode])
     }
 
     func sendText(_ text: String) async throws {
-        try await sendInvocation(target: "SendText", arguments: [JSONValue.string(text)])
+        try await sendInvocation(target: "SendText", arguments: [text])
     }
 
     func requestSpotlightBoard() async throws {
@@ -197,7 +198,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func setBoardAspect(_ aspect: Double) async throws {
-        try await sendInvocation(target: "SetBoardAspect", arguments: [JSONValue.number(aspect)])
+        try await sendInvocation(target: "SetBoardAspect", arguments: [aspect])
     }
 
     private func connect() async throws {
@@ -293,22 +294,20 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
         }
     }
 
-    private func receiveCompletion() async throws -> SignalRCompletionMessage {
+    private func receiveCompletion<Result: Decodable>() async throws -> SignalRCompletionMessage<Result> {
         while true {
             for record in try await receiveRecords() {
-                guard let data = record.data(using: .utf8),
-                      let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      envelope["type"] as? Int == 3 else {
-                    continue
+                guard let data = record.data(using: .utf8) else { continue }
+                let envelope = try decoder.decode(SignalRCompletionEnvelope<Result>.self, from: data)
+                if let completion = envelope.completion {
+                    return completion
                 }
-
-                return try decoder.decode(SignalRCompletionMessage.self, from: data)
             }
         }
     }
 
     private func send(_ message: SignalRInvocationMessage<String>) async throws {
-        let data = try JSONEncoder().encode(message)
+        let data = try encoder.encode(message)
         guard let json = String(data: data, encoding: .utf8) else {
             throw WhitePadError.connectionFailed("Could not encode SignalR message.")
         }
@@ -321,15 +320,15 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     private func sendInvocation(target: String) async throws {
-        try await sendRaw(makeInvocationRecord(target: target, arguments: [JSONValue]()))
+        try await sendRaw(makeInvocationRecord(target: target))
     }
 
     func makeInvocationRecord<Argument: Encodable & Sendable>(target: String, arguments: [Argument]) throws -> String {
-        let message = SignalRInvocationMessage<JSONValue>(
+        let message = SignalRInvocationMessage(
             target: target,
-            arguments: arguments.map(JSONValue.encodable)
+            arguments: arguments
         )
-        let data = try JSONEncoder().encode(message)
+        let data = try encoder.encode(message)
         guard let json = String(data: data, encoding: .utf8) else {
             throw WhitePadError.connectionFailed("Could not encode SignalR message.")
         }
@@ -338,16 +337,7 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func makeInvocationRecord(target: String) throws -> String {
-        let message = SignalRInvocationMessage<JSONValue>(
-            target: target,
-            arguments: []
-        )
-        let data = try JSONEncoder().encode(message)
-        guard let json = String(data: data, encoding: .utf8) else {
-            throw WhitePadError.connectionFailed("Could not encode SignalR message.")
-        }
-
-        return json + Self.recordSeparator
+        try makeInvocationRecord(target: target, arguments: [String]())
     }
 
     private func sendRaw(_ message: String) async throws {
@@ -425,74 +415,30 @@ final class WhiteboardHubClient: WhiteboardHubClientProtocol {
     }
 
     func handleIncomingRecord(_ record: String) async throws {
-        guard let data = record.data(using: .utf8),
-              let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              envelope["type"] as? Int == 1 else {
+        guard let data = record.data(using: .utf8) else { return }
+
+        let incoming = try decoder.decode(IncomingSignalRRecord.self, from: data)
+        switch incoming.event {
+        case .ignored:
             return
-        }
-
-        let message = try decoder.decode(SignalRClientInvocationMessage.self, from: data)
-
-        switch message.target.lowercased() {
-        case "studentlocked":
-            if let payload = message.arguments.first {
-                onStudentLocked?(try decoder.decode(StudentLocked.self, from: payload))
-            }
-        case "questionchanged":
-            if let payload = message.arguments.first {
-                onQuestionChanged?(try decoder.decode(QuestionChanged.self, from: payload))
-            }
-        case "boardcleared":
-            if let payload = message.arguments.first {
-                onBoardCleared?(try decoder.decode(BoardCleared.self, from: payload))
-            }
-        case "confidencechanged":
-            if let payload = message.arguments.first, let changed = try? decoder.decode(ConfidenceChanged.self, from: payload) {
-                onConfidenceChanged?(changed)
-            }
-        case "kicked":
+        case .studentLocked(let locked):
+            onStudentLocked?(locked)
+        case .questionChanged(let changed):
+            onQuestionChanged?(changed)
+        case .boardCleared(let cleared):
+            onBoardCleared?(cleared)
+        case .confidenceChanged(let changed):
+            onConfidenceChanged?(changed)
+        case .kicked:
             onKicked?()
-        case "resyncrequested":
+        case .resyncRequested:
             onResyncRequested?()
-        case "roomfrozen":
-            if let payload = message.arguments.first {
-                onRoomFrozen?(try decoder.decode(RoomFrozen.self, from: payload))
-            }
-        case "spotlightchanged":
-            if let payload = message.arguments.first {
-                onSpotlightChanged?(try decoder.decode(SpotlightChanged.self, from: payload))
-            }
-        // A spotlighted classmate's board. Decoded leniently: a message this
-        // app doesn't understand is skipped, never a reason to drop the connection.
-        case "receivestrokebatch":
-            if let payload = message.arguments.first, let batch = try? decoder.decode(StrokeBatch.self, from: payload) {
-                onClassmateBoard?(ClassmateBoardMessage(studentId: batch.studentId, change: .stroke(batch)))
-            }
-        case "receiveshape":
-            if let payload = message.arguments.first, let shape = try? decoder.decode(WhiteboardShape.self, from: payload) {
-                onClassmateBoard?(ClassmateBoardMessage(studentId: shape.studentId, change: .shape(shape)))
-            }
-        case "strokeundone":
-            if let payload = message.arguments.first, let undone = try? decoder.decode(StrokeUndone.self, from: payload) {
-                onClassmateBoard?(ClassmateBoardMessage(studentId: undone.studentId, change: .undo(strokeId: undone.strokeId)))
-            }
-        case "receivetext":
-            if let payload = message.arguments.first, let update = try? decoder.decode(TextUpdate.self, from: payload) {
-                onClassmateBoard?(ClassmateBoardMessage(studentId: update.studentId, change: .text(update.text ?? "")))
-            }
-        case "boardaspectchanged":
-            if let payload = message.arguments.first,
-               let changed = try? decoder.decode(BoardAspectChanged.self, from: payload) {
-                onClassmateBoard?(ClassmateBoardMessage(studentId: changed.studentId, change: .aspect(changed.aspect)))
-            }
-        case "studentinputmodechanged":
-            if let payload = message.arguments.first,
-               let changed = try? decoder.decode(StudentInputModeChanged.self, from: payload) {
-                let mode: InputMode = changed.inputMode == "type" ? .type : .draw
-                onClassmateBoard?(ClassmateBoardMessage(studentId: changed.studentId, change: .inputMode(mode)))
-            }
-        default:
-            return
+        case .roomFrozen(let frozen):
+            onRoomFrozen?(frozen)
+        case .spotlightChanged(let spotlight):
+            onSpotlightChanged?(spotlight)
+        case .classmateBoard(let message):
+            onClassmateBoard?(message)
         }
     }
 }
@@ -508,10 +454,22 @@ private struct SignalRInvocationMessage<Argument: Encodable & Sendable>: Encodab
     let arguments: [Argument]
 }
 
-private struct SignalRClientInvocationMessage: Decodable {
-    let type: Int
-    let target: String
-    let arguments: [Data]
+/// Single-pass typed SignalR invocation decoder (avoids JSONSerialization + JSONValue round-trips).
+private struct IncomingSignalRRecord: Decodable {
+    enum Event {
+        case ignored
+        case studentLocked(StudentLocked)
+        case questionChanged(QuestionChanged)
+        case boardCleared(BoardCleared)
+        case confidenceChanged(ConfidenceChanged)
+        case kicked
+        case resyncRequested
+        case roomFrozen(RoomFrozen)
+        case spotlightChanged(SpotlightChanged)
+        case classmateBoard(ClassmateBoardMessage)
+    }
+
+    let event: Event
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -521,24 +479,105 @@ private struct SignalRClientInvocationMessage: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        type = try container.decode(Int.self, forKey: .type)
-        target = try container.decode(String.self, forKey: .target)
-
-        var argumentsContainer = try container.nestedUnkeyedContainer(forKey: .arguments)
-        var decodedArguments: [Data] = []
-        while !argumentsContainer.isAtEnd {
-            let argumentDecoder = try argumentsContainer.superDecoder()
-            decodedArguments.append(try argumentDecoder.encodedData())
+        guard (try container.decodeIfPresent(Int.self, forKey: .type)) == 1,
+              let target = try container.decodeIfPresent(String.self, forKey: .target) else {
+            event = .ignored
+            return
         }
-        arguments = decodedArguments
+
+        switch target.lowercased() {
+        case "kicked":
+            event = .kicked
+        case "resyncrequested":
+            event = .resyncRequested
+        case "studentlocked":
+            var args = try container.nestedUnkeyedContainer(forKey: .arguments)
+            event = args.isAtEnd ? .ignored : .studentLocked(try args.decode(StudentLocked.self))
+        case "questionchanged":
+            var args = try container.nestedUnkeyedContainer(forKey: .arguments)
+            event = args.isAtEnd ? .ignored : .questionChanged(try args.decode(QuestionChanged.self))
+        case "boardcleared":
+            var args = try container.nestedUnkeyedContainer(forKey: .arguments)
+            event = args.isAtEnd ? .ignored : .boardCleared(try args.decode(BoardCleared.self))
+        case "roomfrozen":
+            var args = try container.nestedUnkeyedContainer(forKey: .arguments)
+            event = args.isAtEnd ? .ignored : .roomFrozen(try args.decode(RoomFrozen.self))
+        case "spotlightchanged":
+            var args = try container.nestedUnkeyedContainer(forKey: .arguments)
+            event = args.isAtEnd ? .ignored : .spotlightChanged(try args.decode(SpotlightChanged.self))
+        case "confidencechanged":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let changed = try? args.decode(ConfidenceChanged.self) {
+                event = .confidenceChanged(changed)
+            } else {
+                event = .ignored
+            }
+        // A spotlighted classmate's board. Decoded leniently: a message this
+        // app doesn't understand is skipped, never a reason to drop the connection.
+        case "receivestrokebatch":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let batch = try? args.decode(StrokeBatch.self) {
+                event = .classmateBoard(ClassmateBoardMessage(studentId: batch.studentId, change: .stroke(batch)))
+            } else {
+                event = .ignored
+            }
+        case "receiveshape":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let shape = try? args.decode(WhiteboardShape.self) {
+                event = .classmateBoard(ClassmateBoardMessage(studentId: shape.studentId, change: .shape(shape)))
+            } else {
+                event = .ignored
+            }
+        case "strokeundone":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let undone = try? args.decode(StrokeUndone.self) {
+                event = .classmateBoard(ClassmateBoardMessage(studentId: undone.studentId, change: .undo(strokeId: undone.strokeId)))
+            } else {
+                event = .ignored
+            }
+        case "receivetext":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let update = try? args.decode(TextUpdate.self) {
+                event = .classmateBoard(ClassmateBoardMessage(studentId: update.studentId, change: .text(update.text ?? "")))
+            } else {
+                event = .ignored
+            }
+        case "boardaspectchanged":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let changed = try? args.decode(BoardAspectChanged.self) {
+                event = .classmateBoard(ClassmateBoardMessage(studentId: changed.studentId, change: .aspect(changed.aspect)))
+            } else {
+                event = .ignored
+            }
+        case "studentinputmodechanged":
+            if var args = try? container.nestedUnkeyedContainer(forKey: .arguments),
+               !args.isAtEnd,
+               let changed = try? args.decode(StudentInputModeChanged.self) {
+                let mode: InputMode = changed.inputMode == "type" ? .type : .draw
+                event = .classmateBoard(ClassmateBoardMessage(studentId: changed.studentId, change: .inputMode(mode)))
+            } else {
+                event = .ignored
+            }
+        default:
+            event = .ignored
+        }
     }
 }
 
-private struct SignalRCompletionMessage: Decodable {
-    let type: Int
+private struct SignalRCompletionMessage<Result: Decodable> {
     let invocationId: String?
-    let result: Data?
+    let result: Result?
     let error: String?
+}
+
+private struct SignalRCompletionEnvelope<Result: Decodable>: Decodable {
+    let completion: SignalRCompletionMessage<Result>?
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -549,80 +588,13 @@ private struct SignalRCompletionMessage: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        type = try container.decode(Int.self, forKey: .type)
-        invocationId = try container.decodeIfPresent(String.self, forKey: .invocationId)
-        error = try container.decodeIfPresent(String.self, forKey: .error)
-
-        if container.contains(.result) {
-            result = try container.superDecoder(forKey: .result).encodedData()
-        } else {
-            result = nil
+        guard (try container.decodeIfPresent(Int.self, forKey: .type)) == 3 else {
+            completion = nil
+            return
         }
-    }
-}
-
-private extension Decoder {
-    func encodedData() throws -> Data {
-        let value = try JSONValue(from: self)
-        return try JSONEncoder().encode(value)
-    }
-}
-
-private enum JSONValue: Codable, Sendable {
-    case string(String)
-    case number(Double)
-    case bool(Bool)
-    case object([String: JSONValue])
-    case array([JSONValue])
-    case null
-
-    static func encodable(_ value: some Encodable & Sendable) -> JSONValue {
-        if let value = value as? JSONValue {
-            return value
-        }
-
-        guard let data = try? JSONEncoder().encode(value),
-              let decodedValue = try? JSONDecoder().decode(JSONValue.self, from: data) else {
-            return .null
-        }
-
-        return decodedValue
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else {
-            self = .object(try container.decode([String: JSONValue].self))
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-
-        switch self {
-        case .string(let value):
-            try container.encode(value)
-        case .number(let value):
-            try container.encode(value)
-        case .bool(let value):
-            try container.encode(value)
-        case .object(let value):
-            try container.encode(value)
-        case .array(let value):
-            try container.encode(value)
-        case .null:
-            try container.encodeNil()
-        }
+        let invocationId = try container.decodeIfPresent(String.self, forKey: .invocationId)
+        let error = try container.decodeIfPresent(String.self, forKey: .error)
+        let result = error == nil ? try container.decodeIfPresent(Result.self, forKey: .result) : nil
+        completion = SignalRCompletionMessage(invocationId: invocationId, result: result, error: error)
     }
 }

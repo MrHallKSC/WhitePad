@@ -19,7 +19,14 @@ export type TeacherBoardState = {
   /** Incremented on destructive or non-tail changes (undo, clear, out-of-order stroke edit)
    * so BoardCanvas knows when it must do a full redraw instead of an incremental draw. */
   resetVersion?: number;
+  /** Running count of stored stroke points on this board (enforces MAX_BOARD_POINTS). */
+  totalPoints?: number;
 };
+
+/** Generous per-board caps to prevent browser memory exhaustion from a spamming client
+ * while giving 240Hz Apple Pencil handwriting plenty of headroom for long worked answers. */
+export const MAX_BOARD_POINTS = 200_000;
+export const MAX_BOARD_ITEMS = 2_000;
 
 export type TeacherBoardStates = Record<string, TeacherBoardState>;
 
@@ -95,11 +102,44 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
   }
 
   const existing = Object.prototype.hasOwnProperty.call(board.strokes, batch.strokeId) ? board.strokes[batch.strokeId] : undefined;
+  if (!existing && board.drawOrder.length >= MAX_BOARD_ITEMS) {
+    return backgroundType === board.backgroundType && paperColor === board.paperColor
+      ? board
+      : { ...board, backgroundType, paperColor };
+  }
+  const currentPoints = board.totalPoints ?? 0;
+  const remainingPoints = Math.max(0, MAX_BOARD_POINTS - currentPoints);
+  if (remainingPoints === 0) {
+    if (existing && batch.isComplete && !existing.isComplete) {
+      const isTailEdit = board.drawOrder[board.drawOrder.length - 1] === batch.strokeId;
+      return {
+        ...board,
+        strokes: {
+          ...board.strokes,
+          [batch.strokeId]: {
+            ...existing,
+            isComplete: true,
+            backgroundType,
+            paperColor,
+          },
+        },
+        backgroundType,
+        paperColor,
+        resetVersion: isTailEdit ? board.resetVersion : (board.resetVersion ?? 0) + 1,
+      };
+    }
+    return backgroundType === board.backgroundType && paperColor === board.paperColor
+      ? board
+      : { ...board, backgroundType, paperColor };
+  }
+  const acceptedPoints = batch.points.length <= remainingPoints
+    ? batch.points
+    : batch.points.slice(0, remainingPoints);
   const isTailEdit = !existing || board.drawOrder[board.drawOrder.length - 1] === batch.strokeId;
   const nextStroke: StrokeBatch = existing
     ? {
         ...existing,
-        points: [...existing.points, ...batch.points],
+        points: [...existing.points, ...acceptedPoints],
         isComplete: batch.isComplete,
         isEraser: existing.isEraser || isEraser,
         color: batch.color === ERASER_COLOR_SENTINEL ? ERASER_COLOR_SENTINEL : existing.color,
@@ -109,7 +149,7 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
       }
     : {
         ...batch,
-        points: [...batch.points],
+        points: [...acceptedPoints],
         isEraser,
         backgroundType,
         paperColor,
@@ -125,6 +165,7 @@ export function applyStrokeBatchToBoard(board: TeacherBoardState, batch: StrokeB
     backgroundType,
     paperColor,
     resetVersion: isTailEdit ? board.resetVersion : (board.resetVersion ?? 0) + 1,
+    totalPoints: currentPoints + acceptedPoints.length,
   };
 }
 
@@ -143,6 +184,7 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
   let drawOrder: string[] | null = null;
   const clonedPoints = new Set<string>();
   let resetVersion = board.resetVersion ?? 0;
+  let totalPoints = board.totalPoints ?? 0;
 
   for (const batch of batches) {
     const isEraser = isEraserBatch(batch);
@@ -181,6 +223,33 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
       ? currentStrokes[batch.strokeId]
       : undefined;
 
+    if (!existing && currentOrder.length >= MAX_BOARD_ITEMS) continue;
+    const remainingPoints = Math.max(0, MAX_BOARD_POINTS - totalPoints);
+    if (remainingPoints === 0) {
+      if (existing && batch.isComplete && !existing.isComplete) {
+        if (currentOrder[currentOrder.length - 1] !== batch.strokeId) {
+          resetVersion += 1;
+        }
+        if (!strokes) strokes = { ...board.strokes };
+        if (clonedPoints.has(batch.strokeId)) {
+          existing.isComplete = true;
+          existing.backgroundType = backgroundType;
+          existing.paperColor = paperColor;
+        } else {
+          strokes[batch.strokeId] = {
+            ...existing,
+            isComplete: true,
+            backgroundType,
+            paperColor,
+          };
+        }
+      }
+      continue;
+    }
+    const acceptedPoints = batch.points.length <= remainingPoints
+      ? batch.points
+      : batch.points.slice(0, remainingPoints);
+
     if (!strokes) strokes = { ...board.strokes };
     if (existing) {
       if (currentOrder[currentOrder.length - 1] !== batch.strokeId) {
@@ -188,7 +257,7 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
       }
       if (clonedPoints.has(batch.strokeId)) {
         // Already cloned in this frame: append in place to avoid O(B^2) copies.
-        existing.points.push(...batch.points);
+        existing.points.push(...acceptedPoints);
         existing.isComplete = batch.isComplete;
         existing.isEraser = existing.isEraser || isEraser;
         if (batch.color === ERASER_COLOR_SENTINEL) existing.color = ERASER_COLOR_SENTINEL;
@@ -196,7 +265,7 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
         existing.backgroundType = backgroundType;
         existing.paperColor = paperColor;
       } else {
-        const points = existing.points.concat(batch.points);
+        const points = existing.points.concat(acceptedPoints);
         clonedPoints.add(batch.strokeId);
         strokes[batch.strokeId] = {
           ...existing,
@@ -210,7 +279,7 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
         };
       }
     } else {
-      const points = [...batch.points];
+      const points = [...acceptedPoints];
       clonedPoints.add(batch.strokeId);
       strokes[batch.strokeId] = {
         ...batch,
@@ -222,6 +291,7 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
       if (!drawOrder) drawOrder = [...board.drawOrder];
       drawOrder.push(batch.strokeId);
     }
+    totalPoints += acceptedPoints.length;
   }
 
   return {
@@ -231,10 +301,20 @@ export function applyStrokeBatchesToBoard(board: TeacherBoardState, batches: Str
     backgroundType,
     paperColor,
     resetVersion,
+    totalPoints,
   };
 }
 
 export function applyShapeToBoard(board: TeacherBoardState, shapeDrawn: ShapeDrawn): TeacherBoardState {
+  const existingShape = Object.prototype.hasOwnProperty.call(board.shapes, shapeDrawn.shapeId);
+  if (!existingShape && board.drawOrder.length >= MAX_BOARD_ITEMS) {
+    const backgroundType = shapeDrawn.backgroundType ?? board.backgroundType;
+    const paperColor = shapeDrawn.paperColor ?? board.paperColor;
+    return backgroundType === board.backgroundType && paperColor === board.paperColor
+      ? board
+      : { ...board, backgroundType, paperColor };
+  }
+
   const shape: Shape = {
     shapeId: shapeDrawn.shapeId,
     studentId: shapeDrawn.studentId,
@@ -247,7 +327,6 @@ export function applyShapeToBoard(board: TeacherBoardState, shapeDrawn: ShapeDra
     paperColor: shapeDrawn.paperColor,
   };
 
-  const existingShape = Object.prototype.hasOwnProperty.call(board.shapes, shape.shapeId);
   return {
     ...board,
     shapes: {
@@ -262,8 +341,9 @@ export function applyShapeToBoard(board: TeacherBoardState, shapeDrawn: ShapeDra
 }
 
 export function applyUndoToBoard(board: TeacherBoardState, message: StrokeUndone): TeacherBoardState {
-  const { [message.strokeId]: _removedStroke, ...strokes } = board.strokes;
+  const { [message.strokeId]: removedStroke, ...strokes } = board.strokes;
   const { [message.strokeId]: _removedShape, ...shapes } = board.shapes;
+  const removedPoints = removedStroke ? removedStroke.points.length : 0;
 
   return {
     ...board,
@@ -271,6 +351,7 @@ export function applyUndoToBoard(board: TeacherBoardState, message: StrokeUndone
     shapes,
     drawOrder: board.drawOrder.filter(id => id !== message.strokeId),
     resetVersion: (board.resetVersion ?? 0) + 1,
+    totalPoints: Math.max(0, (board.totalPoints ?? 0) - removedPoints),
   };
 }
 
@@ -283,6 +364,7 @@ export function applyClearToBoard(board: TeacherBoardState, _message: BoardClear
     drawOrder: [],
     text: '',
     resetVersion: (board.resetVersion ?? 0) + 1,
+    totalPoints: 0,
   };
 }
 

@@ -121,6 +121,25 @@ final class WhiteboardHubClientMessageTests: XCTestCase {
         }
     }
 
+    func testDecodesClassmateStrokeBatchAndSkipsMalformedLenientMessages() async throws {
+        try await onMain {
+            let client = Self.makeClient()
+            var messages: [ClassmateBoardMessage] = []
+            client.onClassmateBoard = { messages.append($0) }
+
+            let valid = ##"{"type":1,"target":"ReceiveStrokeBatch","arguments":[{"studentId":"s2","strokeId":"st1","points":[{"x":0.1,"y":0.2,"pressure":0.5}],"color":"#000000","lineWidth":4,"backgroundType":"none","paperColor":"white","isEraser":false,"isComplete":true}]}"##
+            try await client.handleIncomingRecord(valid)
+
+            // Malformed classmate payload is skipped leniently without throwing.
+            try await client.handleIncomingRecord(#"{"type":1,"target":"ReceiveStrokeBatch","arguments":[{"bad":true}]}"#)
+            // SignalR keep-alive ping (type 6) is ignored.
+            try await client.handleIncomingRecord(#"{"type":6}"#)
+
+            XCTAssertEqual(messages.count, 1)
+            XCTAssertEqual(messages.first?.studentId, "s2")
+        }
+    }
+
     @MainActor
     private static func makeClient() -> WhiteboardHubClient {
         WhiteboardHubClient(serverBaseURL: URL(string: "http://localhost:5173")!)

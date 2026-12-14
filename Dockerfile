@@ -1,5 +1,5 @@
 # Stage 1: Build React frontend
-FROM node:20-alpine AS frontend
+FROM node:22-alpine AS frontend
 WORKDIR /src/WhitePad.Web
 COPY src/WhitePad.Web/package*.json ./
 RUN npm ci
@@ -29,12 +29,14 @@ COPY --from=build /publish .
 # Saved rooms (Room:StateFile = data/rooms.json), so a restart or update keeps
 # lessons going. Mount a volume here (e.g. -v /mnt/user/appdata/whitepad:/app/data)
 # or the file is lost when the container is recreated.
-RUN mkdir -p /app/data
+# Runs as the built-in non-root ASP.NET user ($APP_UID, UID 1654).
+RUN mkdir -p /app/data && chown $APP_UID:$APP_UID /app/data && chmod 700 /app/data
 ARG GIT_SHA=""
 ENV WHITEPAD_BUILD_SHA=$GIT_SHA
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
+USER $APP_UID
 # Unraid/Docker show the container as healthy or unhealthy. The image has no
 # curl, so the app checks its own /health endpoint.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \

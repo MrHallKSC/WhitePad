@@ -21,15 +21,18 @@ final class KeychainSchoolAccountStore: SchoolAccountStore {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var item: CFTypeRef?
-        let decoded: SchoolAccount?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-           let data = item as? Data {
-            decoded = try? JSONDecoder().decode(SchoolAccount.self, from: data)
-        } else {
-            decoded = nil
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data {
+            let decoded = try? JSONDecoder().decode(SchoolAccount.self, from: data)
+            cache.updateValue(decoded, forKey: key)
+            return decoded
         }
-        cache[key] = decoded
-        return decoded
+        if status == errSecItemNotFound {
+            cache.updateValue(nil, forKey: key)
+        }
+        // Transient errors such as errSecInteractionNotAllowed while locked are not cached
+        // as signed-out so a later unlocked read still finds the stored account.
+        return nil
     }
 
     func save(_ account: SchoolAccount, for server: URL) {
@@ -37,7 +40,7 @@ final class KeychainSchoolAccountStore: SchoolAccountStore {
         remove(for: server)
         var item = Self.query(for: server)
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         if SecItemAdd(item as CFDictionary, nil) == errSecSuccess {
             cache[SchoolSignIn.serverKey(server)] = account
         }

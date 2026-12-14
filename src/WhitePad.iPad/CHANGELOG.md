@@ -6,6 +6,18 @@ More (⋯) menu on the drawing screen and on the join screen. It is versioned se
 from the server and web app (`VERSION`, `CHANGELOG.md` at the repo root);
 before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 
+## [0.8.2] - 2026-12-14
+
+- Store new school sign-in tokens in Keychain with `WhenUnlockedThisDeviceOnly`
+  accessibility so they stay encrypted while an iPad is locked, without caching
+  transient locked-device read errors as signed-out.
+- Protect active drawing sessions from malformed or unapproved external
+  `whitepad://` links, and cleanly close the previous session and WebSocket
+  when switching rooms via a valid deep link.
+- Encode and decode SignalR hub messages in a single pass with a reused
+  `JSONEncoder`, eliminating intermediate `JSONValue` round-trips on the main
+  actor.
+
 ## [0.8.1] - 2026-12-14
 
 - Speed up 120Hz Apple Pencil drawing: cache school accounts in memory instead

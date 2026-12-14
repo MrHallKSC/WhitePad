@@ -23,6 +23,9 @@ public sealed class BoardPictureStore
     public static readonly TimeSpan UnusedLifetime = TimeSpan.FromMinutes(30);
 
     private readonly ConcurrentDictionary<string, BoardPicture> _pictures = new();
+    // Maps pictureId -> file path on disk (indexed once at startup and kept in sync),
+    // so unauthenticated cache misses on GET /api/pictures/{id} never scan the filesystem.
+    private readonly ConcurrentDictionary<string, string> _diskFiles = new(StringComparer.Ordinal);
     private readonly string? _directory;
     private readonly ILogger<BoardPictureStore>? _logger;
 
@@ -30,6 +33,30 @@ public sealed class BoardPictureStore
     {
         _directory = directory;
         _logger = logger;
+        IndexExistingFiles();
+    }
+
+    private void IndexExistingFiles()
+    {
+        if (_directory == null || !Directory.Exists(_directory)) return;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_directory))
+            {
+                var ext = Path.GetExtension(file);
+                if (ext is not (".jpg" or ".png")) continue;
+                var name = Path.GetFileNameWithoutExtension(file);
+                var sep = name.LastIndexOf('_');
+                if (sep <= 0) continue;
+                var id = name[(sep + 1)..];
+                if (IsValidId(id))
+                    _diskFiles[id] = file;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogWarning(ex, "Could not index existing board pictures");
+        }
     }
 
     // JPEG or PNG only, checked by the file's first bytes (not by what the
@@ -58,11 +85,13 @@ public sealed class BoardPictureStore
             try
             {
                 Directory.CreateDirectory(_directory);
+                var path = PathFor(picture.Id, roomId, contentType);
                 var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
                 if (!OperatingSystem.IsWindows())
                     options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                using var stream = new FileStream(PathFor(picture.Id, roomId, contentType), options);
+                using var stream = new FileStream(path, options);
                 stream.Write(data);
+                _diskFiles[picture.Id] = path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -79,18 +108,23 @@ public sealed class BoardPictureStore
     {
         if (!IsValidId(id)) return null;
         if (_pictures.TryGetValue(id!, out var picture)) return picture;
-        if (_directory == null || !Directory.Exists(_directory)) return null;
+        if (!_diskFiles.TryGetValue(id!, out var file)) return null;
 
         try
         {
-            var file = Directory.EnumerateFiles(_directory, $"*_{id}.*").FirstOrDefault();
-            if (file == null) return null;
             var name = Path.GetFileNameWithoutExtension(file);
-            var roomId = name[..name.LastIndexOf('_')];
+            var sep = name.LastIndexOf('_');
+            if (sep <= 0) return null;
+            var roomId = name[..sep];
             var contentType = Path.GetExtension(file) == ".png" ? "image/png" : "image/jpeg";
             picture = new BoardPicture(id!, roomId, contentType, File.ReadAllBytes(file), File.GetLastWriteTimeUtc(file));
             _pictures[id!] = picture;
             return picture;
+        }
+        catch (FileNotFoundException)
+        {
+            _diskFiles.TryRemove(id!, out _);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -132,6 +166,7 @@ public sealed class BoardPictureStore
                 if (!inUse.Contains(id) && !_pictures.ContainsKey(id) && File.GetLastWriteTimeUtc(file) < cutoff)
                 {
                     File.Delete(file);
+                    _diskFiles.TryRemove(id, out _);
                 }
             }
         }
@@ -146,6 +181,7 @@ public sealed class BoardPictureStore
     private void Remove(BoardPicture picture)
     {
         _pictures.TryRemove(picture.Id, out _);
+        _diskFiles.TryRemove(picture.Id, out _);
         if (_directory == null) return;
         try
         {

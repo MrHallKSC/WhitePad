@@ -16,7 +16,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 
 ## Current status (14 December 2026)
 
-Server and web **0.23.0** and native iPad **0.8.1** are in the repository
+Server and web **0.24.0** and native iPad **0.8.2** are in the repository
 (server/web **0.22.0** is live on Unraid through Cloudflare with a staff code
 and typed student names). Real iPad testing and school deployment are pending.
 
@@ -26,16 +26,21 @@ in a 30-second measurement window. The server averaged 0.90 CPU cores and
 peaked at 174 MiB RSS. Local delivery took 2 ms at the 95th percentile.
 Classroom Wi-Fi and screen rendering still need testing.
 
-0.23.0 / iPad 0.8.1 add web rendering optimizations (rAF-coalesced incremental
-tile drawing, binary-search typed-answer wrapping, ref-based eraser/shape
-previews, `conn.send` for drawing), iPad 120Hz drawing optimizations (in-memory
-Keychain cache, isolated live surface + offscreen Retina committed-ink bitmap,
+0.23.0–0.24.0 / iPad 0.8.1–0.8.2 complete the full security and performance
+audit (`docs/security-performance-review-2026-12-14.md`): web rendering
+optimizations (rAF-coalesced incremental tile drawing, binary-search
+typed-answer wrapping, ref-based eraser/shape previews, `conn.send` for
+drawing), web board memory caps and 12-hour session token TTL, upgraded web
+toolchain (Vite 8 / Vitest 5 / React Router 7, 0 npm vulnerabilities, Node 22),
+iPad 120Hz drawing optimizations (in-memory Keychain cache with `WhenUnlocked`
+accessibility, isolated live surface + offscreen Retina committed-ink bitmap,
 batched paper/stroke paths, isolated `SpotlightBoardStore`, picture ID/response
-validation), and server scaling/hardening (O(1) connection index, throttled
-drawing `LastActivityAt` persistence writes, per-account seat takeover with
-`Replaced` handling, Entra `OnSigningOut` revocation, and app sign-in rate/code/session
-bounds). See `docs/security-performance-review-2026-12-14.md` for the full audit
-and remaining backlog.
+validation, single-pass SignalR JSON codecs, safe deep-link handling), and
+server/Docker hardening (O(1) connection index, throttled drawing `LastActivityAt`
+persistence writes, per-account seat takeover with `Replaced` handling, Entra
+`OnSigningOut` revocation, app sign-in rate/code/session bounds, startup
+picture disk index, atomic session writes with resilient cleanup, and non-root
+Docker runtime as UID `1654`).
 
 Stages 0–3 are complete (drawing tools, shapes, axes, backgrounds, colours and
 thicknesses, eraser, undo/redo, clear, confidence traffic lights, lock/kick,

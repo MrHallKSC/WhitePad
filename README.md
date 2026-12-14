@@ -9,7 +9,7 @@ controls the lesson.
 
 ## Current Status
 
-**Server and web 0.23.0** and **iPad app 0.8.1** are in the repository.
+**Server and web 0.24.0** and **iPad app 0.8.2** are in the repository.
 Server and web **0.22.0** are live on Unraid through Cloudflare (staff code
 required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
 verified on 13 December 2026). Physical iPad testing, school IIS deployment
@@ -81,7 +81,7 @@ Deployment and housekeeping
 ### Prerequisites
 
 - .NET 10 SDK
-- Node.js 20+
+- Node.js 22+
 
 ### Dev run (fast iteration)
 
@@ -130,7 +130,9 @@ codes. `Room__StaffCode` (optional, recommended on a public server) is the code
 teachers type to create a room. `SchoolData__Enabled` (off by default) is for the school server:
 class lists and other planned features. Rooms are saved in `/app/data` (mount a volume there) so a restart or
 update doesn't end lessons: teachers and students reconnect to the same room
-and boards come back. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
+and boards come back. The container runs as the built-in non-root ASP.NET user
+(UID `1654`), so on an existing host volume (such as Unraid) run
+`chown -R 1654:1654 /path/to/appdata/whitepad` once before upgrading. GitHub Actions (`docker.yml`) pushes `ghcr.io/mrhallksc/whitepad`
 tagged `latest` and with the version (e.g. `:0.7.0`) on every push to `main`;
 pull requests build the image and check it starts healthy.
 
@@ -209,4 +211,4 @@ app bumps its version, which CI checks. Details in `CLAUDE.md`.
 - `docs/handover-2026-05-20.md`: May 2026 handover (join flow simplification, native iPad parity)
 - `src/WhitePad.iPad/docs/`: native iPad app design notes
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
