@@ -65,7 +65,7 @@ teacher clear controls). Stage 4 has shipped:
 - Version numbers on teacher screens, student page and iPad app
 - Server status page (`/status`, totals only) and Docker health check (`/health`)
 - Connection check page (`/check`): reachability, WebSockets, round-trip time, report for IT
-- Student drawing screen redesign (web and iPad): tool rail that fades while drawing,
+- Student drawing screen redesign (web and iPad): floating tool rail (no longer fades while drawing: 0.25.0 / iPad 0.9.0),
   eight paper colours (visual-stress tints), left-handed layout, Pencil double-tap/squeeze.
   The iPad app's CI saves simulator screenshots of it (`ipad-screenshots` artifact,
   `WHITEPAD_DEMO` in `App/DemoMode.swift`)

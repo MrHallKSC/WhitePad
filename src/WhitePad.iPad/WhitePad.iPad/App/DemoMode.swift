@@ -30,8 +30,6 @@ enum DemoScene: String, CaseIterable, Sendable {
     case collapsed
     /// Tools on the right.
     case leftHanded = "left-handed"
-    /// Pen on the page: tools faded.
-    case inking
     /// Typing the answer instead of drawing.
     case typing
     /// The teacher pressed Pens down with the countdown on.

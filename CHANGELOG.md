@@ -20,6 +20,8 @@ version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
   rises to 600 a minute.
 - Pen size moves to the pen: tap the pen in use to choose it (also in the
   Shapes panel). The colour button now has colours only.
+- The tools no longer fade while drawing (students didn't like it): they stay
+  on screen. The "Fade tools while drawing" switch is gone from More.
 
 ## [0.24.0] - 2026-12-14
 

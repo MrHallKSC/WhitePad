@@ -75,8 +75,6 @@ const REPLAY_CHUNK_POINTS = 200;
 // How long after a change the board is saved in the browser (also saved at once
 // when the page is hidden or closed).
 const SAVE_DELAY_MS = 400;
-// How long after the pen lifts the dimmed tools come back.
-const INK_FADE_RESTORE_MS = 700;
 // A typed answer is sent this long after typing pauses.
 const TEXT_SEND_DELAY_MS = 300;
 
@@ -141,11 +139,7 @@ function DrawingPage({
   const liveNextSegmentRef = useRef(0);
   const pointerDownInProgressRef = useRef(false); // Prevent re-entrancy
   const activePointerIdRef = useRef<number | null>(null);
-  // The floating tools dim while the pen is on the page (see showInk/hideInk).
-  const chromeRef = useRef<HTMLDivElement>(null);
-  const inkTimerRef = useRef<number | null>(null);
   const [prefs, updatePrefs] = useDrawingPrefs();
-  const fadeWhileDrawingRef = useLatest(prefs.fadeWhileDrawing);
 
   // The board saved in this browser, if any (a refresh or reopened tab).
   const [restored] = useState(() => restoreSavedBoard(storageId, studentId, initialQuestion));
@@ -854,25 +848,6 @@ function DrawingPage({
     );
   };
 
-  // Dim the tools while drawing, so the page has the student's attention, and
-  // bring them back shortly after the pen lifts. Done on the DOM, not in React
-  // state, so starting a stroke doesn't re-render the page.
-  const inkDown = () => {
-    if (inkTimerRef.current !== null) {
-      window.clearTimeout(inkTimerRef.current);
-      inkTimerRef.current = null;
-    }
-    if (fadeWhileDrawingRef.current) chromeRef.current?.classList.add('inking');
-  };
-
-  const inkUp = () => {
-    if (inkTimerRef.current !== null) window.clearTimeout(inkTimerRef.current);
-    inkTimerRef.current = window.setTimeout(() => {
-      inkTimerRef.current = null;
-      chromeRef.current?.classList.remove('inking');
-    }, INK_FADE_RESTORE_MS);
-  };
-
   const isAllowedInputPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'pen') return true;
     if (e.pointerType === 'touch') return e.isPrimary;
@@ -1011,7 +986,6 @@ function DrawingPage({
     activePointerIdRef.current = e.pointerId;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
-    inkDown();
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -1222,7 +1196,6 @@ function DrawingPage({
       activePointerIdRef.current = null;
       pointerDownInProgressRef.current = false;
       isDrawingRef.current = false;
-      inkUp();
       return;
     }
 
@@ -1255,7 +1228,6 @@ function DrawingPage({
     activePointerIdRef.current = null;
     pointerDownInProgressRef.current = false;
     isDrawingRef.current = false;
-    inkUp();
   }, []); // Empty deps - uses refs only
 
   // Toolbar event handlers
@@ -1349,19 +1321,14 @@ function DrawingPage({
     if (eraserCursorRef.current) eraserCursorRef.current.style.display = 'none';
   }, []);
 
-  // Never leave the tools hidden or a stale preview/cursor on screen when locked.
+  // Never leave a stale preview or eraser cursor on screen when locked.
   useEffect(() => {
-    if (isClassroomLocked || !prefs.fadeWhileDrawing) chromeRef.current?.classList.remove('inking');
     if (isClassroomLocked) {
       shapeInProgressRef.current = null;
       clearPreviewCanvas();
       if (eraserCursorRef.current) eraserCursorRef.current.style.display = 'none';
     }
-  }, [isClassroomLocked, prefs.fadeWhileDrawing]);
-
-  useEffect(() => () => {
-    if (inkTimerRef.current !== null) window.clearTimeout(inkTimerRef.current);
-  }, []);
+  }, [isClassroomLocked]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1391,7 +1358,6 @@ function DrawingPage({
 
   return (
     <div
-      ref={chromeRef}
       className={`drawing-container ${isClassroomLocked ? 'drawing-locked' : ''} ${prefs.leftHanded ? 'left-handed' : ''}`}
     >
       <Toolbar

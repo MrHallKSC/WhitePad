@@ -467,11 +467,6 @@ function Toolbar({
               checked={prefs.leftHanded}
               onChange={value => onPrefsChange({ leftHanded: value })}
             />
-            <Toggle
-              label="Fade tools while drawing"
-              checked={prefs.fadeWhileDrawing}
-              onChange={value => onPrefsChange({ fadeWhileDrawing: value })}
-            />
             {signedIn && <button type="button" className="wp-menu-row" onClick={() => signOut()}>Sign out</button>}
             <p className="wp-panel-version">WhitePad {formatVersion()}</p>
           </Popover>

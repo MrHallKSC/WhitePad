@@ -22,23 +22,15 @@ struct NativeWhiteboardView: View {
     @State private var resolvedPicture: (id: String, picture: ResolvedBoardPicture)?
     @State private var openPanel: ChromePanel?
     @State private var isClearConfirmationVisible = false
-    /// True while the pen is on the page: the controls fade back so the
-    /// drawing has the student's attention.
-    @State private var isInking = false
-    @State private var inkRestoreTask: Task<Void, Never>?
     @FocusState private var isAnswerFocused: Bool
 
     // Kept on this iPad across rooms.
     @AppStorage("whitepad.leftHanded") private var leftHanded = false
-    @AppStorage("whitepad.fadeWhileDrawing") private var fadeWhileDrawing = true
     @AppStorage("whitepad.railCollapsed") private var railCollapsed = false
     /// The eraser takes off whole strokes and shapes (on), or rubs out just where it goes.
     @AppStorage("whitepad.eraseWholeStrokes") private var eraseWholeStrokes = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// How long after the pen lifts the faded controls come back.
-    private static let inkRestoreDelay: Duration = .milliseconds(700)
 
     var body: some View {
         ZStack {
@@ -51,8 +43,6 @@ struct NativeWhiteboardView: View {
             }
 
             chrome
-                .opacity(isInking ? 0.12 : 1)
-                .allowsHitTesting(!isInking)
 
             if let endsAt = session.pensDownCountdownEndsAt {
                 countdownCard(endsAt: endsAt)
@@ -105,7 +95,6 @@ struct NativeWhiteboardView: View {
         .onChange(of: session.isInputBlocked) { _, isBlocked in
             if isBlocked {
                 openPanel = nil
-                endInking(immediately: true)
                 // Put the keyboard away so the whole answer shows.
                 isAnswerFocused = false
             }
@@ -113,11 +102,6 @@ struct NativeWhiteboardView: View {
         .onChange(of: session.inputMode) { _, mode in
             openPanel = nil
             isAnswerFocused = mode == .type && !session.isInputBlocked
-        }
-        .onChange(of: fadeWhileDrawing) { _, isOn in
-            if !isOn {
-                endInking(immediately: true)
-            }
         }
         .task(id: session.picture?.id) {
             guard let picture = session.picture else {
@@ -280,9 +264,6 @@ struct NativeWhiteboardView: View {
                 Toggle(isOn: $leftHanded) {
                     Label("Left-Handed Layout", systemImage: "hand.raised")
                 }
-                Toggle(isOn: $fadeWhileDrawing) {
-                    Label("Fade Tools While Drawing", systemImage: "circle.lefthalf.filled")
-                }
             }
 
             Section {
@@ -410,34 +391,6 @@ struct NativeWhiteboardView: View {
         currentTool = previousTool
     }
 
-    /// The pen touched the page: fade the controls (if the student wants that).
-    private func beginInking() {
-        inkRestoreTask?.cancel()
-        inkRestoreTask = nil
-        openPanel = nil
-        guard fadeWhileDrawing, !isInking else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
-            isInking = true
-        }
-    }
-
-    /// The pen lifted: bring the controls back shortly, unless drawing resumes.
-    private func endInking(immediately: Bool = false) {
-        inkRestoreTask?.cancel()
-        guard isInking else { return }
-        if immediately {
-            isInking = false
-            return
-        }
-        inkRestoreTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.inkRestoreDelay)
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                isInking = false
-            }
-        }
-    }
-
     /// Sets up the board for a demo screenshot (WHITEPAD_DEMO).
     private func showDemo(_ scene: DemoScene) {
         currentBackground = scene.background
@@ -446,7 +399,6 @@ struct NativeWhiteboardView: View {
         currentThickness = 6
         leftHanded = scene == .leftHanded
         railCollapsed = scene == .collapsed
-        fadeWhileDrawing = true
 
         Task { @MainActor in
             // The drawing goes on once the screen has its final size: a board
@@ -473,7 +425,6 @@ struct NativeWhiteboardView: View {
             case .page: openPanel = .page
             case .shapes: openPanel = .shapes
             case .confidence: openPanel = .confidence
-            case .inking: isInking = true
             default: break
             }
         }
@@ -542,13 +493,13 @@ struct NativeWhiteboardView: View {
             } else {
                 surface.notifyLiveChange()
             }
-            endInking(immediately: true)
             return
         }
 
         switch event {
         case .began(let sample):
-            beginInking()
+            // Starting to draw closes any open panel.
+            if openPanel != nil { openPanel = nil }
             surface.predictedPoints = []
             if currentTool.isShape {
                 surface.shapeStart = sample.location
@@ -583,7 +534,6 @@ struct NativeWhiteboardView: View {
             surface.notifyLiveChange()
 
         case .ended(let sample):
-            endInking()
             surface.predictedPoints = []
             if currentTool.isShape {
                 if let shapeStart = surface.shapeStart {
@@ -600,7 +550,6 @@ struct NativeWhiteboardView: View {
             surface.notifyLiveChange()
 
         case .cancelled:
-            endInking()
             cancelInProgress()
         }
     }

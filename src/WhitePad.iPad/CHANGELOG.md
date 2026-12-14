@@ -17,6 +17,9 @@ before 0.1.0 its changes were recorded there. See CLAUDE.md, "Versioning".
 - Pen size moves to the pen: tap the pen in use to choose it (also in the
   Shapes panel). The colour button now has colours only. Demo scenes `pen` and
   `eraser` for the CI screenshots.
+- The tools no longer fade while drawing (students didn't like it): they stay
+  on screen. The "Fade Tools While Drawing" switch is gone from More, and so
+  is the `inking` demo scene.
 
 ## [0.8.2] - 2026-12-14
 

@@ -10,15 +10,15 @@ function memoryStorage() {
 }
 
 describe('drawingPrefs', () => {
-  it('starts with the tools on the left, fading on, rail open, whole-stroke eraser', () => {
+  it('starts with the tools on the left, rail open, whole-stroke eraser', () => {
     expect(loadPrefs(memoryStorage())).toEqual(DEFAULT_PREFS);
-    expect(DEFAULT_PREFS).toEqual({ leftHanded: false, fadeWhileDrawing: true, railCollapsed: false, eraseWholeStrokes: true });
+    expect(DEFAULT_PREFS).toEqual({ leftHanded: false, railCollapsed: false, eraseWholeStrokes: true });
   });
 
   it('remembers what was chosen', () => {
     const storage = memoryStorage();
-    savePrefs({ leftHanded: true, fadeWhileDrawing: false, railCollapsed: true, eraseWholeStrokes: false }, storage);
-    expect(loadPrefs(storage)).toEqual({ leftHanded: true, fadeWhileDrawing: false, railCollapsed: true, eraseWholeStrokes: false });
+    savePrefs({ leftHanded: true, railCollapsed: true, eraseWholeStrokes: false }, storage);
+    expect(loadPrefs(storage)).toEqual({ leftHanded: true, railCollapsed: true, eraseWholeStrokes: false });
   });
 
   it('ignores damaged or partial saved values', () => {

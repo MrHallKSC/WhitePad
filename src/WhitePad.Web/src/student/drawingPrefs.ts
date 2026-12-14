@@ -4,8 +4,6 @@ import { useCallback, useState } from 'react';
 export interface DrawingPrefs {
   /** Tools on the right, so a left hand doesn't cover them. */
   leftHanded: boolean;
-  /** Dim the tools while the pen is on the page. */
-  fadeWhileDrawing: boolean;
   /** Tool rail folded down to one button. */
   railCollapsed: boolean;
   /** The eraser takes off whole strokes and shapes (on), or rubs out just where it goes (off). */
@@ -14,7 +12,6 @@ export interface DrawingPrefs {
 
 export const DEFAULT_PREFS: DrawingPrefs = {
   leftHanded: false,
-  fadeWhileDrawing: true,
   railCollapsed: false,
   eraseWholeStrokes: true,
 };
@@ -28,7 +25,6 @@ export function loadPrefs(storage: Pick<Storage, 'getItem'> | null = safeStorage
     const parsed = JSON.parse(raw) as Partial<Record<keyof DrawingPrefs, unknown>>;
     return {
       leftHanded: typeof parsed.leftHanded === 'boolean' ? parsed.leftHanded : DEFAULT_PREFS.leftHanded,
-      fadeWhileDrawing: typeof parsed.fadeWhileDrawing === 'boolean' ? parsed.fadeWhileDrawing : DEFAULT_PREFS.fadeWhileDrawing,
       railCollapsed: typeof parsed.railCollapsed === 'boolean' ? parsed.railCollapsed : DEFAULT_PREFS.railCollapsed,
       eraseWholeStrokes: typeof parsed.eraseWholeStrokes === 'boolean' ? parsed.eraseWholeStrokes : DEFAULT_PREFS.eraseWholeStrokes,
     };

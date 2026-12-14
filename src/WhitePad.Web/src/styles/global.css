@@ -171,28 +171,13 @@ body {
   box-shadow: 0 12px 34px rgba(15, 23, 42, 0.16);
 }
 
-/* The drawing tools float over the page and step back while drawing:
-   .inking is set on .drawing-container while the pen is down. */
+/* The drawing tools float over the page and stay on screen while drawing. */
 .wp-chrome {
   --wp-accent: #2563eb;
   --wp-ink: #1f2937;
   --wp-muted: #6b7280;
   --wp-fill: rgba(15, 23, 42, 0.06);
   --wp-fill-hover: rgba(15, 23, 42, 0.1);
-}
-
-.wp-rail-dock,
-.wp-corner-dock,
-.question-banner {
-  transition: opacity 0.25s ease;
-}
-
-.drawing-container.inking .wp-rail-dock,
-.drawing-container.inking .wp-corner-dock,
-.drawing-container.inking .question-banner {
-  opacity: 0.12;
-  pointer-events: none;
-  transition-duration: 0.12s;
 }
 
 /* Tool rail: leading edge, vertically centred */

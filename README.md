@@ -46,7 +46,7 @@ Deployment and housekeeping
 - Version numbers on the teacher screens, student page and iPad app
 - Server status page (`/status`) and a Docker health check (`/health`)
 - Connection check page (`/check`) for students, teachers and IT: server reachable, WebSockets allowed, round-trip time, with a report to copy
-- Drawing screen with the page front and centre: a slim tool rail that fades while drawing, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
+- Drawing screen with the page front and centre: a slim tool rail that stays on screen, eight paper colours (including visual-stress tints), left-handed layout, Apple Pencil double-tap and squeeze
 - Teacher dashboard with the boards front and centre: one top bar for every control, tiles in three sizes, sort and confidence filter, a large view to step through the class, a join screen for the projector, hide names for projecting, and downloads (one board as a PNG, or all boards as a zip)
 - School sign-in with Microsoft (Entra ID) on the web and in the iPad app, and an IIS deployment kit that requires school sign-in (`docs/DEPLOY-IIS.md`)
 - Automated tests: backend, frontend unit, browser end-to-end, iPad unit (Linux + iPad simulator) and iPad-vs-real-server networking tests, all in CI
@@ -75,7 +75,7 @@ Deployment and housekeeping
 - Questions with optional background pictures, typed answers and a fresh board for the next question
 - Pens down with an optional countdown, and Show to class for sharing one live board
 - Boards keep their proportions through rotation, dashboard viewing and downloads
-- Native iPad app with the same tools, a fading tool rail and an edge-to-edge canvas
+- Native iPad app with the same tools, a slim tool rail and an edge-to-edge canvas
 
 ## Quick Start
 

@@ -100,7 +100,7 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 - Expected:
 1. All three checks pass; if WebSockets are blocked, "Copy results for IT" gives a report to send.
 
-### R1-6 Drawing Screen (tool rail, fading, paper colours)
+### R1-6 Drawing Screen (tool rail, paper colours)
 - Steps (Safari and the iPad app, landscape and portrait):
 1. Draw a long stroke that passes under the tool rail and the top-right buttons.
 2. Open each panel (pen size and eraser by tapping the tool in use, shapes, colour, page) and the More menu; pick options.
@@ -109,7 +109,7 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 5. iPad app: double-tap the Pencil (with Settings > Apple Pencil on "Switch between current tool and eraser"); squeeze on a Pencil Pro.
 6. VoiceOver on: move through the rail and panels.
 - Expected:
-1. Controls fade while the Pencil is down and the stroke isn't interrupted; they come back about a second after lifting.
+1. Controls stay on screen at full strength while the Pencil is down, and the stroke isn't interrupted.
 2. Panels open beside their button, stay on screen and close when drawing starts.
 3. The teacher tile shows the same paper colour and pattern.
 4. Rail moves to the right; folding it leaves one small button; choices are kept after a refresh / relaunch.
