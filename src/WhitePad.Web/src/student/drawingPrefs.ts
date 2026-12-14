@@ -8,12 +8,15 @@ export interface DrawingPrefs {
   fadeWhileDrawing: boolean;
   /** Tool rail folded down to one button. */
   railCollapsed: boolean;
+  /** The eraser takes off whole strokes and shapes (on), or rubs out just where it goes (off). */
+  eraseWholeStrokes: boolean;
 }
 
 export const DEFAULT_PREFS: DrawingPrefs = {
   leftHanded: false,
   fadeWhileDrawing: true,
   railCollapsed: false,
+  eraseWholeStrokes: true,
 };
 
 const STORAGE_KEY = 'whitepad.drawingPrefs';
@@ -27,6 +30,7 @@ export function loadPrefs(storage: Pick<Storage, 'getItem'> | null = safeStorage
       leftHanded: typeof parsed.leftHanded === 'boolean' ? parsed.leftHanded : DEFAULT_PREFS.leftHanded,
       fadeWhileDrawing: typeof parsed.fadeWhileDrawing === 'boolean' ? parsed.fadeWhileDrawing : DEFAULT_PREFS.fadeWhileDrawing,
       railCollapsed: typeof parsed.railCollapsed === 'boolean' ? parsed.railCollapsed : DEFAULT_PREFS.railCollapsed,
+      eraseWholeStrokes: typeof parsed.eraseWholeStrokes === 'boolean' ? parsed.eraseWholeStrokes : DEFAULT_PREFS.eraseWholeStrokes,
     };
   } catch {
     return { ...DEFAULT_PREFS };

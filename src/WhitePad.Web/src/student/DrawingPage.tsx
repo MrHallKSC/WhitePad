@@ -16,7 +16,11 @@ import { HubEvents, HubMethods } from '../shared/constants/hubContract';
 import { canSaveSession } from '../shared/sessionStorage';
 import Toolbar, { ToolType } from './Toolbar';
 import { CheckIcon, HandIcon, LockIcon, SpotlightIcon } from './icons';
-import { useStrokeHistory } from './hooks/useStrokeHistory';
+import {
+  addItem, commitErase, historyFromSaved, historyHasInk, isBoardAction, redo as redoHistory, referencedIds,
+  restoreNeedsReplay, takeOff, undo as undoHistory, EMPTY_HISTORY, type BoardHistory, type ErasedItem, type HistoryChange,
+} from './boardHistory';
+import { AREA_ERASER_WIDTH, ERASER_REACH, shapeTouched, strokeTouched } from './eraserHitTest';
 import { useStudentLockState } from './hooks/useStudentLockState';
 import { useLatest } from '../shared/hooks/useLatest';
 import { isPaperColor, paperFor } from '../shared/paper';
@@ -88,11 +92,11 @@ function restoreSavedBoard(storageId: string, studentId: string, question: strin
     shapes.set(shape.shapeId, shape);
   }
   const known = (id: string) => strokes.has(id) || shapes.has(id);
+  const actions = (list: unknown) => (Array.isArray(list) ? list.filter(isBoardAction) : undefined);
   return {
     strokes,
     shapes,
-    history: (saved?.history ?? []).filter(known),
-    undone: (saved?.undone ?? []).filter(known),
+    history: historyFromSaved(saved?.history ?? [], actions(saved?.undoActions), actions(saved?.redoActions), saved?.undone ?? [], known),
     background: saved?.background ?? 'none',
     paperColor: isPaperColor(saved?.paperColor) ? saved.paperColor : 'white',
     color: saved?.color ?? '#000000',
@@ -186,15 +190,20 @@ function DrawingPage({
   // board on screen: no drawing or typing.
   const isClassroomLocked = isLocked || isFrozen || isWatchingSpotlight;
 
-  // Undo/redo state
+  // What is on the board, with undo and redo (boardHistory.ts). The ref is
+  // set at once on every change, so pointer handlers always see the latest.
   const strokesRef = useRef<Map<string, StoredStroke>>(restored.strokes);
-  const {
-    strokeHistory,
-    setStrokeHistory,
-    strokeHistoryRef,
-    undoneStrokes,
-    setUndoneStrokes,
-  } = useStrokeHistory(restored.history, restored.undone);
+  const [history, setHistoryState] = useState<BoardHistory>(restored.history);
+  const historyRef = useRef<BoardHistory>(restored.history);
+  const setHistory = useCallback((next: BoardHistory) => {
+    historyRef.current = next;
+    setHistoryState(next);
+  }, []);
+  const strokeHistory = history.order;
+  // An eraser sweep in progress (whole strokes): where the eraser last was,
+  // the board without what it has taken off so far, and those items.
+  const eraseSweepRef = useRef<{ last: StrokePoint; order: string[]; items: ErasedItem[] } | null>(null);
+  const eraseWholeStrokesRef = useLatest(prefs.eraseWholeStrokes);
   const currentBackgroundRef = useLatest<BackgroundType>(currentBackground);
   const currentPaperColorRef = useLatest<PaperColor>(currentPaperColor);
 
@@ -204,7 +213,7 @@ function DrawingPage({
   const [boardArea, setBoardArea] = useState({ width: 0, height: 0 });
   const [boardAspect, setBoardAspect] = useState<number | null>(restored.boardAspect);
   const boardAspectRef = useLatest(boardAspect);
-  const boardHasInk = strokeHistory.length > 0 || undoneStrokes.length > 0;
+  const boardHasInk = historyHasInk(history);
 
   useLayoutEffect(() => {
     const wrapper = canvasWrapperRef.current;
@@ -267,7 +276,6 @@ function DrawingPage({
   const lastSentTextRef = useRef<string | null>(restored.text);
   const studentIdRef = useLatest(studentId);
   const connectionRef = useLatest(connection);
-  const undoneStrokesRef = useLatest(undoneStrokes);
   const confidenceLevelRef = useLatest(confidenceLevel);
   const hasAnsweredRef = useLatest(hasAnswered);
   const currentQuestionRef = useLatest(currentQuestion);
@@ -279,7 +287,8 @@ function DrawingPage({
 
   const saveBoardNow = useCallback(() => {
     if (boardDiscardedRef.current) return;
-    const ids = [...strokeHistoryRef.current, ...undoneStrokesRef.current];
+    const boardHistory = historyRef.current;
+    const ids = referencedIds(boardHistory);
     const strokes: SavedStroke[] = [];
     const shapes: Shape[] = [];
     for (const id of ids) {
@@ -290,11 +299,14 @@ function DrawingPage({
       if (shape) shapes.push(shape);
     }
     const kept = new Set([...strokes.map(s => s.strokeId), ...shapes.map(s => s.shapeId)]);
+    const keptHistory = historyFromSaved(boardHistory.order, boardHistory.undo, boardHistory.redo, [], id => kept.has(id));
     const board: SavedBoard = {
       v: 1,
       savedAt: Date.now(),
-      history: strokeHistoryRef.current.filter(id => kept.has(id)),
-      undone: undoneStrokesRef.current.filter(id => kept.has(id)),
+      history: keptHistory.order,
+      undone: keptHistory.redo.flatMap(action => (action.kind === 'add' ? [action.id] : [])),
+      undoActions: keptHistory.undo,
+      redoActions: keptHistory.redo,
       strokes,
       shapes,
       background: currentBackgroundInputRef.current,
@@ -316,7 +328,7 @@ function DrawingPage({
     const timer = window.setTimeout(saveBoardNow, SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [
-    saveBoardNow, strokeHistory, undoneStrokes, currentBackground, currentPaperColor,
+    saveBoardNow, history, currentBackground, currentPaperColor,
     currentColor, currentThickness, currentTool, confidenceLevel, hasAnswered, currentQuestion,
     inputMode, text, boardAspect,
   ]);
@@ -378,9 +390,9 @@ function DrawingPage({
         strokesRef.current.clear();
         shapesRef.current.clear();
         shapeInProgressRef.current = null;
+        eraseSweepRef.current = null;
         clearPreviewCanvas();
-        setStrokeHistory([]);
-        setUndoneStrokes([]);
+        setHistory(EMPTY_HISTORY);
         // The teacher's clear wipes the typed answer too (their copy is already blank).
         setText('');
         lastSentTextRef.current = '';
@@ -401,7 +413,7 @@ function DrawingPage({
     return () => {
       connection.off(HubEvents.BoardCleared, handleBoardCleared);
     };
-  }, [connection, studentId]);
+  }, [connection, studentId, setHistory]);
 
   // "Pens down": follow the teacher, and re-apply the server's state when the
   // session is re-confirmed (messages sent while offline were lost).
@@ -480,7 +492,7 @@ function DrawingPage({
     } satisfies StrokeBatch).catch(logError);
 
     const inProgressId = currentStrokeIdRef.current;
-    const ids = [...strokeHistoryRef.current];
+    const ids = [...historyRef.current.order];
     if (inProgressId && !ids.includes(inProgressId)) ids.push(inProgressId);
 
     ids.forEach(id => {
@@ -578,7 +590,7 @@ function DrawingPage({
     if (isDrawingRef.current) return;
 
     const rect = canvas.getBoundingClientRect();
-    const currentHistory = strokeHistoryRef.current;
+    const currentHistory = historyRef.current.order;
 
     const pixelRatio = window.devicePixelRatio || 1;
     const width = Math.round(rect.width * pixelRatio);
@@ -693,8 +705,8 @@ function DrawingPage({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Use provided strokeIds or current strokeHistory from ref
-    const idsToRender = strokeIds !== undefined ? strokeIds : strokeHistoryRef.current;
+    // Use provided strokeIds or what is on the board now
+    const idsToRender = strokeIds !== undefined ? strokeIds : historyRef.current.order;
 
     // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -835,7 +847,7 @@ function DrawingPage({
     liveNextSegmentRef.current = renderStroke(
       ctx,
       livePointsRef.current,
-      { color: currentColorRef.current, lineWidth: currentThicknessRef.current, isEraser },
+      { color: currentColorRef.current, lineWidth: isEraser ? AREA_ERASER_WIDTH : currentThicknessRef.current, isEraser },
       canvas.width,
       canvas.height,
       { lineWidthScale: pixelRatioRef.current, fromSegment: liveNextSegmentRef.current, isComplete }
@@ -866,6 +878,103 @@ function DrawingPage({
     if (e.pointerType === 'touch') return e.isPrimary;
     if (e.pointerType === 'mouse') return e.button === 0;
     return false;
+  };
+
+  // ---- The board's history (boardHistory.ts): plain functions using refs only,
+  // so the pointer handlers below can use them. ----
+
+  /** Forgets the points of strokes and shapes nothing refers to any more. */
+  const forgetItems = (ids: string[]) => {
+    for (const id of ids) {
+      strokesRef.current.delete(id);
+      shapesRef.current.delete(id);
+    }
+  };
+
+  /** A finished stroke or shape: on the board and one undo step (clears redo). */
+  const addToBoard = (id: string) => {
+    const { history: next, dropped } = addItem(historyRef.current, id);
+    setHistory(next);
+    forgetItems(dropped);
+  };
+
+  /** Sends a stroke or shape to the teacher again (redo, or an erase undone). */
+  const resendItem = (id: string) => {
+    const conn = connectionRef.current;
+    const stroke = strokesRef.current.get(id);
+    if (stroke) {
+      stroke.batches.forEach(batch => {
+        conn.send(HubMethods.SendStrokeBatch, batch).catch(err => {
+          console.error('Failed to resend stroke batch:', err);
+        });
+      });
+      return;
+    }
+    const shape = shapesRef.current.get(id);
+    if (shape) {
+      conn.send(HubMethods.SendShape, shape).catch(err => {
+        console.error('Failed to resend shape:', err);
+      });
+    }
+  };
+
+  const takeOffTeacherBoard = (id: string) => {
+    connectionRef.current.invoke(HubMethods.UndoStroke, id).catch(err => {
+      console.error('Failed to remove a stroke from the teacher view:', err);
+    });
+  };
+
+  /** Brings the teacher's copy in line after an undo or redo. */
+  const sendHistoryChange = (change: HistoryChange, order: string[]) => {
+    if (change.kind === 'removed') {
+      change.ids.forEach(takeOffTeacherBoard);
+      return;
+    }
+    // Resent items land on top of the teacher's copy: fine, unless something
+    // drawn after them rubs out ink. Then replay the board in order.
+    const rubsOut = (id: string) => strokesRef.current.get(id)?.isEraser === true;
+    if (restoreNeedsReplay(order, change.ids, rubsOut)) {
+      replayBoardToTeacher();
+      return;
+    }
+    const restored = new Set(change.ids);
+    order.filter(id => restored.has(id)).forEach(resendItem);
+  };
+
+  /**
+   * The whole-stroke eraser moved to `point`: takes off every stroke and shape
+   * its path from the last point touched, here and on the teacher's screen.
+   */
+  const eraseAlong = (point: StrokePoint) => {
+    const sweep = eraseSweepRef.current;
+    const canvas = canvasRef.current;
+    if (!sweep || !canvas) return;
+    const rect = canvasRectRef.current ?? canvas.getBoundingClientRect();
+    const size = { width: rect.width, height: rect.height };
+    const from = sweep.last;
+    sweep.last = point;
+    if (size.width <= 0 || size.height <= 0) return;
+
+    const touched = sweep.order.filter(id => {
+      const stroke = strokesRef.current.get(id);
+      if (stroke) {
+        // "Just where I rub" eraser strokes aren't ink: nothing to take off.
+        if (stroke.isEraser) return false;
+        stroke.cachedPoints ??= stroke.batches.flatMap(batch => batch.points);
+        return strokeTouched(stroke.cachedPoints, stroke.lineWidth, from, point, size, ERASER_REACH);
+      }
+      const shape = shapesRef.current.get(id);
+      return !!shape && shapeTouched(shape, from, point, size, ERASER_REACH);
+    });
+    if (touched.length === 0) return;
+
+    for (const id of touched) {
+      const item = takeOff(sweep.order, id);
+      if (item) sweep.items.push(item);
+      takeOffTeacherBoard(id);
+    }
+    setHistory({ ...historyRef.current, order: [...sweep.order] });
+    redrawCanvas(sweep.order);
   };
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -944,6 +1053,15 @@ function DrawingPage({
       return;
     }
 
+    // Whole-stroke eraser: nothing is drawn; strokes it touches come off.
+    if (isEraser && eraseWholeStrokesRef.current) {
+      eraseSweepRef.current = { last: point, order: [...historyRef.current.order], items: [] };
+      eraseAlong(point);
+      isDrawingRef.current = true;
+      pointerDownInProgressRef.current = false;
+      return;
+    }
+
     const strokeId = `${sid}-${isEraser ? 'eraser' : 'stroke'}-${Date.now()}`;
     currentStrokeIdRef.current = strokeId; // Store for later use in pointerUp
 
@@ -952,15 +1070,13 @@ function DrawingPage({
       strokeId,
       batches: [],
       color: isEraser ? ERASER_COLOR_SENTINEL : color,
-      lineWidth: thickness,
+      lineWidth: isEraser ? AREA_ERASER_WIDTH : thickness,
       isEraser,
     };
     strokesRef.current.set(strokeId, newStroke);
 
     // DON'T update state during pointer down - defer to pointer up
     // This prevents re-renders during active pointer interaction
-    // setStrokeHistory(prev => [...prev, strokeId]);
-    // setUndoneStrokes([]); // Clear redo stack when new stroke is made
 
     batcherRef.current = new StrokeBatcher(strokeId, (batch) => {
       // Add color and lineWidth to the batch
@@ -970,7 +1086,7 @@ function DrawingPage({
         points: batch.points || [],
         isComplete: batch.isComplete || false,
         color: isEraser ? ERASER_COLOR_SENTINEL : color,
-        lineWidth: isEraser ? -thickness : thickness,
+        lineWidth: isEraser ? -AREA_ERASER_WIDTH : thickness,
         backgroundType,
         paperColor,
         isEraser,
@@ -1023,6 +1139,11 @@ function DrawingPage({
 
     const pressure = e.pressure || 0.5;
     const point = getNormalizedPoint(e.clientX, e.clientY, pressure, rect);
+
+    if (eraseSweepRef.current) {
+      eraseAlong(point);
+      return;
+    }
 
     // Handle shape preview on the lightweight preview canvas (O(1), no history redraw).
     const activeShape = shapeInProgressRef.current;
@@ -1081,9 +1202,8 @@ function DrawingPage({
       // Store in shapes
       shapesRef.current.set(completedShape.shapeId, completedShape);
 
-      // Add to history for undo/redo
-      setStrokeHistory(prev => [...prev, completedShape.shapeId]);
-      setUndoneStrokes([]); // Clear redo stack
+      // On the board, and one undo step (clears redo)
+      addToBoard(completedShape.shapeId);
 
       // Send to server
       connectionRef.current.send(HubMethods.SendShape, completedShape).catch(err => {
@@ -1106,6 +1226,14 @@ function DrawingPage({
       return;
     }
 
+    const sweep = eraseSweepRef.current;
+    if (sweep) {
+      eraseSweepRef.current = null;
+      const { history: next, dropped } = commitErase(historyRef.current, sweep.order, sweep.items);
+      setHistory(next);
+      forgetItems(dropped);
+    }
+
     if (batcherRef.current) {
       batcherRef.current.flush(true);
       batcherRef.current = null;
@@ -1121,8 +1249,7 @@ function DrawingPage({
       if (completedStroke) {
         completedStroke.cachedPoints = completedStroke.batches.flatMap(b => b.points);
       }
-      setStrokeHistory(prev => [...prev, completedStrokeId]);
-      setUndoneStrokes([]); // Clear redo stack
+      addToBoard(completedStrokeId);
     }
 
     activePointerIdRef.current = null;
@@ -1155,54 +1282,22 @@ function DrawingPage({
   }, [connection]);
 
   const handleUndo = useCallback(() => {
-    if (isLockedRef.current) return;
-    if (strokeHistory.length === 0) return;
-
-    const lastStrokeId = strokeHistory[strokeHistory.length - 1];
-    const newHistory = strokeHistory.slice(0, -1);
-
-    setStrokeHistory(newHistory);
-    setUndoneStrokes(prev => [...prev, lastStrokeId]);
-
-    // Redraw with the new history immediately
-    redrawCanvas(newHistory);
-
-    // Notify server so teacher view updates
-    connection.invoke(HubMethods.UndoStroke, lastStrokeId).catch(err => {
-      console.error('Failed to send undo:', err);
-    });
-  }, [strokeHistory, connection]);
+    if (isLockedRef.current || eraseSweepRef.current) return;
+    const result = undoHistory(historyRef.current);
+    if (!result) return;
+    setHistory(result.history);
+    redrawCanvas(result.history.order);
+    sendHistoryChange(result.change, result.history.order);
+  }, []); // Uses refs only
 
   const handleRedo = useCallback(() => {
-    if (isLockedRef.current) return;
-    if (undoneStrokes.length === 0) return;
-
-    const strokeToRedo = undoneStrokes[undoneStrokes.length - 1];
-    const newHistory = [...strokeHistory, strokeToRedo];
-
-    setUndoneStrokes(prev => prev.slice(0, -1));
-    setStrokeHistory(newHistory);
-
-    // Redraw with the new history immediately
-    redrawCanvas(newHistory);
-
-    const restoredStroke = strokesRef.current.get(strokeToRedo);
-    if (restoredStroke) {
-      restoredStroke.batches.forEach(batch => {
-        connection.send(HubMethods.SendStrokeBatch, batch).catch(err => {
-          console.error('Failed to resend redone stroke batch:', err);
-        });
-      });
-      return;
-    }
-
-    const restoredShape = shapesRef.current.get(strokeToRedo);
-    if (restoredShape) {
-      connection.send(HubMethods.SendShape, restoredShape).catch(err => {
-        console.error('Failed to resend redone shape:', err);
-      });
-    }
-  }, [undoneStrokes, strokeHistory, connection, redrawCanvas]);
+    if (isLockedRef.current || eraseSweepRef.current) return;
+    const result = redoHistory(historyRef.current);
+    if (!result) return;
+    setHistory(result.history);
+    redrawCanvas(result.history.order);
+    sendHistoryChange(result.change, result.history.order);
+  }, []); // Uses refs only
 
   const handleClear = useCallback(() => {
     if (isLockedRef.current) return;
@@ -1220,9 +1315,9 @@ function DrawingPage({
     strokesRef.current.clear();
     shapesRef.current.clear();
     shapeInProgressRef.current = null;
+    eraseSweepRef.current = null;
     clearPreviewCanvas();
-    setStrokeHistory([]);
-    setUndoneStrokes([]);
+    setHistory(EMPTY_HISTORY);
 
     const canvas = canvasRef.current;
     if (canvas) {
@@ -1318,8 +1413,8 @@ function DrawingPage({
         onUndo={handleUndo}
         onRedo={handleRedo}
         onClear={handleClear}
-        canUndo={strokeHistory.length > 0}
-        canRedo={undoneStrokes.length > 0}
+        canUndo={history.undo.length > 0}
+        canRedo={history.redo.length > 0}
         inputMode={inputMode}
         onInputModeChange={handleInputModeChange}
         canClear={inputMode === 'type' ? text.length > 0 : strokeHistory.length > 0}
@@ -1368,8 +1463,8 @@ function DrawingPage({
               display: 'none',
               left: 0,
               top: 0,
-              width: `${currentThickness * 2}px`,
-              height: `${currentThickness * 2}px`,
+              width: `${prefs.eraseWholeStrokes ? ERASER_REACH * 2 : AREA_ERASER_WIDTH}px`,
+              height: `${prefs.eraseWholeStrokes ? ERASER_REACH * 2 : AREA_ERASER_WIDTH}px`,
             }}
           />
         )}

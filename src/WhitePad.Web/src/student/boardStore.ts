@@ -1,4 +1,5 @@
 import type { BackgroundType, PaperColor, Shape, StrokeBatch, StrokePoint } from '../shared/types/messages';
+import type { BoardAction } from './boardHistory';
 
 /**
  * Keeps a student's board in this browser (localStorage), so a refresh, a
@@ -29,10 +30,14 @@ export interface SavedStroke {
 export interface SavedBoard {
   v: 1;
   savedAt: number;
-  /** Strokes and shapes on the board, oldest first (the undo history). */
+  /** Strokes and shapes on the board, oldest first. */
   history: string[];
-  /** Undone items, for redo. */
+  /** Undone additions, for redo (boards saved before 0.25.0 had only these). */
   undone: string[];
+  /** Undo steps, oldest first: additions and eraser sweeps (from 0.25.0). */
+  undoActions?: BoardAction[];
+  /** Redo steps, the next one last (from 0.25.0). */
+  redoActions?: BoardAction[];
   strokes: SavedStroke[];
   shapes: Shape[];
   background: BackgroundType;

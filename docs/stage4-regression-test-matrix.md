@@ -103,7 +103,7 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 ### R1-6 Drawing Screen (tool rail, fading, paper colours)
 - Steps (Safari and the iPad app, landscape and portrait):
 1. Draw a long stroke that passes under the tool rail and the top-right buttons.
-2. Open each panel (shapes, colour and size, page) and the More menu; pick options.
+2. Open each panel (pen size and eraser by tapping the tool in use, shapes, colour, page) and the More menu; pick options.
 3. Choose each paper colour with Dots, Lines and Squares.
 4. Turn on Left-handed layout; fold the rail away and back.
 5. iPad app: double-tap the Pencil (with Settings > Apple Pencil on "Switch between current tool and eraser"); squeeze on a Pencil Pro.
@@ -196,6 +196,23 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 3. The drawing keeps its shape on the portrait screen (margins above and below) and on the tile; once cleared, the board fills the portrait screen and the tile shows it upright with margins at the sides; turning back works the same way.
 4. The picture isn't stretched on any screen, and the ink lines up with it on the tile.
 5. Classmates see the board upright, not stretched.
+
+### R1-12 Whole-Stroke Eraser and Pen Size (web and iPad app)
+- Steps (Apple Pencil, in Safari and the app):
+1. Write a word letter by letter without lifting within each letter; draw a box in one go and another as four lines; add a circle and an arrow.
+2. Choose the eraser and rub quickly across one letter, one side of each box, and the circle; then sweep across several letters at once.
+3. Undo, then Redo; Undo again.
+4. Tap the eraser again, choose "Just where I rub", and rub out half a line; switch back to Whole strokes.
+5. Rest a palm on the screen while erasing (iPad app).
+6. Tap the pen again and pick each size; open Colour; open Shapes and change the size there.
+7. Erase a lot quickly (many strokes in a few seconds) while the teacher watches the tile.
+- Expected:
+1-2. Each touched letter, the one-go box, one side of the four-line box, and the circle go completely, here and on the teacher's tile at once; nothing untouched goes; the teacher's picture stays.
+3. Undo brings back everything from one sweep exactly as it was (same place, same layering); Redo takes it off again; the tile follows.
+4. "Just where I rub" rubs out only where it goes, about a finger wide; the choice is kept after a refresh / relaunch.
+5. The palm erases nothing (or what it took comes back when the Pencil lands).
+6. Sizes are under the pen (and in Shapes), not in Colour; picking a colour while erasing goes back to the pen.
+7. The tile keeps up and the student isn't disconnected (no rate-limit errors).
 
 ### R1-3 Toolbar Popup Stability
 - Steps:

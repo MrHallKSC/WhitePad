@@ -17,7 +17,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 
 ## Current status (14 December 2026)
 
-Server and web **0.24.0** and native iPad **0.8.2** are in the repository
+Server and web **0.25.0** and native iPad **0.9.0** are in the repository
 (server/web **0.22.0** is live on Unraid through Cloudflare with a staff code
 and typed student names). Real iPad testing and school deployment are pending.
 
@@ -128,6 +128,15 @@ teacher clear controls). Stage 4 has shipped:
   takes the screen's shape. Pictures are fitted to each board's shape. Web:
   `shared/boardShape.ts`; iPad: `BoardShape` (`HubMessages.swift`),
   `StudentRoomSession.updateBoardShape`
+- Whole-stroke eraser and pen size on the pen (server 0.25.0, iPad app 0.9.0): the eraser
+  takes off any stroke or shape it touches, whole (checked in board pixels/points along
+  the eraser's path: `student/eraserHitTest.ts`, `EraserHitTest.swift`); tap the eraser in
+  use for "Just where I rub" (the old rub-out eraser). Each erased item is sent as
+  `UndoStroke` (no new hub messages). Undo steps are additions or erases, and undoing an
+  erase puts items back where they were (`student/boardHistory.ts`, `BoardHistory.swift`;
+  the web saves the steps with the board); the teacher's copy is resent, or replayed when
+  a later rub-out would otherwise be lost. Tap the pen in use for its size (also in Shapes);
+  the colour button has colours only
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; rest of Stage 5 (rename tiles).

@@ -354,6 +354,7 @@ body {
 .wp-shapes-panel { width: 252px; }
 .wp-ink-panel { width: 300px; }
 .wp-page-panel { width: 316px; }
+.wp-eraser-panel { width: 280px; gap: 6px; }
 
 .wp-shape-grid {
   display: grid;

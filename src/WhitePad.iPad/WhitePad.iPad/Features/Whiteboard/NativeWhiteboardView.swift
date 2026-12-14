@@ -15,8 +15,9 @@ struct NativeWhiteboardView: View {
     @State private var currentBackground: BackgroundType = .none
     @State private var currentPaperColor: PaperColor = .white
 
-    @State private var drawOrder: [String] = []
-    @State private var undoneItems: [WhiteboardHistoryItem] = []
+    /// What is on the board, with undo and redo (BoardHistory). The strokes
+    /// and shapes themselves are in `surface`, kept while history needs them.
+    @State private var history = BoardHistory()
     @StateObject private var surface = LiveBoardSurfaceState()
     @State private var resolvedPicture: (id: String, picture: ResolvedBoardPicture)?
     @State private var openPanel: ChromePanel?
@@ -31,6 +32,8 @@ struct NativeWhiteboardView: View {
     @AppStorage("whitepad.leftHanded") private var leftHanded = false
     @AppStorage("whitepad.fadeWhileDrawing") private var fadeWhileDrawing = true
     @AppStorage("whitepad.railCollapsed") private var railCollapsed = false
+    /// The eraser takes off whole strokes and shapes (on), or rubs out just where it goes.
+    @AppStorage("whitepad.eraseWholeStrokes") private var eraseWholeStrokes = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -179,10 +182,11 @@ struct NativeWhiteboardView: View {
                         currentBackground: $currentBackground,
                         currentPaperColor: $currentPaperColor,
                         openPanel: $openPanel,
+                        eraseWholeStrokes: $eraseWholeStrokes,
                         lastShape: lastShape,
                         leftHanded: leftHanded,
-                        canUndo: !drawOrder.isEmpty,
-                        canRedo: !undoneItems.isEmpty,
+                        canUndo: history.canUndo,
+                        canRedo: history.canRedo,
                         isTyping: isTyping,
                         onInputModeChange: { mode in
                             Task { await session.setInputMode(mode) }
@@ -270,7 +274,7 @@ struct NativeWhiteboardView: View {
             } label: {
                 Label(isTyping ? "Clear Typing" : "Clear Board", systemImage: "trash")
             }
-            .disabled(session.isInputBlocked || (isTyping ? session.text.isEmpty : drawOrder.isEmpty))
+            .disabled(session.isInputBlocked || (isTyping ? session.text.isEmpty : history.order.isEmpty))
 
             Section {
                 Toggle(isOn: $leftHanded) {
@@ -456,12 +460,16 @@ struct NativeWhiteboardView: View {
                 ? []
                 : DemoBoard.shapes(background: scene.background, paperColor: scene.paperColor)
             surface.replaceAll(strokes: demoStrokes, shapes: demoShapes)
-            drawOrder = demoStrokes.map(\.id) + demoShapes.map(\.shapeId)
+            history = BoardHistory(drawn: demoStrokes.map(\.id) + demoShapes.map(\.shapeId))
 
             // Panels open once the screen is on display.
             try? await Task.sleep(for: .milliseconds(300))
             switch scene {
             case .ink: openPanel = .ink
+            case .pen: openPanel = .pen
+            case .eraser:
+                currentTool = .eraser
+                openPanel = .eraser
             case .page: openPanel = .page
             case .shapes: openPanel = .shapes
             case .confidence: openPanel = .confidence
@@ -472,7 +480,7 @@ struct NativeWhiteboardView: View {
     }
 
     /// Drawn on, or anything to redo: the board keeps its shape (BoardShape).
-    private var boardHasInk: Bool { !drawOrder.isEmpty || !undoneItems.isEmpty }
+    private var boardHasInk: Bool { history.hasInk }
 
     /// The board at its own shape, fitted onto the screen: it fills the screen
     /// unless the iPad was turned round mid-answer (then plain margins).
@@ -512,7 +520,7 @@ struct NativeWhiteboardView: View {
             background: currentBackground,
             paperColor: currentPaperColor,
             picture: activePicture,
-            drawOrder: drawOrder,
+            drawOrder: history.order,
             isInputEnabled: !session.isInputBlocked && !isTyping,
             onInput: { event, canvasSize in
                 handleInput(event, canvasSize: canvasSize)
@@ -526,7 +534,9 @@ struct NativeWhiteboardView: View {
             surface.predictedPoints = []
             surface.shapeDraft = nil
             surface.shapeStart = nil
-            if surface.recorder != nil, let sample = event.lastSample {
+            if surface.eraseSweep != nil {
+                endEraseSweep()
+            } else if surface.recorder != nil, let sample = event.lastSample {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: true)
                 finishStroke()
             } else {
@@ -543,6 +553,10 @@ struct NativeWhiteboardView: View {
             if currentTool.isShape {
                 surface.shapeStart = sample.location
                 updateShapeDraft(start: sample.location, end: sample.location, canvasSize: canvasSize)
+            } else if currentTool == .eraser && eraseWholeStrokes {
+                let point = DrawingStrokeRecorder.normalize(sample.location, canvasSize: canvasSize)
+                surface.eraseSweep = EraseSweep(last: point)
+                erase(to: point, canvasSize: canvasSize)
             } else {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: false)
             }
@@ -552,6 +566,10 @@ struct NativeWhiteboardView: View {
             if currentTool.isShape {
                 if let shapeStart = surface.shapeStart, let last = samples.last {
                     updateShapeDraft(start: shapeStart, end: last.location, canvasSize: canvasSize)
+                }
+            } else if surface.eraseSweep != nil {
+                for sample in samples {
+                    erase(to: DrawingStrokeRecorder.normalize(sample.location, canvasSize: canvasSize), canvasSize: canvasSize)
                 }
             } else {
                 for sample in samples {
@@ -572,6 +590,9 @@ struct NativeWhiteboardView: View {
                     completeShape(start: shapeStart, end: sample.location, canvasSize: canvasSize)
                 }
                 surface.shapeStart = nil
+            } else if surface.eraseSweep != nil {
+                erase(to: DrawingStrokeRecorder.normalize(sample.location, canvasSize: canvasSize), canvasSize: canvasSize)
+                endEraseSweep()
             } else {
                 appendPoint(sample, canvasSize: canvasSize, isComplete: true)
                 finishStroke()
@@ -590,6 +611,16 @@ struct NativeWhiteboardView: View {
         surface.predictedPoints = []
         surface.shapeDraft = nil
         surface.shapeStart = nil
+
+        // A palm that started erasing: put back what it took off.
+        if let sweep = surface.eraseSweep {
+            surface.eraseSweep = nil
+            guard !sweep.items.isEmpty else { return }
+            history.putBack(sweep.items)
+            surface.orderChanged()
+            sendHistoryChange(.restored(sweep.items.map(\.id)))
+            return
+        }
 
         guard let strokeId = surface.recorder?.activeStrokeId else {
             surface.recorder = nil
@@ -760,7 +791,7 @@ struct NativeWhiteboardView: View {
             surface.recorder = DrawingStrokeRecorder(
                 studentId: session.studentId,
                 color: currentColor,
-                lineWidth: currentThickness,
+                lineWidth: currentTool == .eraser ? EraserHitTest.areaEraserWidth : currentThickness,
                 backgroundType: currentBackground,
                 paperColor: currentPaperColor,
                 isEraser: currentTool == .eraser
@@ -784,8 +815,7 @@ struct NativeWhiteboardView: View {
         }
 
         surface.commit(stroke: stroke)
-        drawOrder.append(stroke.id)
-        undoneItems = []
+        surface.forget(history.add(stroke.id))
         surface.recorder = nil
     }
 
@@ -824,8 +854,7 @@ struct NativeWhiteboardView: View {
         )
 
         surface.commit(shape: shape)
-        drawOrder.append(shape.shapeId)
-        undoneItems = []
+        surface.forget(history.add(shape.shapeId))
         surface.shapeDraft = nil
 
         Task {
@@ -851,32 +880,92 @@ struct NativeWhiteboardView: View {
     }
 
     private func undoLastItem() {
-        guard let id = drawOrder.popLast() else { return }
-
-        if let stroke = surface.removeStroke(id: id) {
-            undoneItems.append(.stroke(stroke))
-        } else if let shape = surface.removeShape(id: id) {
-            undoneItems.append(.shape(shape))
-        }
-
-        Task {
-            await session.undoStroke(id)
-        }
+        guard surface.eraseSweep == nil, let change = history.undo() else { return }
+        surface.orderChanged()
+        sendHistoryChange(change)
     }
 
     private func redoLastItem() {
-        guard let item = undoneItems.popLast() else { return }
+        guard surface.eraseSweep == nil, let change = history.redo() else { return }
+        surface.orderChanged()
+        sendHistoryChange(change)
+    }
 
-        switch item {
-        case .stroke(let stroke):
-            surface.commit(stroke: stroke)
-            drawOrder.append(stroke.id)
-            resend(stroke)
-        case .shape(let shape):
-            surface.commit(shape: shape)
-            drawOrder.append(shape.shapeId)
+    // MARK: - Whole-stroke eraser
+
+    /// The eraser moved to `point`: takes off every stroke and shape its path
+    /// from the last point touched, here and on the teacher's screen.
+    private func erase(to point: StrokePoint, canvasSize: CGSize) {
+        guard var sweep = surface.eraseSweep else { return }
+        let from = sweep.last
+        sweep.last = point
+        defer { surface.eraseSweep = sweep }
+        guard canvasSize.width > 0, canvasSize.height > 0 else { return }
+
+        let touched = history.order.filter { id in
+            if let stroke = surface.strokesById[id] {
+                return EraserHitTest.touches(stroke: stroke, from: from, to: point, size: canvasSize)
+            }
+            if let shape = surface.shapesById[id] {
+                return EraserHitTest.touches(shape: shape, from: from, to: point, size: canvasSize)
+            }
+            return false
+        }
+        guard !touched.isEmpty else { return }
+
+        for id in touched {
+            if let item = history.takeOff(id) { sweep.items.append(item) }
+        }
+        surface.orderChanged()
+        Task {
+            for id in touched {
+                await session.undoStroke(id)
+            }
+        }
+    }
+
+    /// The Pencil lifted: one undo step for everything the sweep took off.
+    private func endEraseSweep() {
+        guard let sweep = surface.eraseSweep else { return }
+        surface.eraseSweep = nil
+        surface.forget(history.commitErase(sweep.items))
+    }
+
+    /// Brings the teacher's copy in line after an undo or redo.
+    private func sendHistoryChange(_ change: BoardHistory.Change) {
+        switch change {
+        case .removed(let ids):
             Task {
-                await session.sendShape(shape)
+                for id in ids {
+                    await session.undoStroke(id)
+                }
+            }
+        case .restored(let ids):
+            // Resent items land on top of the teacher's copy: fine, unless
+            // something drawn after them rubs out ink. Then replay in order.
+            let rubsOut = { (id: String) in surface.strokesById[id]?.isEraser == true }
+            if history.restoreNeedsReplay(ids, isAreaEraser: rubsOut) {
+                replayBoardToTeacher()
+                return
+            }
+            let restored = Set(ids)
+            var commands: [BoardReplayCommand] = []
+            for id in history.order where restored.contains(id) {
+                if let stroke = surface.strokesById[id] {
+                    commands += BoardReplay.strokeBatches(for: stroke, studentId: session.studentId, background: currentBackground)
+                        .map(BoardReplayCommand.strokeBatch)
+                } else if let shape = surface.shapesById[id] {
+                    commands.append(.shape(shape))
+                }
+            }
+            Task {
+                for command in commands {
+                    switch command {
+                    case .strokeBatch(let batch): await session.sendStrokeBatch(batch)
+                    case .shape(let shape): await session.sendShape(shape)
+                    case .clearBoard: break
+                    }
+                }
             }
         }
     }
@@ -895,8 +984,7 @@ struct NativeWhiteboardView: View {
     }
 
     private func clearLocalBoard() {
-        drawOrder = []
-        undoneItems = []
+        history = BoardHistory()
         surface.clearAll()
     }
 
@@ -910,22 +998,13 @@ struct NativeWhiteboardView: View {
         ))
     }
 
-    private func resend(_ stroke: DrawingStroke) {
-        let batches = BoardReplay.strokeBatches(for: stroke, studentId: session.studentId, background: currentBackground)
-        Task {
-            for batch in batches {
-                await session.sendStrokeBatch(batch)
-            }
-        }
-    }
-
     /// Redraws this board on the teacher dashboard (teacher refreshed or reconnected).
     private func replayBoardToTeacher() {
         let commands = BoardReplay.commands(
             studentId: session.studentId,
             background: currentBackground,
             paperColor: currentPaperColor,
-            drawOrder: drawOrder,
+            drawOrder: history.order,
             strokes: Array(surface.strokesById.values),
             shapes: Array(surface.shapesById.values),
             inProgressBatches: surface.recorder?.replayBatches(chunkSize: BoardReplay.chunkSize) ?? []
@@ -954,6 +1033,8 @@ private final class LiveBoardSurfaceState: ObservableObject {
     var predictedPoints: [StrokePoint] = []
     var shapeDraft: WhiteboardShape?
     var shapeStart: CGPoint?
+    /// The whole-stroke eraser on the page.
+    var eraseSweep: EraseSweep?
 
     private(set) var strokesById: [String: DrawingStroke] = [:]
     private(set) var shapesById: [String: WhiteboardShape] = [:]
@@ -1008,18 +1089,18 @@ private final class LiveBoardSurfaceState: ObservableObject {
         drawTick &+= 1
     }
 
-    func removeStroke(id: String) -> DrawingStroke? {
-        guard let removed = strokesById.removeValue(forKey: id) else { return nil }
+    /// What is on the board changed (undo, redo, the eraser): redraw it all.
+    func orderChanged() {
         committedRevision &+= 1
         drawTick &+= 1
-        return removed
     }
 
-    func removeShape(id: String) -> WhiteboardShape? {
-        guard let removed = shapesById.removeValue(forKey: id) else { return nil }
-        committedRevision &+= 1
-        drawTick &+= 1
-        return removed
+    /// Drops strokes and shapes nothing refers to any more (BoardHistory).
+    func forget(_ ids: Set<String>) {
+        for id in ids {
+            strokesById.removeValue(forKey: id)
+            shapesById.removeValue(forKey: id)
+        }
     }
 
     func replaceAll(strokes: [DrawingStroke], shapes: [WhiteboardShape]) {
@@ -1037,6 +1118,7 @@ private final class LiveBoardSurfaceState: ObservableObject {
         predictedPoints = []
         shapeDraft = nil
         shapeStart = nil
+        eraseSweep = nil
         committedRevision &+= 1
         cachedImage = nil
         drawTick &+= 1
@@ -1178,7 +1260,9 @@ private struct WhiteboardCanvasLayer: View {
     }
 }
 
-private enum WhiteboardHistoryItem {
-    case stroke(DrawingStroke)
-    case shape(WhiteboardShape)
+/// The whole-stroke eraser on the page: where it last was, and what it has
+/// taken off so far (one undo step when the Pencil lifts).
+private struct EraseSweep {
+    var last: StrokePoint
+    var items: [BoardHistory.ErasedItem] = []
 }

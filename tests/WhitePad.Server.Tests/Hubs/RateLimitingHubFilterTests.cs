@@ -53,6 +53,21 @@ public class RateLimitingHubFilterTests
     }
 
     [Fact]
+    public async Task InvokeMethodAsync_UndoStrokeAllowsAWholeStrokeEraserSweep()
+    {
+        var filter = CreateFilter();
+
+        // The eraser sends one UndoStroke per stroke it touches: 600/min.
+        for (var i = 0; i < 600; i++)
+        {
+            await filter.InvokeMethodAsync(Context("conn-1", "UndoStroke"), NoOp);
+        }
+
+        await Assert.ThrowsAsync<HubException>(() =>
+            filter.InvokeMethodAsync(Context("conn-1", "UndoStroke"), NoOp).AsTask());
+    }
+
+    [Fact]
     public async Task InvokeMethodAsync_LimitsAreIsolatedPerConnection()
     {
         var filter = CreateFilter();
@@ -116,6 +131,7 @@ public class RateLimitingHubFilterTests
         public static void CreateRoom() { }
         public static void JoinRoomAsStudent() { }
         public static void SendStrokeBatch() { }
+        public static void UndoStroke() { }
         public static void SomeOtherMethod() { }
     }
 

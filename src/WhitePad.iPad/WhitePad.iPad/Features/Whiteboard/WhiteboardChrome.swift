@@ -7,6 +7,8 @@ import SwiftUI
 
 /// A panel opened from the rail or the corner buttons.
 enum ChromePanel: Hashable {
+    case pen
+    case eraser
     case shapes
     case ink
     case page
@@ -71,6 +73,8 @@ struct ToolRail: View {
     @Binding var currentBackground: BackgroundType
     @Binding var currentPaperColor: PaperColor
     @Binding var openPanel: ChromePanel?
+    /// The eraser takes off whole strokes (on) or rubs out just where it goes.
+    @Binding var eraseWholeStrokes: Bool
     /// The shape the shapes button shows when no shape is selected.
     let lastShape: DrawingTool
     let leftHanded: Bool
@@ -89,9 +93,9 @@ struct ToolRail: View {
     var body: some View {
         VStack(spacing: 4) {
             Group {
-                toolButton(.pen)
+                penButton
                 if !isTyping {
-                    toolButton(.eraser)
+                    eraserButton
                     shapesButton
                 }
                 RailButton(label: "Type your answer", systemImage: "keyboard", isSelected: isTyping) {
@@ -131,21 +135,43 @@ struct ToolRail: View {
 
     private var inkButton: some View {
         RailButton(
-            label: "Colour and size: \(InkColor.named(currentColor))",
+            label: "Colour: \(InkColor.named(currentColor))",
             isExpanded: openPanel == .ink
         ) {
             toggle(.ink)
         } content: {
             Circle()
                 .fill(Color(hex: currentColor))
-                .frame(width: 12 + currentThickness * 1.2, height: 12 + currentThickness * 1.2)
+                .frame(width: 22, height: 22)
                 .overlay(Circle().stroke(.white, lineWidth: 2))
                 .shadow(color: .black.opacity(0.18), radius: 0.5)
         }
         .popover(isPresented: binding(for: .ink), arrowEdge: popoverEdge) {
-            InkPanel(currentColor: $currentColor, currentThickness: $currentThickness, currentTool: $currentTool)
+            InkPanel(currentColor: $currentColor, currentTool: $currentTool)
                 .presentationCompactAdaptation(.popover)
         }
+    }
+
+    /// A tap picks the pen; a tap on the pen in use opens its sizes.
+    private var penButton: some View {
+        toolButton(.pen, optionsLabel: "Pen size", panel: .pen)
+            .popover(isPresented: binding(for: .pen), arrowEdge: popoverEdge) {
+                VStack(alignment: .leading, spacing: 10) {
+                    PanelLabel("Pen size")
+                    SizeRow(currentThickness: $currentThickness, currentColor: currentColor)
+                }
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
+            }
+    }
+
+    /// A tap picks the eraser; a tap on the eraser in use opens its options.
+    private var eraserButton: some View {
+        toolButton(.eraser, optionsLabel: "Eraser options", panel: .eraser)
+            .popover(isPresented: binding(for: .eraser), arrowEdge: popoverEdge) {
+                EraserPanel(eraseWholeStrokes: $eraseWholeStrokes) { openPanel = nil }
+                    .presentationCompactAdaptation(.popover)
+            }
     }
 
     private var pageButton: some View {
@@ -185,13 +211,25 @@ struct ToolRail: View {
             toggle(.shapes)
         }
         .popover(isPresented: binding(for: .shapes), arrowEdge: popoverEdge) {
-            ShapesPanel(currentTool: $currentTool) { openPanel = nil }
+            ShapesPanel(currentTool: $currentTool, currentThickness: $currentThickness, currentColor: currentColor) {
+                openPanel = nil
+            }
                 .presentationCompactAdaptation(.popover)
         }
     }
 
-    private func toolButton(_ tool: DrawingTool) -> some View {
-        RailButton(label: tool.label, systemImage: tool.symbol, isSelected: !isTyping && currentTool == tool) {
+    private func toolButton(_ tool: DrawingTool, optionsLabel: String, panel: ChromePanel) -> some View {
+        let inUse = !isTyping && currentTool == tool
+        return RailButton(
+            label: inUse ? optionsLabel : tool.label,
+            systemImage: tool.symbol,
+            isSelected: inUse,
+            isExpanded: openPanel == panel
+        ) {
+            if inUse {
+                toggle(panel)
+                return
+            }
             currentTool = tool
             openPanel = nil
             if isTyping { onInputModeChange(.draw) }
@@ -336,6 +374,8 @@ struct RailSymbol: View {
 
 struct ShapesPanel: View {
     @Binding var currentTool: DrawingTool
+    @Binding var currentThickness: Double
+    let currentColor: String
     let onPicked: () -> Void
 
     var body: some View {
@@ -349,6 +389,9 @@ struct ShapesPanel: View {
                     }
                 }
             }
+            PanelLabel("Size")
+                .padding(.top, 4)
+            SizeRow(currentThickness: $currentThickness, currentColor: currentColor)
         }
         .padding(16)
     }
@@ -356,7 +399,6 @@ struct ShapesPanel: View {
 
 struct InkPanel: View {
     @Binding var currentColor: String
-    @Binding var currentThickness: Double
     @Binding var currentTool: DrawingTool
 
     var body: some View {
@@ -385,36 +427,104 @@ struct InkPanel: View {
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
-
-            PanelLabel("Size")
-                .padding(.top, 4)
-            HStack(spacing: 6) {
-                ForEach(InkSize.all) { size in
-                    let isSelected = currentThickness == size.value
-                    Button {
-                        currentThickness = size.value
-                    } label: {
-                        Circle()
-                            .fill(Color(hex: currentColor))
-                            .frame(width: size.value * 2, height: size.value * 2)
-                            .frame(width: 48, height: 48)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.06))
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(size.name)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
         }
         .padding(16)
+    }
+}
+
+/// The five line widths, as dots in the ink colour (pen and shapes).
+struct SizeRow: View {
+    @Binding var currentThickness: Double
+    let currentColor: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(InkSize.all) { size in
+                let isSelected = currentThickness == size.value
+                Button {
+                    currentThickness = size.value
+                } label: {
+                    Circle()
+                        .fill(Color(hex: currentColor))
+                        .frame(width: size.value * 2, height: size.value * 2)
+                        .frame(width: 48, height: 48)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.06))
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(size.name)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Whole strokes (touch a line to remove all of it) or just where you rub.
+struct EraserPanel: View {
+    @Binding var eraseWholeStrokes: Bool
+    let onPicked: () -> Void
+
+    private struct Option: Identifiable {
+        let wholeStrokes: Bool
+        let label: String
+        let hint: String
+        var id: Bool { wholeStrokes }
+    }
+
+    private let options = [
+        Option(wholeStrokes: true, label: "Whole strokes", hint: "Touch a line to remove all of it"),
+        Option(wholeStrokes: false, label: "Just where I rub", hint: "Rub out part of a line"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            PanelLabel("Eraser")
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+
+            ForEach(options) { option in
+                let isSelected = eraseWholeStrokes == option.wholeStrokes
+                Button {
+                    eraseWholeStrokes = option.wholeStrokes
+                    onPicked()
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.label)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(option.hint)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 56)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(isSelected ? Color.accentColor.opacity(0.12) : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
     }
 }
 

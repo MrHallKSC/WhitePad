@@ -10,8 +10,12 @@ import UIKit
 enum DemoScene: String, CaseIterable, Sendable {
     /// Tools at rest.
     case board
-    /// Colour and size panel open.
+    /// Colour panel open.
     case ink
+    /// Pen size panel open (tap the pen in use).
+    case pen
+    /// Eraser options open (tap the eraser in use).
+    case eraser
     /// Page panel open (paper style and colour).
     case page
     /// Shapes panel open.

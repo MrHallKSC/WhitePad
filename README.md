@@ -9,7 +9,7 @@ controls the lesson.
 
 ## Current Status
 
-**Server and web 0.24.0** and **iPad app 0.8.2** are in the repository.
+**Server and web 0.25.0** and **iPad app 0.9.0** are in the repository.
 Server and web **0.22.0** are live on Unraid through Cloudflare (staff code
 required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
 verified on 13 December 2026). Physical iPad testing, school IIS deployment
@@ -64,7 +64,8 @@ Deployment and housekeeping
 - Room creation and QR or link join with a typed name on the test site or a school account on IIS
 - Live teacher grid of student boards
 - Tools: pen, eraser, line, rectangle, circle, arrow, L-axes, cross-axes
-- 12 colours, 5 thicknesses, Apple Pencil pressure
+- Eraser takes off whole strokes and shapes (or, if chosen, just where it rubs); undo puts them back
+- 12 colours, 5 thicknesses (tap the pen in use), Apple Pencil pressure
 - Backgrounds: none, dotted, lined, square grid; eight paper colours (white, buff and visual-stress tints)
 - Undo/redo (Ctrl+Z/Y), clear board (student and teacher, individual or all)
 - Confidence traffic lights; the teacher sees counts and can show only one level
