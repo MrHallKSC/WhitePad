@@ -224,6 +224,18 @@ Last updated: December 13, 2026 (teacher dashboard redesign in 0.13.0)
 2. Safari downloads a PNG named after the student and time; the app says "Saved to Photos" and the picture is in Photos, looking like the screen (paper, picture, ink). With Photos off, the app explains how to turn it on; managed iPads may need the school to allow it.
 3. The bin is unavailable; saving the image still works.
 
+### R1-14 Reopening a Room After Closing the Tab (teacher)
+- Steps:
+1. Start a room, have two students draw, then close the dashboard tab (or the whole browser).
+2. Open `/teacher` again in the same browser profile (and, with synced profiles, signed in as the same teacher on another computer).
+3. Reopen the room from "Your rooms". Then open the dashboard URL in a second tab.
+4. Leave room from the More menu.
+- Expected:
+1. Students carry on drawing while no dashboard is open.
+2. The room is listed with when it was last open; on another computer it is listed only if the browser profile syncs site data (otherwise start a new room there).
+3. Every board comes back with its ink; the first tab shows "Open in another tab" until Use it here is pressed.
+4. The room comes off the list.
+
 ### R1-3 Toolbar Popup Stability
 - Steps:
 1. Repeatedly open/close picker popups.

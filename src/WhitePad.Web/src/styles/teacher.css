@@ -344,6 +344,72 @@
   font-weight: 400;
 }
 
+/* Your rooms: rooms started in this browser, to reopen after closing the tab */
+.td-my-rooms {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--td-border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.td-my-rooms h2 {
+  font-size: 16px;
+}
+
+.td-my-rooms .td-my-rooms-hint {
+  margin: 2px 0 10px;
+  font-size: 13px;
+}
+
+.td-my-rooms ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.td-my-room {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.td-my-room-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.td-my-room-text strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.td-my-room-text small {
+  color: var(--td-muted);
+  font-size: 13px;
+}
+
+.td-my-room-forget {
+  flex: none;
+}
+
+.td-elsewhere-text {
+  margin-bottom: 18px;
+}
+
+.td-elsewhere-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
 /* School sign-in (only with Auth:Mode on) */
 a.td-btn {
   text-decoration: none;
