@@ -261,8 +261,8 @@ function RoomDashboard({
 
   const handleLeave = useCallback(() => {
     if (!confirm(
-      'Leave this room?\n\nStudents stay connected, but this screen can\'t get back into the room. ' +
-      'You can start a new room straight away.',
+      'Leave this room?\n\nStudents stay connected, but the room comes off this browser\'s list, ' +
+      'so you can\'t reopen it. You can start a new room straight away.',
     )) return;
     onLeaveRoom();
   }, [onLeaveRoom]);

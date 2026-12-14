@@ -7,6 +7,20 @@ See CLAUDE.md, "Versioning", for when to bump which number.
 This file covers the server and web app. From 0.5.1 the iPad app has its own
 version number and changelog: `src/WhitePad.iPad/CHANGELOG.md`.
 
+## [0.27.0] - 2026-12-14
+
+- Teachers can reopen a room after closing the dashboard tab (or the
+  browser): the start page lists "Your rooms" started in this browser, with
+  Reopen, and every student's board comes back as after a refresh. The
+  teacher token is now kept in the browser's localStorage instead of the tab's
+  sessionStorage (moved across automatically from an open 0.26.0 dashboard),
+  and forgotten after 12 hours without the dashboard open, on Leave room, or
+  with the × beside the room. With school sign-in on, reopening still needs the
+  account that started the room.
+- The same room opened in a second tab or window takes over; the first tab
+  steps aside ("Open in another tab", with Use it here), so two dashboards don't
+  keep taking the room from each other.
+
 ## [0.26.0] - 2026-12-14
 
 - Clear board is a bin on the tool rail (under Undo and Redo; it clears the

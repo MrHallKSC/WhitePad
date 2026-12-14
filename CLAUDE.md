@@ -16,7 +16,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 
 ## Current status (14 December 2026)
 
-Server and web **0.26.0** and native iPad **0.10.0** are in the repository
+Server and web **0.27.0** and native iPad **0.10.0** are in the repository
 (server/web **0.26.0** is live on Unraid through Cloudflare with a staff code
 and typed student names). Real iPad testing and school deployment are pending.
 
@@ -140,6 +140,11 @@ teacher clear controls). Stage 4 has shipped:
   under Undo/Redo, asking first. More > Download image (web: PNG of the background and
   ink canvases, or the typed answer) / Save Image to Photos (iPad: `BoardImageSaver.swift`,
   add-only photo permission)
+- Reopen a room after closing the dashboard tab (server 0.27.0): the teacher token and room
+  details are kept in the browser's localStorage (`teacher/teacherTokenStore.ts`), listed on the
+  start page as "Your rooms" with Reopen, forgotten after 12 hours without the dashboard open or on
+  Leave room. The same room in a second tab takes over and the first steps aside
+  (`BroadcastChannel` in `teacher/TeacherApp.tsx`)
 
 **Next**: deploy to the school server (IIS) and switch on Entra sign-in there; school data, e.g. class picker and class lists (Stage 11, needs the school
 server); real-iPad test session; rest of Stage 5 (rename tiles).

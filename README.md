@@ -9,7 +9,7 @@ controls the lesson.
 
 ## Current Status
 
-**Server and web 0.26.0** and **iPad app 0.10.0** are in the repository.
+**Server and web 0.27.0** and **iPad app 0.10.0** are in the repository.
 Server and web **0.26.0** are live on Unraid through Cloudflare (staff code
 required to create rooms, pupils join by name; HTTPS and SignalR WebSockets
 verified on 13 December 2026; the container runs as non-root UID 1654 from
@@ -37,7 +37,7 @@ Drawing quality
 
 Reliability
 - Browser students who drop off and come back (reconnect or refresh) resume as the same student with their board intact; the board is kept in the browser, so even a refresh or reopened tab brings it back
-- Teacher refresh restores every student's board
+- Teacher refresh restores every student's board, and a teacher who closes the dashboard tab can reopen the room from the start page ("Your rooms", kept in the browser for 12 hours)
 - iPad app reconnects automatically after Wi-Fi drops or being backgrounded, and replays the board to the teacher
 - Thread-safe server room state; kicked students are really removed
 - Rooms survive a server restart or container update: everyone reconnects to the same room, boards and lock state come back

@@ -3,8 +3,8 @@ import { HubConnection } from '@microsoft/signalr';
 import { createSignalRConnection } from '../services/signalr';
 import { CreateRoomResponse } from '../shared/types/messages';
 import { HubMethods } from '../shared/constants/hubContract';
-import { storeTeacherToken } from './teacherTokenStore';
-import { CalendarIcon, ClassIcon, SchoolIcon } from './icons';
+import { forgetTeacherRoom, listTeacherRooms, ReopenableRoom, storeTeacherToken } from './teacherTokenStore';
+import { CalendarIcon, ClassIcon, CloseIcon, SchoolIcon } from './icons';
 import { DEFAULT_SERVER_SETTINGS, fetchServerSettings, ServerSettings, schoolFeatureNote } from '../shared/serverSettings';
 import {
   autoSignIn,
@@ -19,9 +19,20 @@ import { hubErrorMessage, readRememberedStaffCode, rememberStaffCode } from './s
 
 interface RoomCreatePageProps {
   onRoomCreated: (roomId: string, roomName: string, joinToken: string, joinUrl: string) => void;
+  /** Opens the dashboard of a room this browser started (a closed tab, say). */
+  onReopenRoom: (roomId: string) => void;
 }
 
-function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
+// "Last open 14:05", or "Last open yesterday 18:30" for a room from the evening before.
+function lastOpenLabel(at: number, now: number): string {
+  const when = new Date(at);
+  const time = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return when.toDateString() === new Date(now).toDateString() ? `Last open ${time}` : `Last open yesterday ${time}`;
+}
+
+function RoomCreatePage({ onRoomCreated, onReopenRoom }: RoomCreatePageProps) {
+  // Rooms started in this browser that are still kept (closed tabs can reopen them).
+  const [myRooms, setMyRooms] = useState<ReopenableRoom[]>(() => listTeacherRooms());
   const [roomName, setRoomName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,6 +127,42 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
     }
   };
 
+  const handleForget = (room: ReopenableRoom) => {
+    if (!confirm(`Take "${room.roomName}" off this list?\n\nStudents stay connected, but you won't be able to reopen the room.`)) return;
+    forgetTeacherRoom(room.roomId);
+    setMyRooms(listTeacherRooms());
+  };
+
+  const now = Date.now();
+  const roomsList = myRooms.length > 0 && !(account?.signedIn && !account.isTeacher) ? (
+    <section className="td-my-rooms" aria-label="Your rooms">
+      <h2>Your rooms</h2>
+      <p className="td-muted td-my-rooms-hint">Started in this browser. Reopen one to see the boards again.</p>
+      <ul>
+        {myRooms.map(room => (
+          <li key={room.roomId} className="td-my-room">
+            <span className="td-my-room-text">
+              <strong title={room.roomName}>{room.roomName}</strong>
+              <small>{lastOpenLabel(room.lastOpenedAt, now)}</small>
+            </span>
+            <button type="button" className="td-btn primary small" onClick={() => onReopenRoom(room.roomId)}>
+              Reopen
+            </button>
+            <button
+              type="button"
+              className="td-icon-btn td-my-room-forget"
+              aria-label={`Forget ${room.roomName}`}
+              title="Take off this list"
+              onClick={() => handleForget(room)}
+            >
+              <CloseIcon size={16} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+
   const accountLine = account?.signedIn ? (
     <p className="td-account">
       Signed in as <strong>{account.name}</strong>
@@ -208,6 +255,7 @@ function RoomCreatePage({ onRoomCreated }: RoomCreatePageProps) {
         <p className="td-muted">Students join with a QR code or a short code, and you see every board live.</p>
 
         {accountLine}
+        {roomsList}
         {body}
 
         {!(account?.signedIn && !account.isTeacher) && (

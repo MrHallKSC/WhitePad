@@ -819,6 +819,47 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
         }
       }
     });
+
+    // ---- closed tab (last: it replaces the teacher page) ----
+    await step('Teacher closes the tab and reopens the room from "Your rooms"; a second tab takes over; Leave room forgets it', async () => {
+      const context = teacher.context();
+      await teacher.close();
+      const reopened = await context.newPage();
+      reopened.on('pageerror', err => pageErrors.push(`teacher (reopened): ${err.message}`));
+      await reopened.goto(`${proxies.teacher.origin}/teacher`);
+      const entry = reopened.locator('.td-my-room', { hasText: 'E2E reconnect' });
+      await entry.waitFor({ timeout: 10000 });
+      await entry.getByRole('button', { name: 'Reopen' }).click();
+      await reopened.locator('.td-boards').waitFor({ timeout: 10000 });
+      for (const name of ['Alice', 'Bob', 'Carol']) {
+        await waitFor(`${name} back on the reopened dashboard`, async () => (await tile(reopened, name).count()) === 1, 15000);
+      }
+      await waitFor('Alice drawing replayed to the reopened dashboard', async () => (await inkOnTile(reopened, 'Alice')) > 0, 15000);
+
+      // The same room in a second tab: the first one steps aside, then takes it back.
+      const second = await context.newPage();
+      second.on('pageerror', err => pageErrors.push(`teacher (second tab): ${err.message}`));
+      await second.goto(reopened.url());
+      await second.locator('.td-boards').waitFor({ timeout: 10000 });
+      await reopened.getByRole('heading', { name: 'Open in another tab' }).waitFor({ timeout: 5000 });
+      await reopened.getByRole('button', { name: 'Use it here' }).click();
+      await second.getByRole('heading', { name: 'Open in another tab' }).waitFor({ timeout: 5000 });
+      await reopened.locator('.td-boards').waitFor({ timeout: 10000 });
+      await waitFor('Alice drawing on the dashboard taken back', async () => (await inkOnTile(reopened, 'Alice')) > 0, 15000);
+      const before = await inkOnTile(reopened, 'Alice');
+      await drawStroke(alice);
+      await waitFor('live strokes reach the tab that took the room back', async () => (await inkOnTile(reopened, 'Alice')) > before, 10000);
+      await second.close();
+
+      // Leaving takes the room off this browser's list.
+      await reopened.getByRole('button', { name: 'More', exact: true }).click();
+      reopened.once('dialog', dialog => dialog.accept());
+      await reopened.getByRole('menuitem', { name: /Leave room/ }).click();
+      await reopened.locator('#roomName').waitFor({ timeout: 5000 });
+      if (await reopened.locator('.td-my-room', { hasText: 'E2E reconnect' }).count()) {
+        throw new Error('the room is still listed after Leave room');
+      }
+    });
   } finally {
     await browser.close();
     Object.values(proxies).forEach(proxy => proxy.close());
