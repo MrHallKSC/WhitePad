@@ -18,7 +18,7 @@ WhitePad is a web-based collaborative whiteboard system for classroom use. Stude
 ## Current status (14 December 2026)
 
 Server and web **0.26.0** and native iPad **0.10.0** are in the repository
-(server/web **0.22.0** is live on Unraid through Cloudflare with a staff code
+(server/web **0.26.0** is live on Unraid through Cloudflare with a staff code
 and typed student names). Real iPad testing and school deployment are pending.
 
 The [0.22.0 ten-class test](tests/WhitePad.Load/README.md#expected-load-for-ten-full-classes)
