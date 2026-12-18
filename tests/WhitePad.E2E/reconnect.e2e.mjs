@@ -84,6 +84,20 @@ function inkOnTile(teacher, name) {
   }, undefined, { timeout: 2000 });
 }
 
+// The ink on a tile once it stops changing. A stroke reaches the teacher in
+// batches (every 50 ms) and tiles redraw on the next frame, so a count taken
+// as soon as some ink shows can be part of a stroke.
+async function settledInk(teacher, name) {
+  let last = await inkOnTile(teacher, name);
+  for (let i = 0; i < 20; i++) {
+    await sleep(300);
+    const now = await inkOnTile(teacher, name);
+    if (now === last) return now;
+    last = now;
+  }
+  throw new Error(`the ink on ${name}'s tile never settled (last: ${last})`);
+}
+
 let strokeRow = 0;
 async function drawStroke(student) {
   const box = await student.locator('canvas.drawing-canvas').boundingBox();
@@ -132,7 +146,9 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
   const results = [];
   let failed = false;
 
-  async function step(name, fn) {
+  // `cleanUp` runs whether the step passes or fails, so a failure doesn't leave
+  // a page in a state that fails later steps too.
+  async function step(name, fn, cleanUp) {
     const started = Date.now();
     try {
       await fn();
@@ -142,6 +158,8 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       failed = true;
       console.log(`  FAIL  ${name}\n        ${String(err?.message ?? err).split('\n').slice(0, 6).join('\n        ')}`);
       results.push({ name, ok: false });
+    } finally {
+      if (cleanUp) await cleanUp().catch(err => console.log(`        (clean-up failed: ${err?.message ?? err})`));
     }
   }
 
@@ -637,10 +655,10 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
 
       await drawStroke(bob);
       await waitFor('Bob\'s first stroke', async () => (await ink()) > 0);
-      const one = await ink();
+      const one = await settledInk(teacher, 'Bob');
       await drawStroke(bob);
       await waitFor('Bob\'s second stroke', async () => (await ink()) > one * 1.5);
-      const two = await ink();
+      const two = await settledInk(teacher, 'Bob');
 
       // A short rub across the second stroke, between its points, takes all of it off.
       await bob.getByRole('button', { name: 'Eraser', exact: true }).click();
@@ -673,6 +691,11 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       teacher.once('dialog', dialog => dialog.accept());
       await tileMenu(teacher, 'Bob', 'Clear board');
       await waitFor('Bob\'s board cleared', async () => (await ink()) === 0);
+    }, async () => {
+      // Whatever happened, Bob gets the pen back, so later steps draw ink.
+      await bob.keyboard.press('Escape').catch(() => {});
+      const pen = bob.getByRole('button', { name: 'Pen', exact: true });
+      if (await pen.count()) await pen.click().catch(() => {});
     });
 
     await step('Student downloads an image of the board; the bin on the tool rail clears it after asking', async () => {
