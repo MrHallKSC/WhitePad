@@ -98,10 +98,14 @@ async function settledInk(teacher, name) {
   throw new Error(`the ink on ${name}'s tile never settled (last: ${last})`);
 }
 
+// Each stroke goes on its own line (32 before one repeats), as a fraction of
+// the board's height. A stroke drawn exactly over an old one adds only a few
+// edge pixels to a tile, too few for "more ink than before" checks to rely on.
 let strokeRow = 0;
+const strokeLine = row => 0.25 + 0.08 * (row % 8) + 0.02 * (Math.floor(row / 8) % 4);
 async function drawStroke(student) {
   const box = await student.locator('canvas.drawing-canvas').boundingBox();
-  const y = box.y + box.height * (0.25 + 0.08 * (strokeRow++ % 8));
+  const y = box.y + box.height * strokeLine(strokeRow++);
   await student.mouse.move(box.x + box.width * 0.3, y);
   await student.mouse.down();
   for (let i = 1; i <= 20; i++) {
@@ -663,7 +667,7 @@ export async function runReconnectSuite({ serverPort, graceSeconds, restartServe
       // A short rub across the second stroke, between its points, takes all of it off.
       await bob.getByRole('button', { name: 'Eraser', exact: true }).click();
       const box = await bob.locator('canvas.drawing-canvas').boundingBox();
-      const y = box.y + box.height * (0.25 + 0.08 * ((strokeRow - 1) % 8));
+      const y = box.y + box.height * strokeLine(strokeRow - 1);
       await bob.mouse.move(box.x + box.width * 0.51, y - 20);
       await bob.mouse.down();
       await bob.mouse.move(box.x + box.width * 0.51, y + 20, { steps: 4 });
